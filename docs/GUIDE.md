@@ -246,9 +246,11 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   the group is seen far more often than any channel. Its tooltip says how often. Before a spacing shows, 16 channels
   or more at one level, each seen in under a tenth of the sweeps, are one too, and the spacing joins its tooltip once it
   shows. A transmitter that hops over fewer channels, such as a reader on Europe's four, shows as its channels' rows.
-  Click a hopping row's triangle, or right-click it for **Show Channels**,
-  its channels' rows under it, and **Hide Channels**. The CSV file has every row, with the **Width (MHz)** of a
-  wideband signal and the **Group** a channel belongs to ("Hop 1"). The labels on the screen don't change for either.
+  The row always says how many channels it holds, its band shortened first where the list is narrow. The channels that
+  carry a label on the picture are listed under it, so every label has its row. Click a hopping row's triangle, or
+  right-click it for **Show Channels**, for the rest of its channels' rows, and **Hide Channels** to fold them again.
+  The CSV file has every row, with the **Width (MHz)** of a wideband signal and the **Group** a channel belongs to
+  ("Hop 1"). The labels on the screen don't change for either.
 - **tinySA Markers**: the analyzer's markers on its highest peaks, with their readouts at the top of its
   screen, just as on the analyzer itself, and Peak hold off. As many as Settings labels, up to the
   analyzer's eight. tinySA Screen puts them on the peaks the green trace holds, by Peak hold's rule (Minimum height

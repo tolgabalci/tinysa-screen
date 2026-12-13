@@ -32,14 +32,17 @@ extension PeakLog {
 
   /// `rows` as the list shows them: a hopping system's channel rows left out, unless the system is in `expanded`,
   /// when they follow its row, lowest first. The CSV keeps them all.
-  public static func shown(_ rows: [Entry], expanded: Set<Int>) -> [Entry] {
+  /// Channels `kept` stay listed under their system even while it's folded: the list keeps the labelled ones, so every
+  /// label on the picture has its row.
+  public static func shown(_ rows: [Entry], expanded: Set<Int>, kept: (Entry) -> Bool = { _ in false }) -> [Entry] {
     let systems = Set(rows.compactMap { $0.system != nil ? $0.group : nil })
     var out: [Entry] = []
     for entry in rows {
       if entry.system == nil, let g = entry.group, systems.contains(g) { continue }
       out.append(entry)
-      if entry.system != nil, let g = entry.group, expanded.contains(g) {
-        out += rows.filter { $0.system == nil && $0.group == g }.sorted { ($0.frequency, $0.id) < ($1.frequency, $1.id) }
+      if entry.system != nil, let g = entry.group {
+        out += rows.filter { $0.system == nil && $0.group == g && (expanded.contains(g) || kept($0)) }
+          .sorted { ($0.frequency, $0.id) < ($1.frequency, $1.id) }
       }
     }
     return out

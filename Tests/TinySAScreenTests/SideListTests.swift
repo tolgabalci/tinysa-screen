@@ -96,7 +96,7 @@
       system.system?.detail = "17 ch"  // its spacing not known yet
       XCTAssertTrue(PeakListView.spoken(system, list: list, new: false).contains("hopping system, 17 channels, "))
       XCTAssertFalse(PeakListView.spoken(system, list: list, new: false).contains("apart"))
-      XCTAssertTrue(PeakListView.spokenState(system, list: list).hasSuffix("channels hidden"))
+      XCTAssertTrue(PeakListView.spokenState(system, list: list).hasSuffix("the rest hidden"))
       list.toggle(group: 3)
       XCTAssertTrue(PeakListView.spokenState(system, list: list).hasSuffix("channels shown"))
 
@@ -118,6 +118,26 @@
       XCTAssertTrue(
         PeakListView.spokenState(plain, list: list).hasPrefix(before + ", Made by the tinySA, not on air (attenuation "),
         PeakListView.spokenState(plain, list: list))
+    }
+
+    /// A hopping system's labelled channels are listed under it folded or not, so every label on the picture has its row;
+    /// its triangle shows or hides the rest.
+    func testASystemsLabelledChannelsAreAlwaysListed() {
+      let list = PeakList()
+      list.marksShown = false
+      for i in 0..<4 { list.update(state(80 + i * 60, Double(i) * 5, level: -40, number: i + 1)) }
+      var log = list.shown
+      log.entries[0].system = PeakLog.Entry.System(range: "902.75–927.25 MHz", detail: "3 ch", tooltip: "")
+      log.entries[0].group = 9
+      for k in 1...3 { log.entries[k].group = 9 }
+      log.entries[1].held = true  // its label on the picture
+      log.entries[2].held = false
+      log.entries[3].held = false
+      let ids = log.entries.map(\.id)
+      list.show(log)
+      XCTAssertEqual(list.rows.map(\.id), [ids[0], ids[1]], "folded: the system and its labelled channel")
+      list.toggle(group: 9)
+      XCTAssertEqual(Set(list.rows.map(\.id)), Set(ids), "open: every channel")
     }
 
     func settle(_ window: NSWindow) {
@@ -541,28 +561,33 @@
           log.entries[2].system = PeakLog.Entry.System(
             range: "902.75–927.25 MHz", detail: "47 ch, 0.5 MHz", tooltip: "Hopping over 47 channels 0.5 MHz apart.")
           log.entries[2].group = 1
+          // Hopping a while ("+ 105 secs"): its channel count shows even where its band's unit has to go.
+          log.entries[2].firstSeen = log.entries[2].time
+          log.entries[2].lastSeen = log.entries[2].time.addingTimeInterval(105)
           // A wide row whose time takes the room ("+ 5 secs"): its width shows whole or not at all, never cut to "1…".
           log.entries[3].width = 1_100_000
           log.entries[3].frequency = 917_020_000
           log.entries[3].megahertz = "917.02"
           log.entries[3].firstSeen = log.entries[3].time
           log.entries[3].lastSeen = log.entries[3].time.addingTimeInterval(5.4)
-          // Its channels, inside its band, shown under it when it's open.
+          // Its channels, inside its band: the labelled one listed under it folded or not, the other when it's open.
           for (k, hertz) in [(4, Int64(905_250_000)), (5, Int64(918_750_000))] {
             log.entries[k].group = 1
             log.entries[k].frequency = hertz
             log.entries[k].megahertz = String(format: "%.2f", Double(hertz) / 1e6)
           }
+          log.entries[4].held = true  // its label on the picture
+          log.entries[5].held = false
           list.show(log)
           XCTAssertEqual(list.width, plain, "\(size): no wider for a width or a system")
-          XCTAssertEqual(list.rows.count, 4, "its channels hidden at first")
+          XCTAssertEqual(list.rows.count, 5, "folded: its labelled channel under it, the other hidden")
           let window = window(list, height: 230)
           window.appearance = NSAppearance(named: .darkAqua)
           settle(window)
           let name = "side-list-signals-\(glass ? "glass" : "own")-\(size.rawValue)"
           try save(try XCTUnwrap(Showcase.picture(of: window)), name)
           list.toggle(group: 1)
-          XCTAssertEqual(list.rows.map(\.id).count, 6, "open: its channels under it")
+          XCTAssertEqual(list.rows.map(\.id).count, 6, "open: both its channels under it")
           settle(window)
           try save(try XCTUnwrap(Showcase.picture(of: window)), name + "-open")
         }
