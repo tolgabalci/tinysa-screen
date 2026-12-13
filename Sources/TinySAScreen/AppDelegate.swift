@@ -1393,6 +1393,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     onMarkerDragged = { [weak self] n in self?.heldMarkers.pin(n, why: "dragged in the window") }
     markers.maySend = { automation?.sessions.holder == nil }
     markers.placed = { [weak self] in self?.markersSettled() }
+    markers.listedAfterPlacing = { [weak self] reply, asked in
+      guard let self else { return }
+      self.markersListed(reply, asked: asked)
+      if self.peakList.source == .markers, self.listShown { self.updateMarkerRows() }
+    }
     // Trace 2 found in another mode under the markers (a program's set-up put Max Decay back on it, say): in Max Hold
     // again, as Clear Peaks puts it, every trace starting over.
     markers.notMaxHold = { [weak self] in

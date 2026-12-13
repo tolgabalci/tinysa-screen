@@ -99,8 +99,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   labelled a peak beside them.
 - With tinySA Markers, the app leaves the markers alone while a measurement runs (MEASURE: OCCUPIED WIDTH, SNR, phase
   noise and the others place their own). It places, moves and turns off none of them, so the measurement's readout
-  stays as the tinySA gives it, and the side list goes on listing them. Once MEASURE is off, the app places its
-  markers again.
+  stays as the tinySA gives it, and the side list goes on listing them. Once MEASURE is off, the app reads Trace 2
+  again and places its markers on what it holds then.
+- With tinySA Markers, the side list shows the markers where the app has just put them. It asked the tinySA every 2
+  seconds, and for a moment a row could show where its marker had been.
 - The pointer shows what a click on the picture will do: a crosshair where it adds a custom label or takes one away,
   the hand elsewhere. Holding ⌘ shows where a ⌘-click labels, and with Custom labels need ⌘-click on, only ⌘ shows the
   crosshair. It goes by the click's own decision, so the two always agree, with Labels or Box on the tinySA's graph.

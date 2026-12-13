@@ -107,16 +107,35 @@ public struct MarkerPlacement: Equatable, Sendable {
   /// marker as a measurement starts and as it ends (`set_measurement`, then `markers_reset`, which leaves marker 1 on and
   /// tracking), so nothing the app set is on with its tracking off any more, and the next placement after it sets every
   /// marker. Whether it changed.
+  /// Off again, nothing is placed until the held trace's levels are read afresh (`levelsRead`): placed on what was known
+  /// before, on a tinySA Ultra+ ZS406 on v1.4-345 some markers went to points at −50 to −73 dBm while peaks at −3 dBm
+  /// were up.
   @discardableResult
   public mutating func measuring(_ name: String?) -> Bool {
     guard name != measurement else { return false }
     measurement = name
+    measureChanges += 1
+    awaitsLevels = name == nil
     forget()
     return true
   }
 
   /// Whether the app's placing stands aside for a measurement (`measuring`).
   public var standsAside: Bool { measurement != nil }
+
+  /// Counts the changes of `measuring`: a read of the levels begun before the latest doesn't count as fresh.
+  public private(set) var measureChanges = 0
+  /// Whether placing waits for the held trace's levels read afresh, a measurement having just ended (`measuring`).
+  public private(set) var awaitsLevels = false
+
+  /// The held trace's levels read exactly, in a read begun at `measureChanges` `since`: placing goes on once it's a
+  /// read begun after the measurement ended.
+  public mutating func levelsRead(since: Int) {
+    if since == measureChanges { awaitsLevels = false }
+  }
+
+  /// Whether the app may set markers now: no measurement running, and none just ended with its levels not read since.
+  public var mayPlace: Bool { measurement == nil && !awaitsLevels }
 
   /// The markers the app has on, by number.
   public var on: [Int] { (placed ?? []).indices.filter { placed?[$0] != nil }.map { $0 + 1 } }
@@ -338,7 +357,7 @@ public struct MarkerPlacement: Equatable, Sendable {
   /// moves less than a quarter of a point's spacing stays. What the app has set from then on, and the markers that may
   /// be on with their tracking off, those about to come on among them, until `confirmed`.
   public mutating func commands(slots: [Spot?], span: Span) -> [String] {
-    guard measurement == nil else { return [] }  // a measurement's markers: nothing set, nothing taken as set
+    guard mayPlace else { return [] }  // a measurement's markers, or its end's stale levels: nothing set or taken as set
     let spacing = max(1, (span.frequency(of: 1) - span.frequency(of: 0)) / 4)
     var commands: [String] = []
     var now = [Spot?](repeating: nil, count: AnalyzerMarkers.count)
@@ -368,6 +387,16 @@ public struct MarkerPlacement: Equatable, Sendable {
     placed = now
     placedSpan = span
     return commands
+  }
+
+  /// A placement's `commands` with the tinySA's list of its markers asked last (`marker`, its shell thread: no sweep
+  /// cut), so the side list shows the markers where they were just put. Polled every 2 seconds, it showed marker 1 at
+  /// 904.05 MHz for a few seconds while the tinySA's marker 1 read 917.59 MHz.
+  public static func listing(_ commands: [String]) -> [String] { commands + ["marker"] }
+
+  /// The list of markers in the replies to `listing(commands)`: its last, once every line was answered.
+  public static func list(in replies: [String], placing commands: [String]) -> String? {
+    replies.count == commands.count + 1 ? replies.last : nil
   }
 
   /// The commands that hand the markers back to the tinySA as the app lets go of it (quitting, a program taking it):

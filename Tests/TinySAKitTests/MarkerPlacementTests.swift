@@ -203,7 +203,7 @@ final class MarkerPlacementTests: XCTestCase {
 
   /// MEASURE owns the markers while it runs (OCCUPIED WIDTH, SNR and the others place them): no marker command goes,
   /// neither a placement, a move, a marker turned off nor one handed back, and nothing is taken as set. Off again, the
-  /// placement resumes and sets every marker, as the firmware reset them.
+  /// placement resumes once the held trace is read afresh, and sets every marker, as the firmware reset them.
   func testNoMarkerCommandWhileAMeasurementRuns() {
     var placement = MarkerPlacement()
     let two = [spot(100), spot(200)] + Array(repeating: nil, count: 6)
@@ -217,8 +217,15 @@ final class MarkerPlacementTests: XCTestCase {
     XCTAssertEqual(placement.commands(slots: [spot(300)] + Array(repeating: nil, count: 7), span: span), [], "nor moved")
     XCTAssertEqual(placement.commands(slots: Array(repeating: nil, count: 8), span: span), [], "nor turned off")
     XCTAssertNil(placement.placed)
+    let before = placement.measureChanges  // a read of the held trace begun while it ran
     XCTAssertTrue(placement.measuring(nil))
     XCTAssertFalse(placement.standsAside)
+    XCTAssertTrue(placement.awaitsLevels)
+    XCTAssertEqual(placement.commands(slots: two, span: span), [], "not on the levels known before it ended")
+    placement.levelsRead(since: before)
+    XCTAssertFalse(placement.mayPlace, "read before it ended: not fresh")
+    placement.levelsRead(since: placement.measureChanges)
+    XCTAssertTrue(placement.mayPlace)
     let back = placement.commands(slots: two, span: span)
     XCTAssertEqual(
       back,
@@ -227,6 +234,16 @@ final class MarkerPlacementTests: XCTestCase {
         "marker 2 trace 2", "marker 2 delta off", "marker 2 \(spot(200).frequency)",
       ] + (3...8).flatMap { ["marker \($0) tracking off", "marker \($0) off"] },
       "every marker set afresh")
+  }
+
+  /// A placement asks for the tinySA's list of its markers last, so the side list has them as just placed; the list is
+  /// the last reply, once every line was answered.
+  func testAPlacementListsTheMarkersAfter() {
+    let commands = ["marker 1 917590000", "marker 2 tracking off", "marker 2 off"]
+    XCTAssertEqual(MarkerPlacement.listing(commands), commands + ["marker"])
+    let list = "1 270 917590000 -3.10e+00\r\n"
+    XCTAssertEqual(MarkerPlacement.list(in: ["", "", "", list], placing: commands), list)
+    XCTAssertNil(MarkerPlacement.list(in: ["", ""], placing: commands), "not every line answered")
   }
 
   // MARK: Markers the person moved

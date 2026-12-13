@@ -128,6 +128,9 @@ final class HeldMarkers: @unchecked Sendable {
   var waits: @Sendable () -> Bool = { false }
   /// The markers were set (on the main thread): the next pictures draw them as they are now.
   var placed: (@MainActor () -> Void)?
+  /// The tinySA's list of its markers asked with a placement, and when (on the main thread): the side list shows them
+  /// at once.
+  var listedAfterPlacing: (@MainActor (_ reply: String, _ asked: Date) -> Void)?
   /// Trace 2 was read in another mode than Max Hold (a program's set-up, say), on the main thread: put back in Max Hold
   /// as Clear Peaks does, a minute apart at most.
   var notMaxHold: (@MainActor () -> Void)?
@@ -520,13 +523,16 @@ final class HeldMarkers: @unchecked Sendable {
     // put back, and one now and then (`readOverdue`), which keeps up with the level unit (in V, Vpp, W or RAW the
     // markers are handed back). Nothing is written until the graph is read again.
     guard
-      locked({ graphShown || !model.started || model.probeRestore != nil || model.readOverdue(at: now) || unitStale })
+      locked({
+        graphShown || !model.started || model.probeRestore != nil || model.readOverdue(at: now) || unitStale
+          || placement.awaitsLevels
+      })
     else {
       place()
       return
     }
     let (wantsRead, generation) = locked { () -> (Bool, Int) in
-      (model.wantsRead(at: now, due: dueTime(now)) || unitStale, self.generation)
+      (model.wantsRead(at: now, due: dueTime(now)) || unitStale || placement.awaitsLevels, self.generation)
     }
     var back: [RollingHold.Write] = []
     if wantsRead {
@@ -670,8 +676,8 @@ final class HeldMarkers: @unchecked Sendable {
   private func read() -> [RollingHold.Write]? {
     // A probe still to be judged: its point put back by the read's last line, after its level is read, so the next
     // sweep's level there shows one drawing at most.
-    let (restore, readGeneration, probeSince, readUnitChanges) = locked {
-      (model.probeRestore, generation, self.probeSince, unitChanges)
+    let (restore, readGeneration, probeSince, readUnitChanges, readMeasureChanges) = locked {
+      (model.probeRestore, generation, self.probeSince, unitChanges, placement.measureChanges)
     }
     // With the span, Trace 2's mode and levels: the level unit (`trace`'s list: the levels are in it, writes take
     // dBm) and whether the tinySA is paused (`status`: it draws then without measuring).
@@ -768,6 +774,13 @@ final class HeldMarkers: @unchecked Sendable {
       }
       readChanges = changes
       let back = model.exact(levels, at: now, drawing: drawing, restored: restored, paused: paused)
+      // Read afresh after a measurement ended: the markers may be placed on these levels.
+      if placement.awaitsLevels {
+        placement.levelsRead(since: readMeasureChanges)
+        if !placement.awaitsLevels {
+          note = (note.map { $0 + ". " } ?? "") + "Trace 2 read afresh after MEASURE: the markers are placed on it"
+        }
+      }
       for write in back { returnSince[write.point] = changes }
       // Its probe judged: the judging read needs no count any more.
       if model.probeRestore == nil { self.probeSince = nil }
@@ -953,7 +966,7 @@ final class HeldMarkers: @unchecked Sendable {
       }
       return
     }
-    guard Date().timeIntervalSince(locked { placedAt }) >= 1, !locked({ placement.standsAside }) else { return }
+    guard Date().timeIntervalSince(locked { placedAt }) >= 1, locked({ placement.mayPlace }) else { return }
     let plan = locked { () -> (commands: [String], spots: Int, turnedOn: Set<Int>)? in
       guard running, !unitStale, let span, let settings, model.started, model.held.count == span.points else {
         return nil
@@ -1003,7 +1016,7 @@ final class HeldMarkers: @unchecked Sendable {
     }
     // Only to the tinySA the app has itself: never through a borrow from a program feeding the pictures, whose markers
     // would stay fixed under it.
-    let result = session.console(plan.commands, timeout: 5, reads: true, borrows: false)
+    let result = session.console(MarkerPlacement.listing(plan.commands), timeout: 5, reads: true, borrows: false)
     // A second from when they went: the console may have waited a drawing or more to send them.
     locked {
       placedAt = Date()
@@ -1029,6 +1042,12 @@ final class HeldMarkers: @unchecked Sendable {
     }
     Self.log.notice("\(plan.spots) markers placed: \(plan.commands.joined(separator: "; "), privacy: .public)")
     if let placed { DispatchQueue.main.async { MainActor.assumeIsolated { placed() } } }
+    // The tinySA's list right after: the side list at once, and a press on the graph.
+    if let list = MarkerPlacement.list(in: run.sent.map(\.reply), placing: plan.commands), let listedAfterPlacing {
+      let asked = Date()
+      locked { listedAt = max(listedAt, asked) }
+      DispatchQueue.main.async { MainActor.assumeIsolated { listedAfterPlacing(list, asked) } }
+    }
   }
 
   /// A line now and then: how many of Trace 2's points were written, in how many batches, over how many sweeps.
