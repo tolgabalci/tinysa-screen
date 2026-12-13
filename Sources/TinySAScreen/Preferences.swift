@@ -699,7 +699,10 @@ enum PeakColor: String, CaseIterable, Identifiable {
     nonisolated(unsafe) private static var folder: String?
 
     static let own: UserDefaults? = {
-      guard NSClassFromString("XCTestCase") != nil else { return nil }
+      // The toolbar's width sweep too (TINYSA_SCREEN_SHOWCASE_TOOLBAR): what it checks hangs on the window's settings,
+      // and a debug build's own domain keeps what other showcase runs left (the side list shown made its narrowest 855).
+      let sweep = ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE_TOOLBAR"] != nil
+      guard NSClassFromString("XCTestCase") != nil || sweep else { return nil }
       let path = NSTemporaryDirectory() + "tinysa-screen-tests-\(getpid())"
       guard (try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)) != nil else {
         return nil
