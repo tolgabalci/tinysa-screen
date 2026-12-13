@@ -261,9 +261,70 @@ public final class ReferenceHold: @unchecked Sendable {
     /// listed under this span (nil otherwise), whose points are kept under their readouts; `markersMayRaise` false: not
     /// raised for them now (a program holds the analyzer or works with it: a raise cuts a sweep and changes its scale,
     /// which AUTO alone wouldn't have), the next picture after doing it.
+    /// `raiseCap` (when set) bounds what's believed: a highest level or a marker above it is a misread, and no level is
+    /// set or held by hand more than two divisions above it (a division over a signal at the cap, and one for the
+    /// markers' readouts).
     public mutating func step(
       _ look: Look, at time: Date, holdFor seconds: TimeInterval?, recording: Bool, mayAct: Bool, taken: Bool = false,
       readouts: Readouts? = nil, markersMayRaise: Bool = true
+    ) -> Outcome {
+      var look = look
+      var readouts = readouts
+      var misread: String?
+      if let cap = raiseCap {
+        if let highest = look.highest, highest > cap {
+          look.highest = nil
+          misread = "\(ReferenceHold.text(highest)) \(unitName)"
+        }
+        if let listed = readouts, let top = listed.levels.max(), top > cap {
+          readouts = nil
+          misread = misread ?? "a marker at \(ReferenceHold.text(top)) \(unitName)"
+        }
+      }
+      var outcome = decide(
+        look, at: time, holdFor: seconds, recording: recording, mayAct: mayAct, taken: taken, readouts: readouts,
+        markersMayRaise: markersMayRaise)
+      // A level to set by hand past the cap's room: not sent, and not held (AUTO's own, as NORMALIZE's relative levels
+      // raise it tens of dB, or a raise from what was read).
+      if let cap = raiseCap, case .hold(let level) = outcome.action, level > cap + 2 * look.division {
+        undoHold(look, at: time)
+        outcome = Outcome(note: capNote(level: level, most: cap + 2 * look.division))
+      }
+      if let misread, misreadSaid == nil {
+        misreadSaid = misread
+        let said = "\(misread) read, more than the tinySA's input could show (\(ReferenceHold.text(raiseCap ?? 0)) \(unitName) at most): taken for a misread"
+        outcome.note = outcome.note.map { "\($0). \(said)" } ?? said
+      } else if misread == nil {
+        misreadSaid = nil
+      }
+      return outcome
+    }
+
+    /// The highest level a real input could show (the tinySA's input limit less its External gain), above which what
+    /// the hold reads is a misread and no level is set by hand: nil for no bound. Set before each `step`.
+    public var raiseCap: Double?
+    /// The misread last said (said once while it lasts).
+    private var misreadSaid: String?
+
+    private func capNote(level: Double, most: Double) -> String {
+      "\(ReferenceHold.text(level)) \(unitName) is higher than the tinySA's input calls for (\(ReferenceHold.text(most)) "
+        + "\(unitName) at most): not set by hand"
+    }
+
+    /// A hold `decide` just began or raised, above the cap: taken back, the level before kept (or none).
+    private mutating func undoHold(_ look: Look, at time: Date) {
+      pending = nil
+      pendingAt = nil
+      if let before = heldBefore, before <= (raiseCap ?? .infinity) + 2 * look.division {
+        held = before
+      } else {
+        endHold(look, look.start...look.stop)
+      }
+    }
+
+    private mutating func decide(
+      _ look: Look, at time: Date, holdFor seconds: TimeInterval?, recording: Bool, mayAct: Bool, taken: Bool,
+      readouts: Readouts?, markersMayRaise: Bool
     ) -> Outcome {
       let span = look.start...look.stop
       let markers = Self.markers(readouts, under: look)
@@ -618,6 +679,17 @@ public final class ReferenceHold: @unchecked Sendable {
       return Outcome(action: .auto, note: "\(why): AUTO back on (\(level.map(ReferenceHold.text) ?? "?") \(unitName) was held)")
     }
 
+    /// The levels on the screen aren't the input's (MEASURE on, Trace 1 showing SUBTRACT): the hold stands aside,
+    /// nothing raised, and a level it holds is let go with AUTO back on (`why` says what). Whatever AUTO shows next under
+    /// the same span isn't taken for a rise to hold.
+    public mutating func standAside(_ look: Look, at time: Date, mayAct: Bool, why: String) -> Outcome {
+      lastSpan = nil
+      autoTop = nil
+      guard held != nil || gaveUp != nil, mayAct, pending != .auto else { return Outcome() }
+      gaveUp = nil
+      return release(look, look.start...look.stop, at: time, why: why)
+    }
+
     /// AUTO sent after a level the hold set that ran but didn't show in time, nothing held: whatever the screen shows
     /// next, nothing of the hold's is left set by hand.
     private static func lateNote(_ level: Double, _ unit: String) -> String {
@@ -669,6 +741,16 @@ public final class ReferenceHold: @unchecked Sendable {
   /// Whether the tinySA's own markers are chosen (Peaks › tinySA Markers): their points are then kept under their
   /// readouts. Asked at each picture.
   public var markersChosen: @Sendable () -> Bool = { false }
+  /// Why the levels on the screen aren't the input's ("MEASURE OIP3 is on", "Trace 1 shows SUBTRACT"), or nil: the hold
+  /// stands aside while they aren't. Asked at each picture.
+  public var levelsRelative: @Sendable () -> String? = { nil }
+  /// The tinySA's External gain (LEVEL › EXT GAIN), nil while not known (taken as 0 dB): what it shows is the input
+  /// less it. Asked at each picture.
+  public var externalGain: @Sendable () -> Double? = { nil }
+  /// The most the tinySA's input takes for a moment (dBm): its absolute maximum is +6 dBm continuous, so a level
+  /// shown above this less the External gain can't have come in, and is a misread (a marker's yellow readout read
+  /// as the trace raised the level to +40 dBm on a tinySA Ultra+ ZS406, v1.4-345).
+  public static let inputLimit = 20.0
   /// Asks the analyzer `command` (`marker`, which runs in its shell thread and cuts no sweep) and waits for its reply,
   /// nil when none came. Called on a queue of the hold's own.
   public var ask: (@Sendable (_ command: String) -> String?)?
@@ -756,11 +838,16 @@ public final class ReferenceHold: @unchecked Sendable {
     let readouts = markers(
       for: look, at: time, chosen: markersChosen(), mayList: mayAct && !taken && (seconds ?? 0) > 0,
       print: Self.graphPrint(screen, graph))
+    let cap = Self.inputLimit - (externalGain() ?? 0)
+    let relative = levelsRelative()
     let (outcome, held, changed) = lock.locked { () -> (Outcome, Double?, Bool) in
       let before = rules.own
-      let outcome = rules.step(
-        look, at: time, holdFor: seconds, recording: recording, mayAct: mayAct, taken: taken, readouts: readouts,
-        markersMayRaise: markersMayRaise)
+      rules.raiseCap = cap
+      let outcome =
+        relative.map { rules.standAside(look, at: time, mayAct: mayAct && !taken, why: $0) }
+        ?? rules.step(
+          look, at: time, holdFor: seconds, recording: recording, mayAct: mayAct, taken: taken, readouts: readouts,
+          markersMayRaise: markersMayRaise)
       return (outcome, rules.own, rules.own != before)
     }
     sayRoom(readouts, look)

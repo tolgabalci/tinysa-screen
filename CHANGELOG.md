@@ -306,6 +306,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   Auto**, and `status` says `armed`. The picture stood still with nothing to say why.
 - An RBW change, a MEASURE mode or MULTI BAND no longer clears the held peaks. A picture taken while the tinySA redrew
   its left panel, its "dBm" half drawn, counted as another level unit.
+- The reference level hold stands aside while MEASURE runs or Trace 1 shows SUBTRACT, as their levels aren't the
+  input's, and puts AUTO back if it held a level. It takes a level above what the tinySA's input could show (+20 dBm
+  less the External gain) for a misread, and sets none by hand more than two divisions over that. It had held +40 dBm
+  from a marker's readout read as the trace, and +80 dBm with NORMALIZE on.
 - The guide has an [Appearance](docs/GUIDE.md#appearance) section, and How it works describes
   [the app's two looks](docs/HOW-IT-WORKS.md#the-apps-two-looks) and what the peak hold does under the tinySA's menu.
   Building the Liquid Glass copy takes Xcode 26, which CONTRIBUTING.md now says.

@@ -24,6 +24,59 @@ final class ReferenceHoldTests: XCTestCase {
     return rules
   }
 
+  /// While MEASURE runs or Trace 1 shows SUBTRACT, the levels shown aren't the input's: the hold stands aside, and a
+  /// level it holds is let go with AUTO back on. A tinySA Ultra+ ZS406 (v1.4-345) had its level held at +80 dBm by hand
+  /// from levels read with NORMALIZE on.
+  func testTheHoldStandsAsideWhileTheLevelsArentTheInputs() {
+    var rules = holding()
+    let aside = rules.standAside(look(20, auto: false), at: at(5), mayAct: true, why: "MEASURE OIP3 is on")
+    XCTAssertEqual(aside.action, .auto)
+    XCTAssertEqual(aside.note, "MEASURE OIP3 is on: AUTO back on (20 dBm was held)")
+    XCTAssertNil(rules.held)
+    rules.sent(.auto)
+    XCTAssertNil(
+      rules.standAside(look(10, auto: true), at: at(6), mayAct: true, why: "MEASURE OIP3 is on").action, "nothing more")
+    // Back to the input's levels: AUTO's level then isn't taken for a rise from the one before MEASURE.
+    XCTAssertNil(rules.step(look(30, auto: true), at: at(7), holdFor: minutes5, recording: false, mayAct: true).action)
+    // Not holding: nothing to let go of. Commands can't go: it waits.
+    var idle = ReferenceHold.Rules()
+    XCTAssertNil(idle.standAside(look(10, auto: true), at: t0, mayAct: true, why: "Trace 1 shows SUBTRACT").action)
+    var waiting = holding()
+    XCTAssertNil(waiting.standAside(look(20, auto: false), at: at(5), mayAct: false, why: "MEASURE SNR is on").action)
+    XCTAssertEqual(waiting.held, 20)
+  }
+
+  /// A level read above what the tinySA's input could show (its limit less the External gain) is a misread, and no level
+  /// is set by hand more than two divisions over it: a marker's yellow readout read as the trace raised the level to
+  /// +30 and +40 dBm, the signals near +1 dBm, and NORMALIZE's relative levels to +80 dBm.
+  func testNoLevelAboveWhatTheInputCouldShow() {
+    // AUTO's rise held up to two divisions over the cap, not past them.
+    var rules = ReferenceHold.Rules()
+    rules.raiseCap = -5
+    _ = rules.step(look(10, auto: true), at: t0, holdFor: minutes5, recording: false, mayAct: true)
+    let past = rules.step(look(20, auto: true), at: at(1), holdFor: minutes5, recording: false, mayAct: true)
+    XCTAssertNil(past.action)
+    XCTAssertEqual(past.note, "20 dBm is higher than the tinySA's input calls for (15 dBm at most): not set by hand")
+    XCTAssertNil(rules.held)
+    var room = ReferenceHold.Rules()
+    room.raiseCap = 0
+    _ = room.step(look(10, auto: true), at: t0, holdFor: minutes5, recording: false, mayAct: true)
+    XCTAssertEqual(room.step(look(20, auto: true), at: at(1), holdFor: minutes5, recording: false, mayAct: true).action, .hold(20))
+    // Holding +20 with a cap of +40 (a 20 dB pad's −20 dB External gain): +27.1 read near the top is a misread, said
+    // once, and raises nothing; +25, under the cap, raises as before.
+    var raised = holding()
+    raised.raiseCap = 40
+    let misread = raised.step(look(20, auto: false, highest: 41), at: at(2), holdFor: minutes5, recording: false, mayAct: true)
+    XCTAssertNil(misread.action)
+    XCTAssertEqual(misread.note, "41 dBm read, more than the tinySA's input could show (40 dBm at most): taken for a misread")
+    XCTAssertNil(
+      raised.step(look(20, auto: false, highest: 41), at: at(3), holdFor: minutes5, recording: false, mayAct: true).note,
+      "said once")
+    XCTAssertEqual(
+      raised.step(look(20, auto: false, highest: 18), at: at(4), holdFor: minutes5, recording: false, mayAct: true).action,
+      .hold(30))
+  }
+
   func testAUTOsRiseIsHeldThere() {
     var rules = ReferenceHold.Rules()
     XCTAssertNil(rules.step(look(10, auto: true), at: t0, holdFor: minutes5, recording: false, mayAct: true).action)

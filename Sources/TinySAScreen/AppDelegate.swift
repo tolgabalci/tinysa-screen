@@ -1348,6 +1348,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // the tinySA's own list of them (`marker`: its shell thread, so it goes between drawings, the live screen kept on
     // and no sweep cut, as the set-up's reads do).
     hold.markersChosen = { Preferences.analyzerMarkers }
+    // The levels shown aren't the input's while MEASURE runs or Trace 1 shows SUBTRACT (its panel's "Norm."): the
+    // hold stands aside then. NORMALIZE shows nothing of itself; its levels, tens of dB over the input, are past the
+    // hold's cap (`ReferenceHold.inputLimit`).
+    hold.levelsRelative = {
+      let panel = keeper.state.panel
+      if let measurement = panel?.measurement { return "MEASURE \(measurement) is on" }
+      return panel?.subtract == true ? "Trace 1 shows SUBTRACT" : nil
+    }
+    // The tinySA's External gain, as the set-up reads it: the cap on believed levels moves with it (−20 dB, +40 dBm).
+    hold.externalGain = { keeper.state.externalGain }
     hold.ask = { [weak self] command in
       let asked = Date()
       guard case .success(let run) = session.console([command], timeout: 5, reads: true), run.stopped == nil else {
