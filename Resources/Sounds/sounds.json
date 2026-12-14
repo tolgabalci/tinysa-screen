@@ -1,101 +1,7 @@
 {
   "sounds": [
     {
-      "name": "Blow",
-      "system": "Blow",
-      "roles": [
-        "enter"
-      ]
-    },
-    {
-      "name": "Frog",
-      "system": "Frog",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Funk",
-      "system": "Funk",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Glass",
-      "system": "Glass",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Hero",
-      "system": "Hero",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Morse",
-      "system": "Morse",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Ping",
-      "system": "Ping",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Pop",
-      "system": "Pop",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Purr",
-      "system": "Purr",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Submarine",
-      "system": "Submarine",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Tink",
-      "system": "Tink",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
       "name": "Sonar Multipath",
-      "author": "tinySA Screen",
-      "source": "Made for tinySA Screen",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter"
-      ],
-      "sonar": "ping",
       "versions": [
         "Sonar/Sonar Multipath 1.caf",
         "Sonar/Sonar Multipath 2.caf",
@@ -105,7 +11,14 @@
         "Sonar/Sonar Multipath 6.caf",
         "Sonar/Sonar Multipath 7.caf",
         "Sonar/Sonar Multipath 8.caf"
-      ]
+      ],
+      "sonar": "ping",
+      "roles": [
+        "enter"
+      ],
+      "author": "tinySA Screen",
+      "source": "Made for tinySA Screen",
+      "licence": "CC0 1.0"
     },
     {
       "name": "Sonar Return",
@@ -119,502 +32,640 @@
         "Sonar/Sonar Return 7.caf",
         "Sonar/Sonar Return 8.caf"
       ],
-      "author": "tinySA Screen",
-      "source": "Made for tinySA Screen",
-      "licence": "CC0 1.0",
+      "sonar": "return",
       "roles": [
         "leave"
       ],
-      "sonar": "return"
+      "author": "tinySA Screen",
+      "source": "Made for tinySA Screen",
+      "licence": "CC0 1.0"
     },
     {
       "name": "Sonar Deep Water",
       "file": "Sonar Deep Water.caf",
-      "author": "tinySA Screen",
-      "source": "Made for tinySA Screen",
-      "licence": "CC0 1.0",
+      "sonar": "ping",
       "roles": [
         "enter"
       ],
-      "sonar": "ping"
+      "author": "tinySA Screen",
+      "source": "Made for tinySA Screen",
+      "licence": "CC0 1.0"
     },
     {
       "name": "Sonar Short Pulse",
       "file": "Sonar Short Pulse.caf",
-      "author": "tinySA Screen",
-      "source": "Made for tinySA Screen",
-      "licence": "CC0 1.0",
+      "sonar": "ping",
       "roles": [
         "enter"
       ],
-      "sonar": "ping"
-    },
-    {
-      "name": "Bloop Up",
-      "file": "Bloop Up.caf",
-      "author": "Qvantor",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/Qvantor/sounds/878253/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter"
-      ]
-    },
-    {
-      "name": "Bloop Down",
-      "file": "Bloop Down.caf",
-      "author": "Qvantor",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/Qvantor/sounds/878252/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "leave"
-      ]
-    },
-    {
-      "name": "Wire Tap Up",
-      "file": "Wire Tap Up.caf",
-      "author": "Nightflame",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/Nightflame/sounds/422516/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter"
-      ]
-    },
-    {
-      "name": "Wire Tap Down",
-      "file": "Wire Tap Down.caf",
-      "author": "Nightflame",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/Nightflame/sounds/422515/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "leave"
-      ]
-    },
-    {
-      "name": "Shimmer Up",
-      "file": "Shimmer Up.caf",
-      "author": "PLukx",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/PLukx/sounds/703285/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter"
-      ]
-    },
-    {
-      "name": "Shimmer Down",
-      "file": "Shimmer Down.caf",
-      "author": "PLukx",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/PLukx/sounds/703286/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "leave"
-      ]
-    },
-    {
-      "name": "Soft Pop In",
-      "file": "Soft Pop In.caf",
-      "author": "Froey_",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/Froey_/sounds/760369/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter"
-      ]
-    },
-    {
-      "name": "Soft Pop Out",
-      "file": "Soft Pop Out.caf",
-      "author": "Froey_",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/Froey_/sounds/760370/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "leave"
-      ]
-    },
-    {
-      "name": "Soft Tone",
-      "file": "Soft Tone.caf",
-      "author": "Qvantor",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/Qvantor/sounds/878240/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter"
-      ]
-    },
-    {
-      "name": "Glass Tink",
-      "file": "Glass Tink.caf",
-      "author": "hans",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/hans/sounds/107785/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Water Drop",
-      "file": "Water Drop.caf",
-      "author": "LilMati",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/LilMati/sounds/702806/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Glass Ping",
-      "file": "Glass Ping.caf",
-      "author": "Qvantor",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/Qvantor/sounds/878247/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Woodblock",
-      "file": "Woodblock.caf",
-      "author": "hollandm",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/hollandm/sounds/692828/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Glass Tap",
-      "file": "Glass Tap.caf",
-      "author": "Unicornaphobist",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/Unicornaphobist/sounds/262958/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Whoosh Out",
-      "file": "Whoosh Out.caf",
-      "author": "BaggoNotes",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/BaggoNotes/sounds/721505/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Beeps Up",
-      "file": "Beeps Up.caf",
-      "author": "paep3nguin",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/paep3nguin/sounds/388046/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Beeps Down",
-      "file": "Beeps Down.caf",
-      "author": "paep3nguin",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/paep3nguin/sounds/388047/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Bubble High",
-      "file": "Bubble High.caf",
-      "author": "tsa05",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/tsa05/sounds/634360/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Bubble Low",
-      "file": "Bubble Low.caf",
-      "author": "tsa05",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/tsa05/sounds/634359/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Hint",
-      "file": "Hint.caf",
-      "author": "dland",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/dland/sounds/320181/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Toy Bells",
-      "file": "Toy Bells.caf",
-      "author": "Qvantor",
-      "source": "Freesound",
-      "url": "https://freesound.org/people/Qvantor/sounds/878254/",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Rise 1",
-      "file": "Rise 1.caf",
-      "author": "Kenney",
-      "source": "Kenney Interface Sounds (maximize_008.ogg)",
-      "url": "https://kenney.nl/assets/interface-sounds",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Rise 2",
-      "file": "Rise 2.caf",
-      "author": "Kenney",
-      "source": "Kenney Interface Sounds (maximize_009.ogg)",
-      "url": "https://kenney.nl/assets/interface-sounds",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Glass 1",
-      "file": "Glass 1.caf",
-      "author": "Kenney",
-      "source": "Kenney Interface Sounds (glass_001.ogg)",
-      "url": "https://kenney.nl/assets/interface-sounds",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Glass 2",
-      "file": "Glass 2.caf",
-      "author": "Kenney",
-      "source": "Kenney Interface Sounds (glass_002.ogg)",
-      "url": "https://kenney.nl/assets/interface-sounds",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Glass 3",
-      "file": "Glass 3.caf",
-      "author": "Kenney",
-      "source": "Kenney Interface Sounds (glass_003.ogg)",
-      "url": "https://kenney.nl/assets/interface-sounds",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Glass 4",
-      "file": "Glass 4.caf",
-      "author": "Kenney",
-      "source": "Kenney Interface Sounds (glass_004.ogg)",
-      "url": "https://kenney.nl/assets/interface-sounds",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Glass 5",
-      "file": "Glass 5.caf",
-      "author": "Kenney",
-      "source": "Kenney Interface Sounds (glass_005.ogg)",
-      "url": "https://kenney.nl/assets/interface-sounds",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Glass 6",
-      "file": "Glass 6.caf",
-      "author": "Kenney",
-      "source": "Kenney Interface Sounds (glass_006.ogg)",
-      "url": "https://kenney.nl/assets/interface-sounds",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Drop 1",
-      "file": "Drop 1.caf",
-      "author": "Kenney",
-      "source": "Kenney Interface Sounds (drop_001.ogg)",
-      "url": "https://kenney.nl/assets/interface-sounds",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Drop 2",
-      "file": "Drop 2.caf",
-      "author": "Kenney",
-      "source": "Kenney Interface Sounds (drop_002.ogg)",
-      "url": "https://kenney.nl/assets/interface-sounds",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Drop 3",
-      "file": "Drop 3.caf",
-      "author": "Kenney",
-      "source": "Kenney Interface Sounds (drop_003.ogg)",
-      "url": "https://kenney.nl/assets/interface-sounds",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Bong",
-      "file": "Bong.caf",
-      "author": "Kenney",
-      "source": "Kenney Interface Sounds (bong_001.ogg)",
-      "url": "https://kenney.nl/assets/interface-sounds",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
-    },
-    {
-      "name": "Deep Ding",
-      "file": "Deep Ding.caf",
-      "author": "Robin Lamb",
-      "source": "UI Sound Effects (ding_deep.wav)",
-      "url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
-      "licence": "CC0 1.0",
-      "roles": [
-        "enter",
-        "leave"
-      ]
+      "author": "tinySA Screen",
+      "source": "Made for tinySA Screen",
+      "licence": "CC0 1.0"
     },
     {
       "name": "Chimes",
       "file": "Chimes.caf",
+      "group": "Bells and Chimes",
+      "roles": [
+        "enter",
+        "leave"
+      ],
       "author": "Robin Lamb",
       "source": "UI Sound Effects (chimes.wav)",
       "url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
-      "licence": "CC0 1.0",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Deep Bell",
+      "file": "Deep Bell.caf",
+      "group": "Bells and Chimes",
       "roles": [
         "enter",
         "leave"
-      ]
+      ],
+      "author": "Robin Lamb",
+      "source": "UI Sound Effects (ding_deep.wav)",
+      "url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
+      "licence": "CC0 1.0"
     },
     {
-      "name": "Dum",
-      "file": "Dum.caf",
+      "name": "Little Bells",
+      "file": "Little Bells.caf",
+      "group": "Bells and Chimes",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "Qvantor",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/Qvantor/sounds/878254/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Crystal",
+      "file": "Crystal.caf",
+      "group": "Bells and Chimes",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "Qvantor",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/Qvantor/sounds/878247/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Twinkle",
+      "file": "Twinkle.caf",
+      "group": "Bells and Chimes",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "hans",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/hans/sounds/107785/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Glass Tap",
+      "file": "Glass Tap.caf",
+      "group": "Glass",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "Unicornaphobist",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/Unicornaphobist/sounds/262958/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Clear Ring",
+      "file": "Clear Ring.caf",
+      "group": "Glass",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "Kenney",
+      "source": "Kenney Interface Sounds (glass_001.ogg)",
+      "url": "https://kenney.nl/assets/interface-sounds",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Clink",
+      "file": "Clink.caf",
+      "group": "Glass",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "Kenney",
+      "source": "Kenney Interface Sounds (glass_002.ogg)",
+      "url": "https://kenney.nl/assets/interface-sounds",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Ting",
+      "file": "Ting.caf",
+      "group": "Glass",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "Kenney",
+      "source": "Kenney Interface Sounds (glass_003.ogg)",
+      "url": "https://kenney.nl/assets/interface-sounds",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Tick",
+      "file": "Tick.caf",
+      "group": "Glass",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "Kenney",
+      "source": "Kenney Interface Sounds (glass_005.ogg)",
+      "url": "https://kenney.nl/assets/interface-sounds",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Flick",
+      "file": "Flick.caf",
+      "group": "Glass",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "Kenney",
+      "source": "Kenney Interface Sounds (glass_006.ogg)",
+      "url": "https://kenney.nl/assets/interface-sounds",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Swirl",
+      "file": "Swirl.caf",
+      "group": "Glass",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "Kenney",
+      "source": "Kenney Interface Sounds (glass_004.ogg)",
+      "url": "https://kenney.nl/assets/interface-sounds",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Water Drop",
+      "file": "Water Drop.caf",
+      "group": "Drops",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "LilMati",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/LilMati/sounds/702806/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Drip",
+      "file": "Drip.caf",
+      "group": "Drops",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "Kenney",
+      "source": "Kenney Interface Sounds (drop_001.ogg)",
+      "url": "https://kenney.nl/assets/interface-sounds",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Plink",
+      "file": "Plink.caf",
+      "group": "Drops",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "Kenney",
+      "source": "Kenney Interface Sounds (drop_002.ogg)",
+      "url": "https://kenney.nl/assets/interface-sounds",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Droplet",
+      "file": "Droplet.caf",
+      "group": "Drops",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "Kenney",
+      "source": "Kenney Interface Sounds (drop_003.ogg)",
+      "url": "https://kenney.nl/assets/interface-sounds",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Bubble High",
+      "file": "Bubble High.caf",
+      "group": "Drops",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "tsa05",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/tsa05/sounds/634360/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Bubble Low",
+      "file": "Bubble Low.caf",
+      "group": "Drops",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "tsa05",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/tsa05/sounds/634359/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Blip Up",
+      "file": "Blip Up.caf",
+      "group": "Drops",
+      "roles": [
+        "enter"
+      ],
+      "author": "Qvantor",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/Qvantor/sounds/878253/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Blip Down",
+      "file": "Blip Down.caf",
+      "group": "Drops",
+      "roles": [
+        "leave"
+      ],
+      "author": "Qvantor",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/Qvantor/sounds/878252/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Soft Tone",
+      "file": "Soft Tone.caf",
+      "group": "Tones",
+      "roles": [
+        "enter"
+      ],
+      "author": "Qvantor",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/Qvantor/sounds/878240/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Deep Tone",
+      "file": "Deep Tone.caf",
+      "group": "Tones",
+      "roles": [
+        "enter",
+        "leave"
+      ],
       "author": "Robin Lamb",
       "source": "UI Sound Effects (dum.wav)",
       "url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
-      "licence": "CC0 1.0",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Low Pulse",
+      "file": "Low Pulse.caf",
+      "group": "Tones",
       "roles": [
         "enter",
         "leave"
-      ]
+      ],
+      "author": "Kenney",
+      "source": "Kenney Interface Sounds (bong_001.ogg)",
+      "url": "https://kenney.nl/assets/interface-sounds",
+      "licence": "CC0 1.0"
     },
     {
-      "name": "Click 1",
-      "file": "Click 1.caf",
+      "name": "Hint",
+      "file": "Hint.caf",
+      "group": "Tones",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "dland",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/dland/sounds/320181/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Two-Tone Up",
+      "file": "Two-Tone Up.caf",
+      "group": "Tones",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "paep3nguin",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/paep3nguin/sounds/388046/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Two-Tone Down",
+      "file": "Two-Tone Down.caf",
+      "group": "Tones",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "paep3nguin",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/paep3nguin/sounds/388047/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Soft Rise",
+      "file": "Soft Rise.caf",
+      "group": "Tones",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "Kenney",
+      "source": "Kenney Interface Sounds (maximize_008.ogg)",
+      "url": "https://kenney.nl/assets/interface-sounds",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Bright Rise",
+      "file": "Bright Rise.caf",
+      "group": "Tones",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "Kenney",
+      "source": "Kenney Interface Sounds (maximize_009.ogg)",
+      "url": "https://kenney.nl/assets/interface-sounds",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Shimmer Up",
+      "file": "Shimmer Up.caf",
+      "group": "Tones",
+      "roles": [
+        "enter"
+      ],
+      "author": "PLukx",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/PLukx/sounds/703285/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Shimmer Down",
+      "file": "Shimmer Down.caf",
+      "group": "Tones",
+      "roles": [
+        "leave"
+      ],
+      "author": "PLukx",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/PLukx/sounds/703286/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Click",
+      "file": "Click.caf",
+      "group": "Clicks and Taps",
+      "roles": [
+        "enter",
+        "leave"
+      ],
       "author": "Robin Lamb",
       "source": "UI Sound Effects (click_1.wav)",
       "url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
-      "licence": "CC0 1.0",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "High Click",
+      "file": "High Click.caf",
+      "group": "Clicks and Taps",
       "roles": [
         "enter",
         "leave"
-      ]
-    },
-    {
-      "name": "Click 2",
-      "file": "Click 2.caf",
+      ],
       "author": "Robin Lamb",
       "source": "UI Sound Effects (click_2.wav)",
       "url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
-      "licence": "CC0 1.0",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Soft Click",
+      "file": "Soft Click.caf",
+      "group": "Clicks and Taps",
       "roles": [
         "enter",
         "leave"
-      ]
-    },
-    {
-      "name": "Click 3",
-      "file": "Click 3.caf",
+      ],
       "author": "Robin Lamb",
       "source": "UI Sound Effects (click_3.wav)",
       "url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
-      "licence": "CC0 1.0",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Low Click",
+      "file": "Low Click.caf",
+      "group": "Clicks and Taps",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "Robin Lamb",
+      "source": "UI Sound Effects (click_4.wav)",
+      "url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Woodblock",
+      "file": "Woodblock.caf",
+      "group": "Clicks and Taps",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "hollandm",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/hollandm/sounds/692828/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Deep Tap Up",
+      "file": "Deep Tap Up.caf",
+      "group": "Clicks and Taps",
+      "roles": [
+        "enter"
+      ],
+      "author": "Nightflame",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/Nightflame/sounds/422516/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Deep Tap Down",
+      "file": "Deep Tap Down.caf",
+      "group": "Clicks and Taps",
+      "roles": [
+        "leave"
+      ],
+      "author": "Nightflame",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/Nightflame/sounds/422515/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Soft Pop In",
+      "file": "Soft Pop In.caf",
+      "group": "Clicks and Taps",
+      "roles": [
+        "enter"
+      ],
+      "author": "Froey_",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/Froey_/sounds/760369/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Soft Pop Out",
+      "file": "Soft Pop Out.caf",
+      "group": "Clicks and Taps",
+      "roles": [
+        "leave"
+      ],
+      "author": "Froey_",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/Froey_/sounds/760370/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Whoosh",
+      "file": "Whoosh.caf",
+      "group": "Clicks and Taps",
+      "roles": [
+        "enter",
+        "leave"
+      ],
+      "author": "BaggoNotes",
+      "source": "Freesound",
+      "url": "https://freesound.org/people/BaggoNotes/sounds/721505/",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Blow",
+      "system": "Blow",
+      "group": "Mac Sounds",
+      "roles": [
+        "enter"
+      ]
+    },
+    {
+      "name": "Frog",
+      "system": "Frog",
+      "group": "Mac Sounds",
       "roles": [
         "enter",
         "leave"
       ]
     },
     {
-      "name": "Click 4",
-      "file": "Click 4.caf",
-      "author": "Robin Lamb",
-      "source": "UI Sound Effects (click_4.wav)",
-      "url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
-      "licence": "CC0 1.0",
+      "name": "Funk",
+      "system": "Funk",
+      "group": "Mac Sounds",
+      "roles": [
+        "enter",
+        "leave"
+      ]
+    },
+    {
+      "name": "Glass",
+      "system": "Glass",
+      "group": "Mac Sounds",
+      "roles": [
+        "enter",
+        "leave"
+      ]
+    },
+    {
+      "name": "Hero",
+      "system": "Hero",
+      "group": "Mac Sounds",
+      "roles": [
+        "enter",
+        "leave"
+      ]
+    },
+    {
+      "name": "Morse",
+      "system": "Morse",
+      "group": "Mac Sounds",
+      "roles": [
+        "enter",
+        "leave"
+      ]
+    },
+    {
+      "name": "Ping",
+      "system": "Ping",
+      "group": "Mac Sounds",
+      "roles": [
+        "enter",
+        "leave"
+      ]
+    },
+    {
+      "name": "Pop",
+      "system": "Pop",
+      "group": "Mac Sounds",
+      "roles": [
+        "enter",
+        "leave"
+      ]
+    },
+    {
+      "name": "Purr",
+      "system": "Purr",
+      "group": "Mac Sounds",
+      "roles": [
+        "enter",
+        "leave"
+      ]
+    },
+    {
+      "name": "Submarine",
+      "system": "Submarine",
+      "group": "Mac Sounds",
+      "roles": [
+        "enter",
+        "leave"
+      ]
+    },
+    {
+      "name": "Tink",
+      "system": "Tink",
+      "group": "Mac Sounds",
       "roles": [
         "enter",
         "leave"

@@ -834,7 +834,7 @@
         SettingsView.peakSounds(for: .enter), chosen: Preferences.defaultPeakEnterSound, target: target)
       var menus: [(String, NSMenu, Int)] = [
         ("peaks", peaks, 3), ("hold-time", hold, 2), ("line-color", colours, 1),
-        ("enter-sound", enter, enter.indexOfItem(withTitle: "Glass")),
+        ("enter-sound", enter, enter.indexOfItem(withTitle: "Crystal")),
       ]
       if let list = traces.togetherButton.menuOnPress { menus.append(("traces", list, 3)) }
       dotsPictured(folder)

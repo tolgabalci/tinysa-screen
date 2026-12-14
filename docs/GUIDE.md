@@ -186,11 +186,12 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   by hand sounds at once, ahead of the others, which carry on after it, the sound playing turned down under it. Settings
   › Peaks has them: **Peak sounds** turns them on and off (on to begin with, and Peaks › Peak Sounds does too),
   **Volume** sets them Low, Medium or High under your Mac's own volume, and **Peak enter sound** and **Peak leave
-  sound** choose each from your Mac's own sounds and the app's, or None. Each list holds the sounds that suit its part.
-  An open list plays each sound as you move over it, and the play button beside it plays the one chosen. Peaks › Edit
-  Sounds… opens Settings there. They never play in Replay or in recordings, which light every new label at once. The
-  app's own sounds are in the public domain (CC0), and [Resources/Sounds](../Resources/Sounds/README.md) credits their
-  authors.
+  sound** choose each from your Mac's own sounds and the app's, or None. Each list holds the sounds that suit its part:
+  None, then the one it begins with, marked (Default), and the other sonar sounds, then the app's own in groups, Bells
+  and Chimes, Glass, Drops, Tones, and Clicks and Taps, and the Mac's last. An open list plays each sound as you move
+  over it, and the play button beside it plays the one chosen. Peaks › Edit Sounds… opens Settings there. They never
+  play in Replay or in recordings, which light every new label at once. The app's own sounds are in the public domain
+  (CC0), and [Resources/Sounds](../Resources/Sounds/README.md) credits their authors.
 - **Box**: a box over the graph, which finds itself an empty spot: the hold's period, then each peak by its number, in
   the order they came in. On the screen each number sits right above its peak, as a label would:
 

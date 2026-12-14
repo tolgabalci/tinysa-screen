@@ -364,12 +364,16 @@ struct SettingsView: View {
       })
   }
 
-  /// The sounds offered for `role`: None, the Mac's own, then the app's own.
+  /// The sounds offered for `role`: None, then the default, marked, and the other sonar sounds, then the app's own in
+  /// their groups, each under its header, and the Mac's last (`PeakSoundList.sections`).
   static func peakSounds(for role: PeakSoundList.Role) -> [PopupChoice<String>] {
-    let (mac, own) = PeakSounds.list.offered(for: role)
-    return [PopupChoice("", "None")]
-      + (mac.isEmpty ? [] : [.divider] + mac.map { PopupChoice($0.name, $0.name) })
-      + (own.isEmpty ? [] : [.divider] + own.map { PopupChoice($0.name, $0.name) })
+    let chosen = role == .enter ? Preferences.defaultPeakEnterSound : Preferences.defaultPeakLeaveSound
+    var choices = [PopupChoice("", "None")]
+    for section in PeakSounds.list.sections(for: role, first: chosen) {
+      if let header = section.header { choices += [.divider, .header(header)] }
+      choices += section.names.map { PopupChoice($0, $0 == chosen ? "\($0) (Default)" : $0) }
+    }
+    return choices
   }
 
   private var bands: some View {
@@ -966,9 +970,12 @@ struct PopupChoice<Value: Hashable> {
     self.image = image
   }
 
-  private init() { title = "" }
+  private init(title: String = "") { self.title = title }
 
   static var divider: PopupChoice { PopupChoice() }
+  /// A list's section header: its name, not a choice.
+  static func header(_ title: String) -> PopupChoice { PopupChoice(title: title) }
+  var isHeader: Bool { value == nil && !title.isEmpty }
 }
 
 /// A control that stands filled at rest, as Settings' popups and buttons do: more filled under the pointer, most while
@@ -1062,7 +1069,11 @@ struct SettingPopup<Value: Hashable>: View {
     let menu = NSMenu()
     for (k, choice) in choices.enumerated() {
       guard let value = choice.value else {
-        menu.addItem(.separator())
+        if choice.isHeader {
+          menu.addItem(MenuLook.header(choice.title))
+        } else {
+          menu.addItem(.separator())
+        }
         continue
       }
       let item = NSMenuItem(title: choice.title, action: #selector(MenuTarget.chose(_:)), keyEquivalent: "")

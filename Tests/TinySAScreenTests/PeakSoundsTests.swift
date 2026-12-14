@@ -19,20 +19,34 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertEqual(leave.mac.count + leave.own.count, 46)
     XCTAssertEqual(enter.mac.count, 11)
     XCTAssertFalse(leave.mac.contains { $0.name == "Blow" }, "for entering only")
-    XCTAssertFalse(leave.own.contains { $0.name == "Bloop Up" })
-    XCTAssertFalse(enter.own.contains { $0.name == "Bloop Down" })
+    XCTAssertFalse(leave.own.contains { $0.name == "Blip Up" })
+    XCTAssertFalse(enter.own.contains { $0.name == "Blip Down" })
     XCTAssertEqual(enter.own.prefix(3).map(\.name), ["Sonar Multipath", "Sonar Deep Water", "Sonar Short Pulse"])
     XCTAssertEqual(leave.own.first?.name, "Sonar Return")
     XCTAssertFalse(enter.own.contains { $0.name == "Sonar Return" }, "for leaving only")
     XCTAssertEqual(list.sounds.filter { $0.sonar == .ping }.map(\.name), ["Sonar Multipath", "Sonar Deep Water", "Sonar Short Pulse"])
     XCTAssertEqual(list.sounds.filter { $0.sonar == .return }.map(\.name), ["Sonar Return"])
-    // Settings' pop-ups: None, the Mac's, then the app's own, a separator between.
-    for role in [PeakSoundList.Role.enter, .leave] {
+    // Settings' pop-ups: None, the default marked, the other sonar sounds, the app's own in groups under headers, and
+    // the Mac's last, by name.
+    let groups = ["Bells and Chimes", "Glass", "Drops", "Tones", "Clicks and Taps", "Mac Sounds"]
+    for (role, first) in [(PeakSoundList.Role.enter, "Sonar Multipath"), (.leave, "Sonar Return")] {
       let choices = SettingsView.peakSounds(for: role)
-      let (mac, own) = list.offered(for: role)
-      XCTAssertEqual(choices.map { $0.value == nil ? "-" : $0.title }, ["None", "-"] + mac.map(\.name) + ["-"] + own.map(\.name))
+      XCTAssertEqual(choices.first?.title, "None")
       XCTAssertEqual(choices.first?.value, "")
+      XCTAssertEqual(choices[1].title, first + " (Default)")
+      XCTAssertEqual(choices[1].value, first)
+      XCTAssertEqual(choices.filter(\.isHeader).map(\.title), groups)
+      let mac = choices.drop { $0.title != "Mac Sounds" }.dropFirst().compactMap(\.value)
+      XCTAssertEqual(mac, list.offered(for: role).mac.map(\.name).sorted(), "the Mac's last, by name")
+      XCTAssertEqual(Set(choices.compactMap(\.value).dropFirst()), Set((role == .enter ? enter : leave).mac.map(\.name) + (role == .enter ? enter : leave).own.map(\.name)), "every sound once")
+      XCTAssertEqual(choices.compactMap(\.value).count, choices.compactMap(\.value).uniqued().count)
     }
+    let enterChoices = SettingsView.peakSounds(for: .enter)
+    XCTAssertEqual(enterChoices.prefix(5).map(\.title), ["None", "Sonar Multipath (Default)", "Sonar Deep Water", "Sonar Short Pulse", ""])
+    let bells = enterChoices.drop { $0.title != "Bells and Chimes" }.dropFirst().prefix { $0.value != nil }.map(\.title)
+    XCTAssertEqual(bells, ["Chimes", "Deep Bell", "Little Bells", "Crystal", "Twinkle"])
+    let clicks = SettingsView.peakSounds(for: .leave).drop { $0.title != "Clicks and Taps" }.dropFirst().prefix { $0.value != nil }.map(\.title)
+    XCTAssertEqual(clicks, ["Click", "High Click", "Soft Click", "Low Click", "Woodblock", "Deep Tap Down", "Soft Pop Out", "Whoosh"], "the leave sounds alone")
   }
 
   func testEveryFileIsListedAndCredited() throws {
@@ -42,6 +56,7 @@ final class PeakSoundsTests: XCTestCase {
     let own = PeakSounds.list.sounds.filter { $0.system == nil }
     XCTAssertEqual(Set(files + sonar), Set(own.flatMap { $0.versions ?? [$0.file!] }), "every file listed, and there")
     XCTAssertEqual(own.count, 44)
+    XCTAssertTrue(own.allSatisfy { $0.sonar != nil || $0.group != nil }, "every sound of the app's own in a group")
     XCTAssertEqual(PeakSounds.files(of: "Sonar Multipath").count, 8)
     XCTAssertEqual(PeakSounds.files(of: "Sonar Return").count, 8)
     let readme = try String(contentsOf: folder.appendingPathComponent("README.md"), encoding: .utf8)
@@ -89,7 +104,7 @@ final class PeakSoundsTests: XCTestCase {
       XCTAssertTrue(queued?.durations.allSatisfy { $0 > 0.02 && $0 < 4 } ?? false, sound.name)
     }
     XCTAssertEqual(PeakSounds.queued("Sonar Multipath")?.sonar, .ping)
-    XCTAssertNil(PeakSounds.queued("Whoosh Out")?.sonar)
+    XCTAssertNil(PeakSounds.queued("Whoosh")?.sonar)
   }
 
   /// With Peak sounds off nothing plays, and the Peaks menu's Peak Sounds says so.
@@ -271,5 +286,12 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertEqual(PeakSounds.ducked(at: 0), 1)
     XCTAssertEqual(20 * log10(Double(PeakSounds.ducked(at: 0.1))), -12, accuracy: 0.01)
     XCTAssertEqual(PeakSounds.ducked(at: 2), PeakSounds.ducked(at: 0.1), "it rings on, ducked")
+  }
+}
+
+private extension Array where Element: Hashable {
+  func uniqued() -> [Element] {
+    var seen = Set<Element>()
+    return filter { seen.insert($0).inserted }
   }
 }

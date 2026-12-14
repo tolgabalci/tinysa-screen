@@ -326,6 +326,8 @@ public struct PeakSoundList: Decodable, Sendable {
     public var versions: [String]?
     /// A sonar ping or its return.
     public var sonar: Sonar?
+    /// The group it's listed under (the Mac's, "Mac Sounds"); none for the sonar sounds, listed first.
+    public var group: String?
     public var roles: [Role]
     public var author: String?
     public var source: String?
@@ -348,6 +350,29 @@ public struct PeakSoundList: Decodable, Sendable {
   }
 
   public func sound(named name: String) -> Sound? { sounds.first { $0.name == name } }
+
+  /// A part of a list of sounds: its header (none for the first), and its sounds' names, in order.
+  public struct Section: Equatable, Sendable {
+    public var header: String?
+    public var names: [String]
+  }
+
+  /// The sounds offered for `role`, as Settings lists them: first `chosen` (the default) and the other sonar sounds,
+  /// then the app's own in their groups, in the list's order, then the Mac's, by name, under "Mac Sounds".
+  public func sections(for role: Role, first chosen: String) -> [Section] {
+    let all = sounds.filter { $0.roles.contains(role) }
+    let sonar = all.filter { $0.sonar != nil && $0.name != chosen }.map(\.name)
+    var sections = [Section(header: nil, names: (all.contains { $0.name == chosen } ? [chosen] : []) + sonar)]
+    for sound in all where sound.system == nil && sound.sonar == nil && sound.name != chosen {
+      let group = sound.group ?? ""
+      if sections.last?.header == group { sections[sections.count - 1].names.append(sound.name) } else {
+        sections.append(Section(header: group, names: [sound.name]))
+      }
+    }
+    let mac = all.filter { $0.system != nil && $0.name != chosen }.map(\.name).sorted()
+    if !mac.isEmpty { sections.append(Section(header: "Mac Sounds", names: mac)) }
+    return sections.filter { !$0.names.isEmpty }
+  }
 }
 
 /// How loud the peaks' sounds play, apart from the Mac's own volume: the player's volume.

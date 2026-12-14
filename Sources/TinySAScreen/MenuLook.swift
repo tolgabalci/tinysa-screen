@@ -160,9 +160,31 @@ enum MenuLook {
     return Shortcut(key, modifiers.intersection([.command, .option, .control, .shift])).text
   }
 
+  /// A section's header in a menu, over the items it heads: the system's where macOS has one (14 and later), else an
+  /// item that can't be chosen. Drawn small and in the lighter ink, never highlighted (`isHeader`).
+  static func header(_ title: String) -> NSMenuItem {
+    let item: NSMenuItem
+    if #available(macOS 14.0, *) {
+      item = .sectionHeader(title: title)
+    } else {
+      item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+    }
+    item.isEnabled = false
+    item.representedObject = headerMark
+    return item
+  }
+  static let headerMark = "tinySA Screen menu header"
+  static let headerFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
+
+  /// Whether an item is a section's header (`header`).
+  static func isHeader(_ item: NSMenuItem) -> Bool { item.representedObject as? String == headerMark }
+
   /// An item's words in the look's font and inks: its title, or its attributed title with what was grey in the
-  /// lighter ink (a band's span after its name).
+  /// lighter ink (a band's span after its name). A header's small, in the lighter ink.
   static func words(_ item: NSMenuItem, ink: NSColor, lighter: NSColor) -> NSAttributedString {
+    if isHeader(item) {
+      return NSAttributedString(string: item.title, attributes: [.font: headerFont, .foregroundColor: Look.secondary])
+    }
     guard let given = item.attributedTitle, given.length > 0 else {
       return NSAttributedString(string: item.title, attributes: [.font: font, .foregroundColor: ink])
     }
@@ -238,8 +260,8 @@ final class MenuRow: NSView {
   private var item: NSMenuItem? { pictured?.item ?? enclosingMenuItem }
 
   private var isHighlighted: Bool {
-    if let pictured { return pictured.highlighted }
-    guard let item = enclosingMenuItem, item.isEnabled else { return false }
+    if let pictured { return pictured.highlighted && !MenuLook.isHeader(pictured.item) }
+    guard let item = enclosingMenuItem, item.isEnabled, !MenuLook.isHeader(item) else { return false }
     if let keeper = MainActor.assumeIsolated({ MenuLook.keeper(of: item.menu) }) { return keeper.highlighted === item }
     return item.isHighlighted
   }
