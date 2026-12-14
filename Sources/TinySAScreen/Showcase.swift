@@ -777,17 +777,29 @@
     // MARK: The band list
 
     /// Edit Band List as the README shows it (TINYSA_SCREEN_SHOWCASE_BANDS set to a folder): the built-in bands, the
-    /// 915 MHz one selected; pictured as `bands.png` there, and the app quits. True when asked.
+    /// 915 MHz one selected, or as many more as TINYSA_SCREEN_SHOWCASE_BANDS_MORE says; the window as tall as it opens
+    /// on the screen; pictured as `bands.png` there, and the app quits. True when asked.
     static func bandsIfAsked() -> Bool {
       guard let folder = environment["TINYSA_SCREEN_SHOWCASE_BANDS"] else { return false }
       let app = NSApplication.shared
       app.setActivationPolicy(.prohibited)  // nothing shown: no window, no icon in the Dock
       app.appearance = NSAppearance(named: .darkAqua)  // as the README's pictures have it, whatever the Mac's is
       Preferences.register()
+      if let more = environment["TINYSA_SCREEN_SHOWCASE_BANDS_MORE"].flatMap(Int.init), more > 0 {
+        var list = BandList.starting(saved: [])
+        for n in 0..<more {
+          let start = Int64(100 + 10 * n) * 1_000_000
+          let band = BandPreset(name: "Band \(n + 1)", start: start, stop: start + 5_000_000)
+          list.entries.append(BandList.Entry(band: band))
+        }
+        Preferences.bandList = list
+      }
       let bands = BandListWindow.shared
       bands.show(device: AnalyzerRange.of("tinySA ULTRA+ ZS406"))
       guard let window = bands.window, let store = bands.store else { return true }
-      window.setContentSize(NSSize(width: 780, height: 614))  // every band in view, the line above it on one line
+      // The line above the list on one line, and as tall as it opens at that width.
+      window.setContentSize(NSSize(width: 780, height: window.contentView?.frame.height ?? 614))
+      bands.fit(window)
       // On a Retina screen, if there is one, so that what's drawn in layers is drawn at two pixels a point.
       if let retina = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 }) {
         let frame = retina.visibleFrame

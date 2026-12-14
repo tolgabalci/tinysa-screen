@@ -105,6 +105,8 @@ struct BandListEditor: View {
             .tag(entry.id)
           }
           .onMove { source, destination in store.move(from: source, to: destination) }
+          // Two empty rows below the last band, inviting another, as tall as a band's and in the list's stripes.
+          ForEach(0..<Int(BandListFit.emptyRows), id: \.self) { _ in EmptyBandRow() }
         }
         .listStyle(.inset(alternatesRowBackgrounds: true))
         .frame(minHeight: 280)
@@ -262,6 +264,27 @@ private struct BandRow: View {
   }
 }
 
+/// An empty row at the end of the list: a band row's height with nothing in it, never chosen or moved.
+private struct EmptyBandRow: View {
+  var body: some View {
+    TextField("", text: .constant(""))
+      .textFieldStyle(.roundedBorder)
+      .frame(width: 110)
+      .hidden()
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .accessibilityHidden(true)
+      .moveDisabled(true)
+      .unselectable()
+  }
+}
+
+extension View {
+  /// Never chosen in a list, where macOS has the switch (14 and later). Earlier a row without a tag isn't either.
+  @ViewBuilder fileprivate func unselectable() -> some View {
+    if #available(macOS 14, *) { selectionDisabled() } else { self }
+  }
+}
+
 /// The band list's window: one, opened from the Band menu or Settings.
 @MainActor
 final class BandListWindow: NSObject, NSWindowDelegate {
@@ -288,6 +311,7 @@ final class BandListWindow: NSObject, NSWindowDelegate {
     window.tabbingMode = .disallowed
     window.setContentSize(NSSize(width: 720, height: 520))
     window.center()
+    fit(window)
     window.delegate = self
     self.window = window
     #if DEBUG
@@ -296,9 +320,65 @@ final class BandListWindow: NSObject, NSWindowDelegate {
     window.makeKeyAndOrderFront(nil)
   }
 
+  /// The window as tall as every row and two empty rows below them, as many as the screen it's on has room for, and
+  /// inside that room: it opens taller as bands are added, and past the room the list scrolls.
+  func fit(_ window: NSWindow) {
+    guard let content = window.contentView, let visible = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
+    content.layoutSubtreeIfNeeded()
+    guard let wanted = BandListFit.contentHeight(of: content) else { return }
+    let bar = window.frame.height - content.frame.height
+    window.setFrame(
+      BandListFit.frame(window.frame, bar: bar, wanted: wanted, minimum: window.contentMinSize.height, in: visible),
+      display: false)
+  }
+
   func windowWillClose(_ notification: Notification) {
     window = nil
     store = nil
+  }
+}
+
+/// The band list's window as it opens: as tall as its rows and the two empty ones below them, an invitation to add a
+/// band, up to the screen's visible frame less a margin at the top and bottom, and moved inside those margins.
+enum BandListFit {
+  /// The room kept free above and below the window.
+  static let margin: CGFloat = 40
+  /// The empty rows below the last band.
+  static let emptyRows: CGFloat = 2
+
+  /// The window's frame for content `wanted` points high under a title bar `bar` high, centred where `placed` is: no
+  /// lower than `minimum`, no taller than `visible` less the margins, and moved inside them.
+  static func frame(_ placed: NSRect, bar: CGFloat, wanted: CGFloat, minimum: CGFloat, in visible: NSRect) -> NSRect {
+    let room = visible.height - 2 * margin
+    let height = min(max(wanted, minimum) + bar, room)
+    var frame = NSRect(x: placed.minX, y: placed.midY - height / 2, width: placed.width, height: height)
+    frame.origin.y = min(frame.minY, visible.maxY - margin - height)
+    frame.origin.y = max(frame.minY, visible.minY + margin)
+    return frame
+  }
+
+  /// The content's height for every row of the list in `content`, the empty ones with them: the content as it is,
+  /// less the list's room, plus what its rows take with the room above the first, again below the last. A band's
+  /// row, a separator's and an empty one are equally tall, and only the rows in view are measured: the table guesses
+  /// at the rest until they're drawn. Nil without a list.
+  @MainActor
+  static func contentHeight(of content: NSView) -> CGFloat? {
+    guard let table = table(in: content), let clip = table.enclosingScrollView?.contentView else { return nil }
+    let rows = table.numberOfRows
+    let inView = table.rows(in: table.visibleRect)
+    let row = (inView.lowerBound..<inView.upperBound).map { table.rect(ofRow: $0).height }.max() ?? table.rowHeight
+    let top = rows > 0 ? table.rect(ofRow: 0).minY : 0
+    let bottom = top + CGFloat(rows) * row
+    let insets = clip.contentInsets
+    let room = clip.bounds.height - insets.top - insets.bottom
+    return content.frame.height - room + bottom + top
+  }
+
+  @MainActor
+  static func table(in view: NSView) -> NSTableView? {
+    if let table = view as? NSTableView { return table }
+    for subview in view.subviews { if let table = table(in: subview) { return table } }
+    return nil
   }
 }
 
