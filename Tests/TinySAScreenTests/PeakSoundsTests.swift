@@ -679,6 +679,18 @@ final class PeakSoundsTests: XCTestCase {
     }
     let pop = try XCTUnwrap(PeakSounds.queued("Pop"))
     XCTAssertEqual(pop.finishes, pop.durations, "the others as they end")
+    XCTAssertNil(pop.trims)
+    // A ping falls 25 dB well before it rings down, where the next catching up after a run starts.
+    for name in ["Sonar", "Sonar Deep Water", "Sonar Short Pulse"] {
+      let sound = try XCTUnwrap(PeakSounds.queued(name))
+      let trims = try XCTUnwrap(sound.trims)
+      XCTAssertEqual(trims.count, sound.finishes.count)
+      for (trim, finish) in zip(trims, sound.finishes) {
+        XCTAssertGreaterThan(trim, 0.6)
+        XCTAssertLessThan(trim, finish - 0.3)
+      }
+    }
+    XCTAssertNil(try XCTUnwrap(PeakSounds.queued("Sonar Return")).trims, "a return isn't followed so")
   }
 
   /// A label added by hand sounds at once, jumping the queue, and the sounds waiting carry on after it; one taken away

@@ -10,7 +10,9 @@ import Foundation
 /// - A sound waiting while another plays or waits catches up as sonar is heard: runs of 2 to 5 quick sounds
 ///   (`quickRun`: mostly 2 or 3), each followed by one at the natural pace, again and again, until none waits. A
 ///   quick sonar sound starts 0.55 to 0.9 s after the one before started, not waiting for it to ring down, and a quick
-///   other sound after half the one before's length, `run` at the least. A sound on its own rings out. Up to 1.8.0's
+///   other sound after half the one before's length, `run` at the least. After a run, a ping waiting for one that rings
+///   starts as that one has fallen 25 dB (`Sound.trims`), its tail ringing on under the next. A sound on its own rings
+///   out. Up to 1.8.0's
 ///   trial of no leave sounds, it hurried only once a sound would start 12 s after its label came or went, so three
 ///   new labels at once rang out one after another.
 /// - A sound plays only if its reason holds at its turn: an enter while its label shows, a leave while its label is
@@ -25,23 +27,26 @@ import Foundation
 public struct PeakSoundQueue {
   /// A sound to play: its name, whether it's a sonar sound, how long each of its versions lasts, and when each has
   /// finished (rung down, for a sonar sound; its end, for the others), played at the natural pace and played quick
-  /// (`quickFinishes`, where a quick one is cut shorter; as at the natural pace when nil).
+  /// (`quickFinishes`, where a quick one is cut shorter; as at the natural pace when nil), and for a ping when each has
+  /// fallen 25 dB under its strike (`trims`), where the next ping catching up starts after a run.
   public struct Sound: Hashable, Sendable {
     public var name: String
     public var sonar: PeakSoundList.Sonar?
     public var durations: [TimeInterval]
     public var finishes: [TimeInterval]
     public var quickFinishes: [TimeInterval]?
+    public var trims: [TimeInterval]?
 
     public init(
       name: String, sonar: PeakSoundList.Sonar? = nil, durations: [TimeInterval], finishes: [TimeInterval]? = nil,
-      quickFinishes: [TimeInterval]? = nil
+      quickFinishes: [TimeInterval]? = nil, trims: [TimeInterval]? = nil
     ) {
       self.name = name
       self.sonar = sonar
       self.durations = durations
       self.finishes = finishes ?? durations
       self.quickFinishes = quickFinishes
+      self.trims = trims
     }
 
     /// How long it takes at the natural pace, on the whole: its versions' finishes' mean.
@@ -109,8 +114,8 @@ public struct PeakSoundQueue {
   /// The sounds waiting, each with when its label came or went.
   private var enters: [(sound: Sound, event: Event, at: TimeInterval)] = []
   private var leaves: [(sound: Sound, event: Event, at: TimeInterval)] = []
-  /// The last sound started: when, when it finishes, its length, and what it was.
-  private var last: (at: TimeInterval, finish: TimeInterval, length: TimeInterval, start: Start)?
+  /// The last sound started: when, when it finishes, its length, what it was, and for a ping when it has fallen 25 dB.
+  private var last: (at: TimeInterval, finish: TimeInterval, length: TimeInterval, start: Start, trim: TimeInterval?)?
   /// What plays on each voice: its start, when it has finished, and what it is.
   private var playing: [Int: (at: TimeInterval, finish: TimeInterval, start: Start)] = [:]
   /// Whether a batch begins: none waited after the last start, so the next starts with an enter.
@@ -164,6 +169,7 @@ public struct PeakSoundQueue {
     let start = ringing.start
     if last?.start == start {
       last?.finish = now + ending
+      last?.trim = nil
       quickLeft = 0  // the next waits for the ending, quick or not
     }
     return Cut(
@@ -201,6 +207,10 @@ public struct PeakSoundQueue {
     guard let last else { return -.infinity }
     if quickNext {
       return next.sound.sonar != nil ? last.at + quickGap : last.at + max(Self.run, last.length / 2)
+    }
+    // Catching up after a run: a ping waiting for another starts as that one has fallen 25 dB, not rung down.
+    if next.sound.sonar == .ping, last.start.sonar == .ping, let trim = last.trim {
+      return max(last.at + Self.run, min(trim, last.finish))
     }
     return max(last.at + Self.run, last.finish)
   }
@@ -282,7 +292,8 @@ public struct PeakSoundQueue {
     let finishes = quick ? (sound.quickFinishes ?? sound.finishes) : sound.finishes
     let finish = finishes.isEmpty ? 0 : finishes[min(version, finishes.count - 1)]
     let length = sound.durations.isEmpty ? 0 : sound.durations[min(version, sound.durations.count - 1)]
-    last = (now, now + finish / nudge.rate, length / nudge.rate, start)
+    let trim = sound.trims.flatMap { $0.isEmpty ? nil : now + $0[min(version, $0.count - 1)] / nudge.rate }
+    last = (now, now + finish / nudge.rate, length / nudge.rate, start, trim)
     playing[voice] = (now, now + finish / nudge.rate, start)
     // Catching up, as each sound starts: after one at the natural pace, a run of quick ones for any that come to wait.
     quickLeft = quick ? quickLeft - 1 : Self.quickRun(random())

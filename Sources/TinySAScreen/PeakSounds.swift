@@ -121,10 +121,18 @@ final class PeakSounds {
     guard !durations.isEmpty, durations.count == urls.count else { return nil }
     let sonar = list.sound(named: name)?.sonar
     var finishes = durations
+    var trims: [TimeInterval]?
     if sonar != nil {
       finishes = zip(urls, durations).map { url, length in
         guard let curve = curve(url), let last = curve.lastIndex(where: { $0 > 0 }) else { return length }
         return min(length, Double(last + 1) * curveStep)
+      }
+    }
+    if sonar == .ping {
+      let above = (curveRange - trimRange) / curveRange
+      trims = zip(urls, finishes).map { url, finish in
+        guard let curve = curve(url), let last = curve.lastIndex(where: { $0 > above }) else { return finish }
+        return min(finish, Double(last + 1) * curveStep)
       }
     }
     var quick: [TimeInterval]?
@@ -136,8 +144,11 @@ final class PeakSounds {
       }
     }
     return PeakSoundQueue.Sound(
-      name: name, sonar: sonar, durations: durations, finishes: finishes, quickFinishes: quick)
+      name: name, sonar: sonar, durations: durations, finishes: finishes, quickFinishes: quick, trims: trims)
   }
+
+  /// How far under its strike a ping has fallen when the next, catching up after a run, starts (`Sound.trims`).
+  static let trimRange = 25.0
 
   /// Whether a quick sound, catching up, dies away sooner than it would (its tail × exp(−(t − 0.12 s) / 0.3 s) after
   /// its strike), its light following that, or rings out under the next as it is.

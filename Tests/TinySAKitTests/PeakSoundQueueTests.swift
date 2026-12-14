@@ -10,9 +10,10 @@ final class PeakSoundQueueTests: XCTestCase {
   private let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)
   private let pop = PeakSoundQueue.Sound(name: "Pop", durations: [0.1])
   private let long = PeakSoundQueue.Sound(name: "Long", durations: [1.0])
-  /// Pings 2.6 s long, rung down at 2 s; returns 2.4 s, rung down at 1.8 s.
+  /// Pings 2.6 s long, 25 dB down at 1.2 s and rung down at 2 s; returns 2.4 s, rung down at 1.8 s.
   private let ping = PeakSoundQueue.Sound(
-    name: "Ping", sonar: .ping, durations: Array(repeating: 2.6, count: 8), finishes: Array(repeating: 2.0, count: 8))
+    name: "Ping", sonar: .ping, durations: Array(repeating: 2.6, count: 8), finishes: Array(repeating: 2.0, count: 8),
+    trims: Array(repeating: 1.2, count: 8))
   private let back = PeakSoundQueue.Sound(
     name: "Return", sonar: .return, durations: Array(repeating: 2.4, count: 8), finishes: Array(repeating: 1.8, count: 8))
 
@@ -85,7 +86,7 @@ final class PeakSoundQueueTests: XCTestCase {
       if isQuick {
         XCTAssertTrue(PeakSoundQueue.quickSonar.contains(gap), "\(gap)")
       } else {
-        XCTAssertGreaterThan(gap, 1.9, "at the natural pace: rung down")
+        XCTAssertEqual(gap, 1.2, accuracy: 0.05, "after a run: 25 dB down")
       }
     }
     XCTAssertTrue(quick.first ?? false, "hurrying at once")
@@ -134,6 +135,29 @@ final class PeakSoundQueueTests: XCTestCase {
     let soon = played(&queue, from: 10.3)
     XCTAssertEqual(soon.map(\.start.quick), [true])
     XCTAssertTrue(PeakSoundQueue.quickSonar.contains(soon[0].at - 10), "\(soon[0].at - 10)")
+  }
+
+  /// After a run of quick pings, the next waits only until the last has fallen 25 dB, at its rate, its light still
+  /// lasting its whole ring-down. A ping with no ping waiting rings out: a return waits for its ring-down.
+  func testAfterARunThePingBeforeIsFollowedAt25DBDown() {
+    var queue = PeakSoundQueue(random: { 0.5 })  // the rate 1, runs of 3
+    queue.add((1...5).map { (ping, enter($0)) })
+    let starts = played(&queue)
+    XCTAssertEqual(starts.map(\.start.quick), [false, true, true, true, false])
+    XCTAssertEqual(starts[4].at - starts[3].at, 1.2, accuracy: 0.05, "25 dB down, not rung down at 2 s")
+    XCTAssertNotEqual(starts[4].start.voice, starts[3].start.voice, "it rings on under the next")
+    // A return waiting after a run: the ping rings down first.
+    var mixed = PeakSoundQueue(random: { 0.5 })
+    mixed.add((1...4).map { (ping, enter($0)) } + [(back, enter(5))])
+    let then = played(&mixed)
+    XCTAssertEqual(then.map(\.start.quick), [false, true, true, true, false])
+    XCTAssertEqual(then[4].at - then[3].at, 2.0, accuracy: 0.05, "rung down")
+    // One on its own rings out: the next to come after waits for its ring-down, not its 25 dB.
+    var lone = PeakSoundQueue(random: { 0.5 })
+    lone.add([(ping, enter(1))])
+    XCTAssertEqual(played(&lone).count, 1)
+    XCTAssertEqual(lone.enterPlaying(at: 1.9)?.at, 0, "still ringing at 1.9 s")
+    XCTAssertNil(lone.enterPlaying(at: 2.01))
   }
 
   /// A sound plays only if its reason holds at its turn: an enter while its label shows, a leave while it's still
