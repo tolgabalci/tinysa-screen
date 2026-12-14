@@ -11,14 +11,21 @@ final class PeakList: ObservableObject {
   enum Source { case peaks, markers }
 
   @Published private(set) var log = PeakLog() {
-    didSet { if source == .peaks { fitColumns() } }
+    didSet {
+      rowsKept = nil
+      if source == .peaks { fitColumns() }
+    }
   }
   /// The tinySA's markers as the app placed them, a row a marker on a signal.
   @Published private(set) var markerLog = PeakLog() {
-    didSet { if source == .markers { fitColumns() } }
+    didSet {
+      rowsKept = nil
+      if source == .markers { fitColumns() }
+    }
   }
   @Published var source = Source.peaks {
     didSet {
+      rowsKept = nil
       guard source != oldValue else { return }
       // The highlight was of the other list's rows: Save said "Save 2 Rows" over "No markers".
       highlighted = []
@@ -39,14 +46,34 @@ final class PeakList: ObservableObject {
   /// How the rows are ordered, by the column whose head was clicked, and whether the other way round from its first
   /// click (clicked again), both kept in the settings.
   @Published var order = Preferences.peakListOrder {
-    didSet { Preferences.peakListOrder = order }
+    didSet {
+      rowsKept = nil
+      Preferences.peakListOrder = order
+    }
   }
   @Published var reversed = Preferences.peakListReversed {
-    didSet { Preferences.peakListReversed = reversed }
+    didSet {
+      rowsKept = nil
+      Preferences.peakListReversed = reversed
+    }
   }
 
-  /// The rows as the list shows them, in its order.
-  var rows: [PeakLog.Entry] { shown.entries(in: order, reversed: reversed) }
+  /// The rows as the list shows them, in its order, sorted once until the rows or the order change: each row's
+  /// background and bar look at the rows beside theirs as they're drawn, which is every frame while marks fade.
+  var rows: [PeakLog.Entry] { kept().rows }
+
+  /// Where a row is among `rows`, by its id.
+  func place(of id: Int) -> Int? { kept().places[id] }
+
+  private var rowsKept: (rows: [PeakLog.Entry], places: [Int: Int])?
+  private func kept() -> (rows: [PeakLog.Entry], places: [Int: Int]) {
+    if let rowsKept { return rowsKept }
+    let rows = shown.entries(in: order, reversed: reversed)
+    var places: [Int: Int] = [:]
+    for (i, row) in rows.enumerated() { places[row.id] = i }
+    rowsKept = (rows, places)
+    return (rows, places)
+  }
 
   /// Frequency's first click: the lowest at the top, as the screen goes left to right.
   static let frequencyLowestFirst = true
@@ -239,12 +266,10 @@ final class PeakList: ObservableObject {
 
   // MARK: New rows
 
-  /// A row's arrival: when it first came into the list, the update it came with (rows of one update share it), and
-  /// whether that update's rows washed (`NewMark`).
+  /// A row's arrival: when it first came into the list, and the update it came with (rows of one update share it).
   struct Arrival: Equatable {
     var at: Date
     var batch: Int
-    var washes: Bool
   }
 
   /// Each row's arrival, by its id, for the new mark: the rows of both lists, as they came.
@@ -252,8 +277,6 @@ final class PeakList: ObservableObject {
   /// The rows the lists have had, by id: a row's arrival is let go once its mark ends, and it stays known.
   private var seen: Set<Int> = []
   private var batches = 0
-  /// When rows last came: a wash plays only for rows that come after 2 s without any.
-  private var lastArrival: Date?
   /// The clock the marks are drawn by, moved on while one changes (`NewMark.nextChange`), and still otherwise.
   @Published private(set) var markClock = Date()
   private var markTimer: Timer?
@@ -290,10 +313,8 @@ final class PeakList: ObservableObject {
     seen = Set(ids)  // ids aren't used again: a row gone is let go
     guard !fresh.isEmpty else { return }
     let time = now()
-    let washes = lastArrival.map { time.timeIntervalSince($0) >= NewMark.washQuiet } ?? true
     batches += 1
-    for id in fresh { arrivals[id] = Arrival(at: time, batch: batches, washes: washes) }
-    lastArrival = time
+    for id in fresh { arrivals[id] = Arrival(at: time, batch: batches) }
     markClock = time
     scheduleMarks()
     DispatchQueue.main.async { [weak self] in self?.updateNewOutOfView() }  // once the rows are laid out
@@ -308,7 +329,7 @@ final class PeakList: ObservableObject {
   /// A row's new mark now (nothing for a row with none), by its id in the list shown.
   func mark(_ id: Int) -> NewMark.Shown {
     guard marksShown, let arrival = arrivals[key(id)] else { return .none }
-    return NewMark.shown(age: markClock.timeIntervalSince(arrival.at), washes: arrival.washes)
+    return NewMark.shown(age: markClock.timeIntervalSince(arrival.at))
   }
 
   /// Marked rows wholly out of view (`NewMark`): how many, whether the newest of them is above what shows, and its id.
@@ -362,7 +383,7 @@ final class PeakList: ObservableObject {
     let time = now()
     arrivals = arrivals.filter { time.timeIntervalSince($0.value.at) < NewMark.barEnds + 1 }
     let next = arrivals.values.compactMap {
-      NewMark.nextChange(age: time.timeIntervalSince($0.at), washes: $0.washes)
+      NewMark.nextChange(age: time.timeIntervalSince($0.at))
     }.min()
     guard let next else { return }
     let timer = Timer(timeInterval: max(next, 1.0 / 60), repeats: false) { [weak self] _ in
@@ -383,7 +404,6 @@ final class PeakList: ObservableObject {
     markerLog.clear()
     arrivals = [:]
     seen = []
-    lastArrival = nil
     highlighted = []
     fitColumns(afresh: true)
   }
@@ -1145,7 +1165,7 @@ struct PeakListView: View {
     let washes = mark.wash > 0 && !highlighted && !flashing
     if highlighted || flashing || washes {
       let rows = list.rows
-      if let at = rows.firstIndex(where: { $0.id == entry.id }) {
+      if let at = list.place(of: entry.id) {
         // Highlighted rows one after another make one block, and so do the washes of rows that came together.
         func joins(_ i: Int) -> Bool {
           guard rows.indices.contains(i) else { return false }
@@ -1179,7 +1199,7 @@ struct PeakListView: View {
     let rows = list.rows
     var above = false
     var below = false
-    if let at = rows.firstIndex(where: { $0.id == entry.id }) {
+    if let at = list.place(of: entry.id) {
       above = at > 0 && list.sameBatch(entry.id, rows[at - 1].id)
       below = at + 1 < rows.count && list.sameBatch(entry.id, rows[at + 1].id)
     }
@@ -1574,7 +1594,7 @@ struct NewRowsButton: View {
 }
 
 /// A side list row's new mark, worked out from its age: a wash of the theme colour over the row that holds 0.8 s and
-/// fades over 3.2 s (only for a batch that came after 2 s without new rows, so a burst doesn't wash the list), and a bar
+/// fades over 3.2 s, every new row's, a burst's too, so a list of new rows reads as one at a glance, and a bar
 /// at its trailing edge, steady for 10 s and fading over 2 s. Every fade eases in and out. Reduce Motion keeps them: a
 /// slow change of colour isn't the motion it's for, and a fade is the gentle way Apple's guidance offers in its place.
 enum NewMark {
@@ -1589,8 +1609,6 @@ enum NewMark {
   static let washFade: TimeInterval = 3.2
   static let barHeld: TimeInterval = 10
   static let barFade: TimeInterval = 2
-  /// The quiet before a batch washes: rows that come within it of the last ones get the bar alone.
-  static let washQuiet: TimeInterval = 2
   /// The wash's strength, of the theme colour, at its fullest.
   static let washStrength = 0.3
   static let barWidth: CGFloat = 3
@@ -1601,10 +1619,10 @@ enum NewMark {
   /// 1 to 0 as `x` goes from 0 to 1, easing in and out.
   private static func fading(_ x: Double) -> Double { (1 + cos(.pi * min(max(x, 0), 1))) / 2 }
 
-  static func shown(age: TimeInterval, washes: Bool) -> Shown {
+  static func shown(age: TimeInterval) -> Shown {
     guard age >= 0 else { return .none }
     var wash = 0.0
-    if washes, age < washHeld + washFade {
+    if age < washHeld + washFade {
       wash = age < washHeld ? 1 : fading((age - washHeld) / washFade)
     }
     var bar = 0.0
@@ -1618,11 +1636,11 @@ enum NewMark {
 
   /// How long from `age` until the mark changes: at once (a frame) while something fades, else the time to the next
   /// fade; nil once it's at rest for good.
-  static func nextChange(age: TimeInterval, washes: Bool) -> TimeInterval? {
+  static func nextChange(age: TimeInterval) -> TimeInterval? {
     let frame = 1.0 / 60  // a fade drawn at 60 frames a second: smooth over its 3.2 s
     if age >= barEnds { return nil }
-    if washes, age < washHeld { return washHeld - age }
-    if washes, age < washHeld + washFade { return frame }
+    if age < washHeld { return washHeld - age }
+    if age < washHeld + washFade { return frame }
     if age < barHeld { return barHeld - age }
     return frame
   }

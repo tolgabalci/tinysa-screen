@@ -531,28 +531,27 @@
     /// A new row's mark at each age (`NewMark`): the wash held, fading, gone; the bar steady, fading, gone, Reduce Motion
     /// or not. Every fade continuous, ending at rest.
     func testANewRowsMarkAtEachAge() {
-      func shown(_ age: TimeInterval, washes: Bool = true) -> NewMark.Shown { NewMark.shown(age: age, washes: washes) }
+      func shown(_ age: TimeInterval) -> NewMark.Shown { NewMark.shown(age: age) }
       XCTAssertEqual(shown(0), .init(wash: 1, bar: 1))
       XCTAssertEqual(shown(0.79).wash, 1, "the wash held 0.8 s")
       XCTAssertEqual(shown(2.4).wash, 0.5, accuracy: 1e-9, "half way through its 3.2 s fade")
       XCTAssertEqual(shown(4.01), .init(wash: 0, bar: 1))
       XCTAssertEqual(shown(11).bar, 0.5, accuracy: 1e-9)
       XCTAssertEqual(shown(12.01), .none)
-      XCTAssertEqual(shown(0, washes: false), .init(wash: 0, bar: 1), "a batch in a burst: the bar alone")
       var before = shown(0)
       for k in 1...1300 {
         let now = shown(Double(k) / 100)
         XCTAssertLessThan(abs(now.wash - before.wash) + abs(now.bar - before.bar), 0.02, "no jump at \(k)")
         before = now
       }
-      XCTAssertNil(NewMark.nextChange(age: 13, washes: true), "at rest: nothing more to draw")
-      XCTAssertEqual(try XCTUnwrap(NewMark.nextChange(age: 2, washes: true)), 1.0 / 60, accuracy: 1e-9,
+      XCTAssertNil(NewMark.nextChange(age: 13), "at rest: nothing more to draw")
+      XCTAssertEqual(try XCTUnwrap(NewMark.nextChange(age: 2)), 1.0 / 60, accuracy: 1e-9,
         "fading: the next frame, at 60 a second")
-      XCTAssertEqual(try XCTUnwrap(NewMark.nextChange(age: 5, washes: true)), 5, accuracy: 1e-9)
+      XCTAssertEqual(try XCTUnwrap(NewMark.nextChange(age: 5)), 5, accuracy: 1e-9)
     }
 
-    /// Rows that come with one update share one arrival; a batch that comes within 2 s of the last gets the bar alone;
-    /// a row already there is never new again, whatever changes; Clear Peaks starts over.
+    /// Rows that come with one update share one arrival, and every batch washes, one a second after the last too; a
+    /// row already there is never new again, whatever changes; Clear Peaks starts over.
     func testNewRowsComeInBatches() {
       var clock = start
       let list = PeakList()
@@ -573,7 +572,7 @@
       XCTAssertNotNil(third)
       if let third {
         XCTAssertFalse(list.sameBatch(first[0], third), "another update, another bar")
-        XCTAssertEqual(list.arrivals.values.filter { $0.washes }.count, 2, "within 2 s of the last: no wash of its own")
+        XCTAssertEqual(list.mark(third), .init(wash: 1, bar: 1), "a second after the last: washed too")
       }
       XCTAssertEqual(list.arrivals.count, 3, "the row that changed isn't new again")
       list.clear()

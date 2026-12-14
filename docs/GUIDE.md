@@ -195,8 +195,7 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   marker turned off keeps its row where it was last, grayed, until it's on again. The rows on the screen now are
   bright, and a peak no longer there stays, grayed. A row
   that just came has a bar in your theme colour at its right for 10 seconds, rows that came together sharing one, and
-  the first rows after a quiet moment are washed in the colour as they come, fading over four seconds, so a burst doesn't
-  wash the list. The bar goes by the row's age, not by whether you looked, and stays with its row whatever the order.
+  every new row is washed in the colour as it comes, fading over four seconds, a burst's rows all of them. The bar goes by the row's age, not by whether you looked, and stays with its row whatever the order.
   When such rows are out of view, **2 New** at the list's edge says how many and scrolls to them. Both fade the same
   with Reduce Motion on, as a slow fade is the gentle way it asks for. Click a
   column's head to sort by it, as in Finder, and again for the other way round: **Time** (with its clock) the oldest at
