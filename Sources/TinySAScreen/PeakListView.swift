@@ -105,6 +105,9 @@ final class PeakList: ObservableObject {
   /// Where a row is among `rows`, by its id.
   func place(of id: Int) -> Int? { kept().places[id] }
 
+  /// Row `id` of `rows`, as it is now: what a row's menu and actions act on, so they keep its id, not a copy of it.
+  func row(_ id: Int) -> PeakLog.Entry? { place(of: id).map { rows[$0] } }
+
   private var rowsKept: (rows: [PeakLog.Entry], places: [Int: Int])?
   private func kept() -> (rows: [PeakLog.Entry], places: [Int: Int]) {
     if let rowsKept { return rowsKept }
@@ -851,11 +854,13 @@ struct PeakListView: View {
     ]
   }
 
-  /// A row a peak, in the list's order.
+  /// A row a peak, in the list's order: each built again only when what it shows, or what it joins, changes
+  /// (`RowKey`). A sweep changes the log, and so the list, and it rebuilt every row in sight.
   var rowsInOrder: some View {
-    LazyVStack(alignment: .leading, spacing: 0) {
+    let context = rowContext
+    return LazyVStack(alignment: .leading, spacing: 0) {
       ForEach(list.rows) { entry in
-        peakRow(entry).id(entry.id)
+        PeakRowView(key: rowKey(entry, context)) { peakRow(entry) }.equatable().id(entry.id)
       }
     }
     .padding(.vertical, Self.rowsPadding * s)
@@ -867,6 +872,34 @@ struct PeakListView: View {
         .onEnded { _ in stopEdgeScroll() })
     // A click: the highlight gone (a row does nothing else on a click).
     .simultaneousGesture(TapGesture().onEnded { list.highlighted = [] })
+  }
+
+  /// What every row shows the same way, from the list and the app's settings: a part of each row's key (`RowKey`).
+  private var rowContext: RowKey.Context {
+    RowKey.Context(
+      hours24: list.hours24, numbered: list.numbered, columns: list.columns, width: list.width, unit: list.shown.unit,
+      sweepTime: list.shown.sweepTime, inputEstimated: list.inputEstimated, inputGainUnknown: list.inputGainUnknown,
+      markers: list.source == .markers, glass: ToolbarLook.glass, lighter: list.lighterWindow,
+      theme: ThemeColor.color, labelColor: Preferences.peakLabelColor.color,
+      contrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
+  }
+
+  /// Row `entry`'s key: the row itself, what the list has of it, and what its neighbours share with it (a highlight,
+  /// a wash or a bar they join).
+  private func rowKey(_ entry: PeakLog.Entry, _ context: RowKey.Context) -> RowKey {
+    let rows = list.rows
+    func neighbour(_ i: Int?) -> RowKey.Neighbour? {
+      guard let i, rows.indices.contains(i) else { return nil }
+      let id = rows[i].id
+      return RowKey.Neighbour(
+        id: id, lit: lit(rows[i]), washing: list.washing(id), barred: list.barred(id), batch: list.arrival(id)?.batch)
+    }
+    let at = list.place(of: entry.id)
+    return RowKey(
+      entry: entry, context: context, warning: list.inputWarning(entry), spur: list.spurMark(entry),
+      highlighted: list.highlighted.contains(entry.id), flashing: list.flashing.contains(entry.id),
+      hovered: hovered == entry.id, washing: list.washing(entry.id), barred: list.barred(entry.id),
+      arrival: list.arrival(entry.id), above: neighbour(at.map { $0 - 1 }), below: neighbour(at.map { $0 + 1 }))
   }
 
   private static let rowsSpace = "side list rows content"
@@ -1210,13 +1243,13 @@ struct PeakListView: View {
       .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: rowHeight, alignment: .leading)
       .background(rowBackground(entry))
       .contentShape(Rectangle())
-      .contextMenu { rowMenu(entry) }
-      .onHover { inside in
+      .contextMenu { [id = entry.id] in rowMenu(id) }
+      .onHover { [id = entry.id] inside in
         // Left for another row: that row's, whichever is told first.
         if inside {
-          hovered = entry.id
-          list.onHover(entry)
-        } else if hovered == entry.id {
+          hovered = id
+          list.onHover(list.row(id))
+        } else if hovered == id {
           hovered = nil
           list.onHover(nil)
         }
@@ -1224,10 +1257,10 @@ struct PeakListView: View {
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(Self.spoken(entry, list: list, new: list.barred(entry.id)))
       .accessibilityValue(Self.spokenState(entry, list: list))
-      .accessibilityAction(named: "Copy") { copy(from: entry) }
-      .accessibilityAction(named: "Copy Frequency") { copyFrequency(from: entry) }
-      .accessibilityAction(named: "Copy as CSV") { copyCSV(from: entry) }
-      .accessibilityAction(named: "Save Rows as CSV") { saveRows(from: entry) }
+      .accessibilityAction(named: "Copy") { [id = entry.id] in copy(from: id) }
+      .accessibilityAction(named: "Copy Frequency") { [id = entry.id] in copyFrequency(from: id) }
+      .accessibilityAction(named: "Copy as CSV") { [id = entry.id] in copyCSV(from: id) }
+      .accessibilityAction(named: "Save Rows as CSV") { [id = entry.id] in saveRows(from: id) }
   }
 
   /// A warning's colour in the level column: orange near compression, red compressing or over the limit.
@@ -1272,7 +1305,8 @@ struct PeakListView: View {
       RowMarks.Wash(
         began: $0.at, shape: $0.wash, top: above ? 0 : corner, bottom: below ? 0 : corner, inset: look.rowInset * s)
     } : nil
-    let bar = list.barred(entry.id) ? arrival.map { newBar(entry, began: $0.at, highlighted: highlighted || flashing) } : nil
+    let bar =
+      list.barred(entry.id) ? arrival.map { newBar(entry, began: $0.at, highlighted: highlighted || flashing) } : nil
     return shape.fill(colour)
       .padding(.horizontal, look.rowInset * s)
       .overlay {
@@ -1304,39 +1338,44 @@ struct PeakListView: View {
 
   /// A row's right-click menu: Copy and Copy Frequency (every highlighted row when it's one of them), and Copy Rows
   /// with the columns' names on a highlighted row.
-  @ViewBuilder private func rowMenu(_ entry: PeakLog.Entry) -> some View {
-    Button("Copy") { copy(from: entry) }
-    Button("Copy Frequency") { copyFrequency(from: entry) }
-    if list.highlighted.contains(entry.id) {
+  @ViewBuilder private func rowMenu(_ id: Int) -> some View {
+    Button("Copy") { copy(from: id) }
+    Button("Copy Frequency") { copyFrequency(from: id) }
+    if list.highlighted.contains(id) {
       Button("Copy Rows") {
+        guard let entry = list.row(id) else { return }
         let rows = list.rowsToCopy(from: entry)
         list.copy(list.text(rows, header: true), rows: rows)
       }
     }
-    Button("Copy as CSV") { copyCSV(from: entry) }
+    Button("Copy as CSV") { copyCSV(from: id) }
     Divider()
-    Button("Save Rows as CSV") { saveRows(from: entry) }
+    Button("Save Rows as CSV") { saveRows(from: id) }
   }
 
   /// The rows as Save's CSV file has them, its header first.
-  private func copyCSV(from entry: PeakLog.Entry) {
+  private func copyCSV(from id: Int) {
+    guard let entry = list.row(id) else { return }
     let rows = list.rowsToCopy(from: entry)
     list.copy(list.csvFile(rows), rows: rows)
   }
 
   /// The rows saved as a CSV file, as Save saves the list, the highlight gone.
-  private func saveRows(from entry: PeakLog.Entry) {
+  private func saveRows(from id: Int) {
+    guard let entry = list.row(id) else { return }
     let rows = list.rowsToCopy(from: entry)
     list.highlighted = []
     list.onSaveRows(rows)
   }
 
-  private func copy(from entry: PeakLog.Entry) {
+  private func copy(from id: Int) {
+    guard let entry = list.row(id) else { return }
     let rows = list.rowsToCopy(from: entry)
     list.copy(list.text(rows, header: false), rows: rows)
   }
 
-  private func copyFrequency(from entry: PeakLog.Entry) {
+  private func copyFrequency(from id: Int) {
+    guard let entry = list.row(id) else { return }
     let rows = list.rowsToCopy(from: entry)
     list.copy(list.frequencies(rows), rows: rows)
   }
@@ -1677,6 +1716,60 @@ struct NewRowsButton: View {
       configuration.label.brightness(configuration.isPressed ? -0.12 : 0)
     }
   }
+}
+
+/// Everything a side list row shows, and what it shares with the rows beside it: the row is built again only when this
+/// changes (`PeakRowView`).
+struct RowKey: Equatable {
+  /// What the list and the app's settings give every row alike.
+  struct Context: Equatable {
+    var hours24: Bool
+    var numbered: Bool
+    var columns: SideListColumns
+    var width: CGFloat
+    var unit: String
+    var sweepTime: TimeInterval?
+    var inputEstimated: Bool
+    var inputGainUnknown: Bool
+    var markers: Bool
+    var glass: Bool
+    var lighter: Bool
+    var theme: NSColor
+    var labelColor: NSColor
+    var contrast: Bool
+  }
+
+  /// A row beside it, as far as they join: a highlight, a wash or a bar of one batch.
+  struct Neighbour: Equatable {
+    var id: Int
+    var lit: Bool
+    var washing: Bool
+    var barred: Bool
+    var batch: Int?
+  }
+
+  var entry: PeakLog.Entry
+  var context: Context
+  var warning: InputWarning?
+  var spur: SpurCheck.Mark?
+  var highlighted: Bool
+  var flashing: Bool
+  var hovered: Bool
+  var washing: Bool
+  var barred: Bool
+  var arrival: PeakList.Arrival?
+  var above: Neighbour?
+  var below: Neighbour?
+}
+
+/// A side list row, built (`content`) only when its key changes.
+struct PeakRowView<Content: View>: View, Equatable {
+  let key: RowKey
+  @ViewBuilder let content: () -> Content
+
+  static func == (a: Self, b: Self) -> Bool { a.key == b.key }
+
+  var body: some View { content() }
 }
 
 /// A side list row's new mark drawn by Core Animation (`NewMark`): its wash over the row's fill and its bar at its
