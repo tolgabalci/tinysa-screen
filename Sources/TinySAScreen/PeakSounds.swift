@@ -248,9 +248,17 @@ final class PeakSounds {
   private var leavesWaiting: [NewLabels.Gone] = []
   private var leaveTimer: Timer?
 
+  /// Until when enter sounds wait for a group's leave sound (`overlaps` false): its loud part passed (`strike`), and
+  /// while the group waits to play, `leaveWaiting`.
+  private var leaveHolds: TimeInterval?
+  private var leaveWaiting = false
+  private var holdTimer: Timer?
+
   /// Whether an enter sound and a leave sound may play at once: a sonar ping and a sonar return, whose return swells in
-  /// far under the ping and is heard as its echo. Any other two, struck together at like levels, clash, so they play
-  /// one at a time: a group's leave sound after the enter sound playing, and the enter sounds waiting after it.
+  /// to its loudest some 0.19 s in, as the ping's strike has fallen 12 dB, and is heard as its echo. Any other two,
+  /// struck together at like levels, clash, so they keep the sonar's spacing: the second starts once the first's loud
+  /// part has passed (`strike`), a group's leave sound after the enter sound playing, and the enter sounds waiting
+  /// after a leave sound playing.
   static var overlaps: Bool {
     queued(Preferences.enterSound)?.sonar == .ping && queued(Preferences.leaveSound)?.sonar == .return
   }
@@ -314,11 +322,14 @@ final class PeakSounds {
       for label in labels where !leavesWaiting.contains(where: { $0.id == label.id }) { leavesWaiting.append(label) }
       return
     }
-    // One at a time but for sonar with sonar: after the enter sound playing, its labels as they are till then.
+    // But for sonar with sonar: once the enter sound playing has passed its loud part, its labels as they are till then.
     // (One that waited has its turn: no enter sound started since.)
-    if !Self.overlaps, !waited, let end = queue.enterPlaying(at: now) {
+    if !Self.overlaps, !waited, let enter = queue.enterPlaying(at: now),
+      case let end = enter.at + Self.strike(of: enter.start.sound) / enter.start.rate, end > now
+    {
       leavesWaiting += labels
       leaveFinish = end  // the group waits for it as for a leave sound playing
+      leaveWaiting = true
       leaveTimer?.invalidate()
       leaveTimer = Timer.scheduledTimer(withTimeInterval: max(0.01, end - now), repeats: false) { [weak self] _ in
         MainActor.assumeIsolated { self?.leaveDone() }
@@ -330,6 +341,16 @@ final class PeakSounds {
     if let play { play(start) } else { output(start) }
     for label in labels { fades?(label.id, shape(for: start)) }
     leaveFinish = finish
+    leaveWaiting = false
+    if !Self.overlaps {
+      // The enter sounds waiting start once its loud part has passed.
+      let passed = now + Self.strike(of: start.sound) / start.rate
+      leaveHolds = passed
+      holdTimer?.invalidate()
+      holdTimer = Timer.scheduledTimer(withTimeInterval: max(0.01, passed - now), repeats: false) { [weak self] _ in
+        MainActor.assumeIsolated { self?.playDue() }
+      }
+    }
     leaveTimer?.invalidate()
     leaveTimer = Timer.scheduledTimer(withTimeInterval: max(0.01, finish - now), repeats: false) { [weak self] _ in
       MainActor.assumeIsolated { self?.leaveDone() }
@@ -340,6 +361,7 @@ final class PeakSounds {
   private func leaveDone() {
     leaveTimer = nil
     leaveFinish = nil
+    leaveWaiting = false
     defer { if !Self.overlaps { playDue() } }  // the enter sounds that waited for it
     let waiting = leavesWaiting
     leavesWaiting = []
@@ -376,9 +398,9 @@ final class PeakSounds {
     nextCheck?.invalidate()
     nextCheck = nil
     let now = ProcessInfo.processInfo.systemUptime
-    // One at a time but for sonar with sonar: none while a group's leave sound plays or waits to (`leaveDone` asks
-    // again as it ends).
-    guard Self.overlaps || leaveFinish == nil else { return }
+    // But for sonar with sonar: none while a group's leave sound waits to play, or before its loud part has passed
+    // (`leave` asks again then).
+    guard Self.overlaps || (!leaveWaiting && now >= (leaveHolds ?? 0) - 0.001) else { return }
     let turn = queue.start(now: now, holds: holds)
     for event in turn.dropped {
       if event.enter {
@@ -491,6 +513,10 @@ final class PeakSounds {
     leaveTimer?.invalidate()
     leaveTimer = nil
     leaveFinish = nil
+    leaveWaiting = false
+    leaveHolds = nil
+    holdTimer?.invalidate()
+    holdTimer = nil
   }
 
   private func watch(_ view: ScreenView) {
@@ -619,6 +645,45 @@ final class PeakSounds {
     return found
   }
   private static var peaks: [String: Double] = [:]
+
+  /// When sound `name`'s loud part has passed, in seconds from its start: it has fallen 12 dB under its loudest and
+  /// stays there for 50 ms, in 10 ms windows of its level, the latest of its versions, never sooner than 0.15 s. A
+  /// sonar ping's strike has fallen so by 0.16 to 0.2 s, as its return swells in. Found once.
+  static func strike(of name: String) -> TimeInterval {
+    if let known = strikes[name] { return known }
+    var latest: TimeInterval = 0
+    for url in files(of: name) {
+      guard let buffer = buffer(url), let channels = buffer.floatChannelData else { continue }
+      let window = Int(format.sampleRate / 100)
+      let frames = Int(buffer.frameLength)
+      let count = Int(buffer.format.channelCount)
+      let levels = stride(from: 0, to: frames, by: window).map { start -> Float in
+        let n = min(window, frames - start)
+        var sum: Float = 0
+        for c in 0..<count {
+          var squares: Float = 0
+          vDSP_svesq(channels[c] + start, 1, &squares, vDSP_Length(n))
+          sum += squares
+        }
+        return (sum / Float(n * count)).squareRoot()
+      }
+      guard let loudest = levels.indices.max(by: { levels[$0] < levels[$1] }) else { continue }
+      let under = levels[loudest] * Float(pow(10, -12.0 / 20))
+      var passed = levels.count
+      for k in (loudest + 1)..<max(loudest + 1, levels.count)
+      where levels[k..<min(k + 5, levels.count)].allSatisfy({ $0 <= under }) {
+        passed = k
+        break
+      }
+      latest = max(latest, Double(passed) / 100)
+    }
+    let found = max(strikeAtLeast, latest)
+    strikes[name] = found
+    return found
+  }
+  private static var strikes: [String: TimeInterval] = [:]
+  /// The soonest a sound's loud part has passed.
+  static let strikeAtLeast: TimeInterval = 0.15
 
   /// A ping cut short: the rest of it replaced, with no gap, by its ending made from its own sound where it is
   /// (`makeEnding`). The fade its label takes, smoothly over the ending.

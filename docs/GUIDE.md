@@ -192,9 +192,10 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   the last a far double echo at the ping's pitch), then the app's own, in groups, Bells and Chimes, Glass, Drops,
   Tones, and Clicks and Taps, and your Mac's. Any two go together: a sonar ping times its label's light and catches up
   in quick runs, a sonar return fades its labels as it rings down, and another leave sound fades them over 2 seconds.
-  A sonar ping and a sonar return may play at once, the return heard as the ping's echo. Any other two play one at a
-  time: a leave sound after the enter sound playing, its labels staying as they are till then, and the enter sounds
-  waiting after it.
+  A sonar ping and a sonar return may play at once, the return swelling in as the ping's strike fades, heard as its
+  echo. Any other two keep that spacing: the second starts once the first's loud part has passed, 12 dB down, a
+  quarter of a second or so for most sounds and never under 0.15 s. A leave sound waits so for the enter sound playing,
+  its labels staying as they are till then, and an enter sound for a leave sound playing.
   An open list plays each sound as you move over it, and the play button beside it plays the one chosen.
   Peaks › Edit Sounds… opens Settings there. They never play in Replay or in recordings, which light every new label at
   once. The app's own sounds are in the public domain (CC0), and [Resources/Sounds](../Resources/Sounds/README.md)
