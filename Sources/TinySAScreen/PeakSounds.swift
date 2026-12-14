@@ -303,11 +303,16 @@ final class PeakSounds {
   /// standard fade from full); the others' the standard one (nil), begun with the sound and running its own course.
   /// Its shape is always the standard one, easing: the light never follows the sound's loudness.
   private func shape(for start: PeakSoundQueue.Start) -> LabelWash? {
+    // Another leave sound: a constant fade from full, however long the sound.
+    if start.sonar == nil, !start.event.enter { return PeakOverlay.fade(lasting: Self.leaveFade) }
     guard start.sonar != nil, let sound = Self.queued(start.sound) else { return nil }
     let finishes = start.quick && Self.quickTailsShorten ? sound.quickFinishes ?? sound.finishes : sound.finishes
     guard finishes.indices.contains(start.version) else { return nil }
     return Self.light(enter: start.event.enter, lasting: finishes[start.version] / start.rate)
   }
+
+  /// How long a label leaving fades with a leave sound that isn't the sonar's, whatever the sound's length.
+  static let leaveFade: TimeInterval = 2
 
   /// The standard light lasting `lasting`: a new label's wash, held for the same share of it as the standard wash
   /// (0.8 s of 4), then faded; or a leaving label's fade from full.

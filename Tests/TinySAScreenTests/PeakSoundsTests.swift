@@ -249,6 +249,40 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertEqual(lit.suffix(2).map(\.1), [false, false], "at once, the usual way")
   }
 
+  /// With a leave sound that isn't the sonar's, a label leaving fades from full over a constant 2 s as its sound
+  /// starts, however long the sound; a new label's light runs its usual course.
+  func testAnotherLeaveSoundFadesInTwoSeconds() {
+    var faded: [(Int, LabelWash?)] = []
+    var lit: [(Int, LabelWash?)] = []
+    func sounding() -> PeakSounds {
+      let sounds = PeakSounds()
+      sounds.play = { _ in }
+      sounds.fades = { faded.append(($0, $1)) }
+      sounds.washes = { lit.append(($0, $1)) }
+      return sounds
+    }
+    Preferences.peakSounds = true
+    Preferences.defaults.set("other", forKey: Preferences.Key.peakSoundKind)
+    for leave in ["Tink", "Whoosh", "Submarine"] {
+      Preferences.defaults.set(leave, forKey: Preferences.Key.peakLeaveSound)
+      faded = []
+      let sounds = sounding()
+      sounds.picture(entered: [], left: [NewLabels.Gone(id: 3, column: 300, time: nil, at: Date())])
+      XCTAssertEqual(faded.map(\.0), [3], leave)
+      XCTAssertEqual(faded.first?.1?.total ?? 0, 2, accuracy: 1e-9, "\(leave): 2 s, whatever its length")
+      XCTAssertEqual(faded.first?.1?.amount(at: 0), 1, "from full")
+      sounds.stopWatching()
+    }
+    Preferences.defaults.set("Pop", forKey: Preferences.Key.peakEnterSound)
+    let sounds = sounding()
+    sounds.picture(entered: [4], gone: [])
+    XCTAssertEqual(lit.map(\.0), [4])
+    XCTAssertNil(lit.first?.1, "the usual wash")
+    sounds.stopWatching()
+    Preferences.defaults.removeObject(forKey: Preferences.Key.peakEnterSound)
+    Preferences.defaults.removeObject(forKey: Preferences.Key.peakLeaveSound)
+  }
+
   /// A label that leaves the graph while its ping rings: the ping is cut at once and the label fades over its ending,
   /// its leave: no return. One that leaves still waiting for its ping: no sound, and it fades at once.
   func testAPingCutShortAndALabelLeavingBeforeItsPing() {
