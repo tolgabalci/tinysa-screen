@@ -103,7 +103,7 @@ extension CommandLineTool {
       print(reply.line())
     } else {
       for peak in reply.peaks ?? [] {
-        print(String(format: "%.3f MHz  %.1f dBm", Double(peak.frequency) / 1e6, peak.level))
+        print(String(format: "%.3f MHz  %.1f dBm", Double(peak.frequency) / 1e6, PeakHold.unsignedZero(peak.level, decimals: 1)))
       }
     }
     return 0

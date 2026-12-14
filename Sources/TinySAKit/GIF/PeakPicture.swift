@@ -167,10 +167,18 @@ extension PeakHold {
     levelNumber(value, resolution: resolution) + " " + (unit ?? LevelUnit.dBm.name)
   }
 
-  /// The same without its unit: "−45", "−45.5".
+  /// The same without its unit: "−45", "−45.5", "0" (never "−0").
   public static func levelNumber(_ value: Double, resolution: Double) -> String {
-    let text = resolution < 0.25 ? String(format: "%.1f", value) : String(format: "%.0f", value)
-    return text.replacingOccurrences(of: "-", with: "−")
+    let decimals = resolution < 0.25 ? 1 : 0
+    return String(format: "%.\(decimals)f", unsignedZero(value, decimals: decimals))
+      .replacingOccurrences(of: "-", with: "−")
+  }
+
+  /// `value` to be written with `decimals`: zero where it rounds to zero, so it reads "0", not "−0" (−0.4 dBm is
+  /// "0 dBm").
+  public static func unsignedZero(_ value: Double, decimals: Int) -> Double {
+    let factor = pow(10, Double(decimals))
+    return (value * factor).rounded() == 0 ? 0 : value
   }
 
   /// The time of day to the second, as the Mac writes it: "11:09:21 PM"; without its AM or PM, "11:09:21"; on a

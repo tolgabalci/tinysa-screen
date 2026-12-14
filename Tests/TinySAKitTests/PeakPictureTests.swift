@@ -149,6 +149,20 @@ final class PeakPictureTests: XCTestCase {
 
   /// A label's frequency is in the side list's unit for the value, to three figures, rounded, even where rounding
   /// makes a thousand; the box's list has the side list's unit at the graph's resolution.
+  /// A level that rounds to zero reads "0 dBm", never "−0 dBm", in labels, the side list and what programs read.
+  func testALevelRoundingToZeroHasNoMinusSign() {
+    XCTAssertEqual(PeakHold.level(-0.4, resolution: 1), "0 dBm")
+    XCTAssertEqual(PeakHold.level(0.4, resolution: 1), "0 dBm")
+    XCTAssertEqual(PeakHold.level(-0.6, resolution: 1), "−1 dBm")
+    XCTAssertEqual(PeakHold.levelNumber(-0.04, resolution: 0.1), "0.0")
+    XCTAssertEqual(PeakHold.levelNumber(-0.06, resolution: 0.1), "−0.1")
+    XCTAssertEqual(PeakHold.unsignedZero(-0.004, decimals: 2).sign, .plus)
+    var peak = PeakHold.Peak(column: 200, row: 40, time: nil)
+    peak.frequency = 910_000_000
+    peak.level = -0.3
+    XCTAssertEqual(peak.label().last, "0 dBm")
+  }
+
   func testALabelsFrequencyInTheSideListsUnit() {
     let cases: [(Int64, String)] = [
       (918_400_000, "918 MHz"), (13_560_000, "13.6 MHz"), (50_300_000, "50.3 MHz"), (5_746_000_000, "5.75 GHz"),

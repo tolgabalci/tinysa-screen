@@ -1222,7 +1222,7 @@ enum CommandLineTool {
           }
           let at = line.t1.map { clock.string(from: Date(timeIntervalSince1970: $0)) } ?? ""
           let unit = line.unit ?? LevelUnit.dBm.name
-          var words = "\(line.n ?? 0)  \(at)  highest \(String(format: "%.1f", levels[top])) \(unit)"
+          var words = "\(line.n ?? 0)  \(at)  highest \(String(format: "%.1f", PeakHold.unsignedZero(levels[top], decimals: 1))) \(unit)"
           if let hertz { words += String(format: " at %.3f MHz", Double(hertz) / 1e6) }
           if let peaks = line.peaks, !peaks.isEmpty {
             words +=
@@ -1438,7 +1438,9 @@ enum CommandLineTool {
         let frequency = String(
           format: "%.\(max(0, min(6, Int((-log10(max(resolution, 1) / 1e6)).rounded(.up)))))f MHz",
           Double(peak.frequency) / 1e6)
-        let level = decibels < 0.25 ? String(format: "%.1f", peak.level) : String(format: "%.0f", peak.level)
+        let level = decibels < 0.25
+          ? String(format: "%.1f", PeakHold.unsignedZero(peak.level, decimals: 1))
+          : String(format: "%.0f", PeakHold.unsignedZero(peak.level, decimals: 0))
         lines.append("\(n + 1)  \(frequency)  \(level) \(reply.unit ?? LevelUnit.dBm.name)")
       }
       if reply.peaks == nil {  // unknown, not none: the screen's labels aren't read

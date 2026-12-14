@@ -955,7 +955,7 @@ final class MCPServer: @unchecked Sendable {
         + (span.map { " (\($0.label))" } ?? "")
         + listed.compactMap { one in
           guard let max = one["max"] as? [String: Any], let level = max["level"] as? Double else { return nil }
-          return String(format: "\n%d: highest %.1f dBm", one["n"] as? Int ?? 0, level)
+          return String(format: "\n%d: highest %.1f dBm", one["n"] as? Int ?? 0, PeakHold.unsignedZero(level, decimals: 1))
             + ((max["frequency"] as? Int64).map { String(format: " at %.3f MHz", Double($0) / 1e6) } ?? "")
         }.joined()
       return ["content": [["type": "text", "text": text]], "structuredContent": structured, "isError": sweeps.isEmpty]
@@ -986,7 +986,7 @@ final class MCPServer: @unchecked Sendable {
     in levels: [Double], span: SweepRange?, count: Int = 5, rule: PeakRule = .standard
   ) -> [[String: Any]] {
     LevelHold.peaks(in: levels, count: count, rule: rule).map { point in
-      var peak: [String: Any] = ["level": (levels[point] * 100).rounded() / 100]
+      var peak: [String: Any] = ["level": PeakHold.unsignedZero((levels[point] * 100).rounded() / 100, decimals: 2)]
       if let frequency = frequency(of: point, in: span, points: levels.count) { peak["frequency"] = frequency }
       return peak
     }
