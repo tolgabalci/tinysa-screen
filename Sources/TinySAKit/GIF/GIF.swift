@@ -308,7 +308,7 @@ public enum GIF {
     var washStarts: [Int: TimeInterval] = [:]
     // Labels leaving stay where they were and dissolve out over the wash's time (`PeakPicture.Leaving`): each as last
     // drawn, by its own number, and when it left, in playing time.
-    let fadeOut = wash.map {
+    let fadeOut = options.peaks?.wash.map {
       LabelWash(held: 0, fade: LabelWash.onScreen(speed: options.playingSpeed), strength: 1, color: $0.color)
     }
     let drawnLabels = PeakPicture.DrawnLabels()
@@ -342,11 +342,12 @@ public enum GIF {
         let state = clip.peaks(at: event.caption.clock)
         var washes: [Int: Double] = [:]
         var leaving: [PeakPicture.Leaving] = []
-        if let wash, let fadeOut {
+        // Labels leaving fade in every way the peaks show, as tags too; new ones wash as labels.
+        if let fadeOut {
           if state != peaks.state {
             let picture = newLabels.next(
               state?.peaks ?? [], nearby: state.map { PeakLog.nearby($0.graph) } ?? 0, continuing: k > 0,
-              now: event.caption.clock, clock: event.time, lasting: wash.total)
+              now: event.caption.clock, clock: event.time, lasting: wash?.total ?? 0)
             washStarts = picture.washes
             for label in picture.leftLabels {
               if let drawn = drawnByID[label.id] { leavingSince[label.id] = (drawn, event.time) }
@@ -355,8 +356,10 @@ public enum GIF {
             leavingSince = k > 0 ? leavingSince.filter { !shown.contains($0.key) } : [:]
             ids = picture.ids
           }
-          washStarts = washStarts.filter { event.time - $0.value < wash.total }
-          washes = washStarts.mapValues { wash.level(at: event.time - $0) }.filter { $0.value > 0 }
+          if let wash {
+            washStarts = washStarts.filter { event.time - $0.value < wash.total }
+            washes = washStarts.mapValues { wash.level(at: event.time - $0) }.filter { $0.value > 0 }
+          }
           // In sixteenths: the dither's own steps.
           leavingSince = leavingSince.filter { event.time - $0.value.at < fadeOut.total }
           leaving = leavingSince.keys.sorted().compactMap { id in

@@ -166,6 +166,8 @@ final class PeakOverlay {
       var arrow: (CGPoint, CGPoint)?
       /// Left waiting for its sound: it fades out from its dim state.
       var dim = false
+      /// A number's tag (Box), not a label.
+      var tag = false
     }
 
     var look: Look
@@ -243,14 +245,25 @@ final class PeakOverlay {
         if ghost.look.dim { arrow.opacity = Float(Self.waitingOpacity) }
         group.addSublayer(arrow)
       }
-      let box = ghost.look.byHand ? filledBox(scale: scale) : labelBox(ghost.look.frame.size, scale: scale)
+      let box: CALayer
+      let words: CATextLayer
+      if ghost.look.tag {
+        // A number's tag, as the tags are drawn.
+        box = CALayer()
+        box.backgroundColor = (ghost.look.byHand ? labelColor : color).cgColor
+        box.cornerRadius = 2 * scale
+        words = text(ghost.look.words, font: font, color: ghost.look.byHand ? onFill : .black, contentsScale: contentsScale)
+        words.frame = CGRect(x: 2 * scale, y: 0, width: ghost.look.frame.width - 4 * scale, height: ghost.look.frame.height)
+      } else {
+        box = ghost.look.byHand ? filledBox(scale: scale) : labelBox(ghost.look.frame.size, scale: scale)
+        words = text(
+          ghost.look.words, font: font, color: ghost.look.byHand ? onFill : .white, contentsScale: contentsScale,
+          centred: true)
+        words.frame = CGRect(
+          x: padding, y: padding, width: ghost.look.frame.width - 2 * padding,
+          height: ghost.look.frame.height - 2 * padding)
+      }
       box.frame = ghost.look.frame
-      let words = text(
-        ghost.look.words, font: font, color: ghost.look.byHand ? onFill : .white, contentsScale: contentsScale,
-        centred: true)
-      words.frame = CGRect(
-        x: padding, y: padding, width: ghost.look.frame.width - 2 * padding,
-        height: ghost.look.frame.height - 2 * padding)
       if ghost.look.dim { Self.dim(box, words: words) }
       box.addSublayer(words)
       group.addSublayer(box)
@@ -462,6 +475,17 @@ final class PeakOverlay {
       return CGSize(width: size.width + 4 * scale, height: size.height)
     }
     let (tops, places) = place(sizes, for: state, scale: scale, gap: PeakLabels.tagGap, memory: tagMemory)
+    // Tags leaving, beneath the others, as labels leave (`Ghost`).
+    drawGhosts(font: font, padding: 0, scale: scale, contentsScale: contentsScale)
+    drawn = [:]
+    for (peak, (place, top)) in zip(state.peaks, zip(places, tops)) {
+      guard let id = ids[peak.number] else { continue }
+      let r = place.rect
+      drawn[id] = Ghost.Look(
+        frame: CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height),
+        words: "\(peak.number)", byHand: peak.byHand, arrow: place.arrowStart.map { (inLayer($0), inLayer(top)) },
+        tag: true)
+    }
     for (place, top) in zip(places, tops) {
       if let start = place.arrowStart { marks.addSublayer(arrow(from: inLayer(start), to: inLayer(top), scale: scale)) }
     }

@@ -108,19 +108,22 @@ final class LabelWashTests: XCTestCase {
     with.peaks = [peak]
     var without = with
     without.peaks = []
-    let picture = PeakPicture(width: 480, height: 320, scale: 1, look: PeakLook(readouts: .labels, wash: wash))
-    let drawn = PeakPicture.DrawnLabels()
-    _ = picture.pixels(for: with, drawn: drawn)
-    let label = try XCTUnwrap(drawn.byNumber[1])
-    let none = picture.pixels(for: without)
-    let whole = picture.pixels(for: without, leaving: [.init(drawn: label, shown: 1)])
-    let half = picture.pixels(for: without, leaving: [.init(drawn: label, shown: 0.5)])
-    let own = whole.indices.filter { whole[$0] != none[$0] }
-    XCTAssertGreaterThan(own.count, 100)
-    let kept = own.filter { half[$0] == whole[$0] }.count
-    XCTAssertEqual(Double(kept) / Double(own.count), 0.5, accuracy: 0.1, "about half")
-    XCTAssertTrue(Set(half).isSubset(of: Set(whole).union(none)), "no colour of its own")
-    XCTAssertEqual(picture.pixels(for: without, leaving: [.init(drawn: label, shown: 0)]), none)
+    for readouts in [PeakLook.Readouts.labels, .numbers] {
+      let picture = PeakPicture(width: 480, height: 320, scale: 1, look: PeakLook(readouts: readouts, wash: wash))
+      let drawn = PeakPicture.DrawnLabels()
+      _ = picture.pixels(for: with, drawn: drawn)
+      let label = try XCTUnwrap(drawn.byNumber[1])
+      let none = picture.pixels(for: without)
+      let whole = picture.pixels(for: without, leaving: [.init(drawn: label, shown: 1)])
+      let half = picture.pixels(for: without, leaving: [.init(drawn: label, shown: 0.5)])
+      let own = whole.indices.filter { whole[$0] != none[$0] }
+      XCTAssertGreaterThan(own.count, readouts == .labels ? 100 : 30)
+      let kept = own.filter { half[$0] == whole[$0] }.count
+      XCTAssertEqual(Double(kept) / Double(own.count), 0.5, accuracy: 0.1, "about half")
+      XCTAssertTrue(Set(half).isSubset(of: Set(whole).union(none)), "no colour of its own")
+      XCTAssertEqual(picture.pixels(for: without, leaving: [.init(drawn: label, shown: 0)]), none)
+      XCTAssertEqual(label.tag, readouts != .labels, "a tag, for Box and Numbers")
+    }
   }
 
   /// Held at its fullest, then eased out: half way through its fade, half of it; none after. A GIF draws it in

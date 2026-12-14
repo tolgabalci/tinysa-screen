@@ -250,7 +250,8 @@ struct PeakPicture {
     drawLine(state, into: &pixels)
     switch look.readouts {
     case .box, .numbers:
-      drawTags(state, memory: memory, into: &pixels)
+      for label in leaving { dissolve(label, into: &pixels) }
+      drawTags(state, memory: memory, drawn: drawn, into: &pixels)
       if look.readouts == .box { drawReadouts(state, into: &pixels) }
     case .labels:
       for label in leaving { dissolve(label, into: &pixels) }
@@ -265,9 +266,11 @@ struct PeakPicture {
     var rect: CGRect
     var arrow: (from: CGPoint, to: CGPoint)?
     var byHand: Bool
+    /// A number's tag (Box), not a label.
+    var tag = false
 
     static func == (a: Drawn, b: Drawn) -> Bool {
-      a.lines == b.lines && a.rect == b.rect && a.byHand == b.byHand && a.arrow?.from == b.arrow?.from
+      a.lines == b.lines && a.rect == b.rect && a.byHand == b.byHand && a.tag == b.tag && a.arrow?.from == b.arrow?.from
         && a.arrow?.to == b.arrow?.to
     }
   }
@@ -294,12 +297,16 @@ struct PeakPicture {
     var own = [UInt32](repeating: 0, count: width * height)
     if let arrow = label.drawn.arrow { drawArrow(arrow, into: &own) }
     let rect = label.drawn.rect
-    let padding = 2 * scale + (labelEdge - 1)
-    drawBox(
-      label.drawn.lines, x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), padding: padding,
-      edge: label.drawn.byHand ? look.labelColor.pixel : look.labelColor.pixel(alpha: look.labelColor.markAlpha),
-      centred: true, filled: label.drawn.byHand, darkWords: look.labelColor.takesDarkWords, edgeWidth: labelEdge,
-      clear: !label.drawn.byHand, wash: 0, into: &own)
+    if label.drawn.tag {
+      drawTag(label.drawn.lines.first ?? "", rect: rect, byHand: label.drawn.byHand, into: &own)
+    } else {
+      let padding = 2 * scale + (labelEdge - 1)
+      drawBox(
+        label.drawn.lines, x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), padding: padding,
+        edge: label.drawn.byHand ? look.labelColor.pixel : look.labelColor.pixel(alpha: look.labelColor.markAlpha),
+        centred: true, filled: label.drawn.byHand, darkWords: look.labelColor.takesDarkWords, edgeWidth: labelEdge,
+        clear: !label.drawn.byHand, wash: 0, into: &own)
+    }
     for y in 0..<height {
       for x in 0..<width where own[y * width + x] != 0 && Self.bayer[(y % 4) * 4 + x % 4] < label.shown {
         pixels[y * width + x] = own[y * width + x]
@@ -420,19 +427,29 @@ struct PeakPicture {
 
   /// Each peak's number in a tag of the hold's colour, placed as the labels are: right above its peak, centred, where
   /// there's room; else higher with an arrow, aside or below.
-  private func drawTags(_ state: PeakHold.State, memory: LabelMemory?, into pixels: inout [UInt32]) {
+  private func drawTags(
+    _ state: PeakHold.State, memory: LabelMemory?, drawn: DrawnLabels? = nil, into pixels: inout [UInt32]
+  ) {
     let layout = tagLayout(state, memory: memory)
     for (place, top) in zip(layout.places, layout.tops) {
       if let start = place.arrowStart { drawArrow((start, top), into: &pixels) }
     }
-    for (peak, (number, place)) in zip(state.peaks, zip(layout.numbers, layout.places)) {
-      let rect = place.rect
-      let box = (x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
-      let under = peak.byHand ? look.labelColor.pixel : color  // one added by hand in the labels' colour
-      fill(box, under, into: &pixels)
-      let ink = peak.byHand && !look.labelColor.takesDarkWords ? Self.white : Self.black
-      write(number, x: box.x + (box.width - measure(number)) / 2, y: box.y, ink: ink, over: under, into: &pixels)
+    drawn?.byNumber = [:]
+    for (k, (peak, (number, place))) in zip(state.peaks, zip(layout.numbers, layout.places)).enumerated() {
+      drawTag(number, rect: place.rect, byHand: peak.byHand, into: &pixels)
+      drawn?.byNumber[peak.number] = Drawn(
+        lines: [number], rect: place.rect, arrow: place.arrowStart.map { ($0, layout.tops[k]) }, byHand: peak.byHand,
+        tag: true)
     }
+  }
+
+  /// A number's tag in the hold's colour (one added by hand in the labels' colour), its number in black or white.
+  private func drawTag(_ number: String, rect: CGRect, byHand: Bool, into pixels: inout [UInt32]) {
+    let box = (x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
+    let under = byHand ? look.labelColor.pixel : color
+    fill(box, under, into: &pixels)
+    let ink = byHand && !look.labelColor.takesDarkWords ? Self.white : Self.black
+    write(number, x: box.x + (box.width - measure(number)) / 2, y: box.y, ink: ink, over: under, into: &pixels)
   }
 
   /// The peaks' numbers, their peaks' tops and where their tags go, in the picture's pixels.

@@ -97,42 +97,50 @@ final class LabelWashWindowTests: XCTestCase {
     XCTAssertEqual(replay.washing, [2: LabelWash.onScreen(speed: 20)], "at once")
   }
 
-  /// A label leaving stays where it was and fades out whole: at once with the sounds off (4 s), in Replay over its
-  /// speed's time, or with its leave sound, waiting at full till then. One back is itself again.
+  /// A label leaving stays where it was and fades out whole, as Labels, Box and Numbers show it (a tag for each but
+  /// Labels): at once with the sounds off (4 s), in Replay over its speed's time, or with its leave sound, waiting at
+  /// full till then. One back is itself again.
   func testALabelLeavingFadesOut() {
     let parent = CALayer()
     parent.frame = CGRect(x: 0, y: 0, width: 960, height: 640)
-    for (speed, waits) in [(1.0, false), (20, false), (1, true)] {
-      let overlay = PeakOverlay()
-      overlay.readouts = .labels
-      parent.addSublayer(overlay.layer)
-      let both = state([(1, 100, -500), (2, 300, -400)])
-      overlay.noteLabels(both, continuing: false, speed: speed, at: start)
-      overlay.show(both, in: parent.bounds, scale: 2, contentsScale: 2)
-      let one = state([(1, 100, -500)])
-      let changes = overlay.noteLabels(one, speed: speed, at: start + 1, leavesWait: waits)
-      XCTAssertEqual(changes.left.count, 1)
-      let id = changes.left[0].id
-      if waits {
-        XCTAssertEqual(overlay.leaving.count, 1)
-        XCTAssertEqual(overlay.leaving[id] ?? 0, nil, "at full, waiting for its sound")
-        XCTAssertTrue(overlay.startFade(id, PeakOverlay.gifWash.following([1, 0.5, 0], step: 0.5)))
-        XCTAssertEqual(overlay.leaving[id] ?? 0, 1.5, "with its sound")
-      } else {
-        XCTAssertEqual(overlay.leaving[id] ?? 0, LabelWash.onScreen(speed: speed), "at \(speed)×")
+    for readouts in [PeakLook.Readouts.labels, .box, .numbers] {
+      for (speed, waits) in [(1.0, false), (20, false), (1, true)] {
+        let overlay = PeakOverlay()
+        overlay.readouts = readouts
+        parent.addSublayer(overlay.layer)
+        let both = state([(1, 100, -500), (2, 300, -400)])
+        overlay.noteLabels(both, continuing: false, speed: speed, at: start)
+        overlay.show(both, in: parent.bounds, scale: 2, contentsScale: 2)
+        let one = state([(1, 100, -500)])
+        let changes = overlay.noteLabels(one, speed: speed, at: start + 1, leavesWait: waits)
+        XCTAssertEqual(changes.left.count, 1)
+        let id = changes.left[0].id
+        if waits {
+          XCTAssertEqual(overlay.leaving.count, 1)
+          XCTAssertEqual(overlay.leaving[id] ?? 0, nil, "at full, waiting for its sound")
+          XCTAssertTrue(overlay.startFade(id, PeakOverlay.gifWash.following([1, 0.5, 0], step: 0.5)))
+          XCTAssertEqual(overlay.leaving[id] ?? 0, 1.5, "with its sound")
+        } else {
+          XCTAssertEqual(overlay.leaving[id] ?? 0, LabelWash.onScreen(speed: speed), "at \(speed)×")
+        }
+        overlay.show(one, in: parent.bounds, scale: 2, contentsScale: 2)
+        // Each label's words, or each tag's number, the one leaving's beneath the other's.
+        var words: [String] = []
+        func look(_ layer: CALayer) {
+          if let text = layer as? CATextLayer, let string = (text.string as? NSAttributedString)?.string {
+            words.append(string)
+          }
+          layer.sublayers?.forEach(look)
+        }
+        look(overlay.layer)
+        let drawn = readouts == .labels ? words.filter { $0.contains("MHz") } : words.filter { $0 == "1" || $0 == "2" }
+        XCTAssertEqual(drawn.count, 2, "\(readouts): the one leaving drawn too")
+        if readouts != .labels { XCTAssertEqual(drawn, ["2", "1"], "\(readouts): its tag beneath") }
+        // Back within a sweep: itself again.
+        overlay.noteLabels(both, speed: speed, at: start + 1.5, leavesWait: waits)
+        XCTAssertTrue(overlay.leaving.isEmpty)
+        overlay.layer.removeFromSuperlayer()
       }
-      overlay.show(one, in: parent.bounds, scale: 2, contentsScale: 2)
-      var boxes = 0
-      func look(_ layer: CALayer) {
-        if layer.name == "label background" { boxes += 1 }
-        layer.sublayers?.forEach(look)
-      }
-      look(overlay.layer)
-      XCTAssertEqual(boxes, 2, "the label leaving drawn, beneath the other")
-      // Back within a sweep: itself again.
-      overlay.noteLabels(both, speed: speed, at: start + 1.5, leavesWait: waits)
-      XCTAssertTrue(overlay.leaving.isEmpty)
-      overlay.layer.removeFromSuperlayer()
     }
   }
 }
