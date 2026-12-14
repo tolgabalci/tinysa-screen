@@ -623,29 +623,11 @@ final class PeakSounds {
       gain: Self.gain(of: start.sound, enter: start.event.enter), buffer: quickForm)
   }
 
-  /// The gain, in dB, that plays sound `name` at the volume chosen for entering or leaving (`PeakSoundLevel`): the
-  /// step's peak level over its files' peak, never above them.
+  /// The gain, in dB, that plays sound `name` at the volume chosen for entering or leaving (`PeakSoundLevel`): its
+  /// file as it is at 10, 5 dB less a step.
   static func gain(of name: String, enter: Bool) -> Double {
-    PeakSoundLevel.gain(enter ? Preferences.enterVolume : Preferences.leaveVolume, filePeak: peak(of: name))
+    PeakSoundLevel.gain(enter ? Preferences.enterVolume : Preferences.leaveVolume)
   }
-
-  /// Where sound `name`'s files peak, the loudest of its versions, in dBFS (0 for one that can't be read). Found once.
-  static func peak(of name: String) -> Double {
-    if let known = peaks[name] { return known }
-    var most: Float = 0
-    for url in files(of: name) {
-      guard let buffer = buffer(url), let channels = buffer.floatChannelData else { continue }
-      for channel in 0..<Int(buffer.format.channelCount) {
-        var high: Float = 0
-        vDSP_maxmgv(channels[channel], 1, &high, vDSP_Length(buffer.frameLength))
-        most = max(most, high)
-      }
-    }
-    let found = most > 0 ? 20 * log10(Double(most)) : 0
-    peaks[name] = found
-    return found
-  }
-  private static var peaks: [String: Double] = [:]
 
   /// When sound `name`'s loud part has passed, in seconds from its start: it has fallen 12 dB under its loudest and
   /// stays there for 50 ms, in 10 ms windows of its level, the latest of its versions, never sooner than 0.15 s. A

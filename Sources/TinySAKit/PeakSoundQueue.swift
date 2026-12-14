@@ -406,21 +406,18 @@ public enum SonarType: String, CaseIterable, Sendable {
 }
 
 /// How loud the peaks' sounds play, apart from the Mac's own volume: Settings › Peak Sounds › Enter volume and Leave
-/// volume, each a step from 1 to 10 on one scale for every sound. A step is where the sound peaks, 6 dB apart, 10 at
-/// -9.3 dBFS and 1 at -63.3: the same step is the same peak level, whatever the sound, its gain set from its own file's
-/// peak and never above the file. Up to 1.8.0's sliders, one Volume (High, Medium or Low) set a ping and a return each
-/// from a table, a return well under its ping.
+/// volume, each a step from 1 to 10. 10 plays the sound as its file is, and each step down is 5 dB quieter, so 1 is
+/// 45 dB under it: each sound keeps its own loudness, and none ever plays louder than its file. Before, a step set
+/// where every sound peaked, the quiet ones raised to it.
 public enum PeakSoundLevel {
   public static let steps = 1...10
-  /// Each part's step to begin with: a ping at -33.3 dBFS, and a return at -51.3.
-  public static let enter = 6
-  public static let leave = 3
+  /// Each part's step to begin with: a sonar ping (its files peak at -3.3 dBFS) at -33.3 dBFS, and a sonar return (at
+  /// -23.3) at -48.3.
+  public static let enter = 4
+  public static let leave = 5
 
-  /// Where a sound peaks at `step`, in dBFS.
-  public static func peak(_ step: Int) -> Double { -9.3 - 6 * Double(10 - min(max(step, 1), 10)) }
-
-  /// The gain, in dB, for a sound whose file peaks at `filePeak` dBFS to peak at `step`'s level: never above 0.
-  public static func gain(_ step: Int, filePeak: Double) -> Double { min(0, peak(step) - filePeak) }
+  /// The gain, in dB, a sound plays at at `step`: 0 at 10, 5 dB less a step.
+  public static func gain(_ step: Int) -> Double { -5 * Double(10 - min(max(step, 1), 10)) }
 }
 
 /// The one Volume of before the sliders: High, Medium or Low. Moved across to them (`steps`) once.
@@ -429,12 +426,6 @@ public enum PeakSoundVolume: String, CaseIterable, Sendable {
   case medium
   case high
 
-  /// The sliders' steps each comes to: Low to the steps they begin at, its ping at -33.3 dBFS as before.
-  public var steps: (enter: Int, leave: Int) {
-    switch self {
-    case .low: (6, 3)
-    case .medium: (8, 4)
-    case .high: (10, 6)
-    }
-  }
+  /// The sliders' steps each comes to: the steps they begin at, whichever it was.
+  public var steps: (enter: Int, leave: Int) { (PeakSoundLevel.enter, PeakSoundLevel.leave) }
 }

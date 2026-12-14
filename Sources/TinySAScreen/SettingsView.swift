@@ -336,14 +336,14 @@ struct SettingsView: View {
     }
   }
 
-  /// A sound's volume: 1 to 10 on one scale for every sound, 6 dB a step, under the Mac's own volume. Let go, it plays
-  /// its sound at it, since a volume has nothing to see.
+  /// A sound's volume: 1 to 10, its file as it is at 10 and 5 dB less a step, under the Mac's own volume. Let go, it
+  /// plays its sound at it, since a volume has nothing to see.
   private func volumeRow(_ label: String, _ step: Binding<Int>, sound: String, enter: Bool) -> some View {
     let enabled = peakSounds && !sound.isEmpty
     return SettingRow(
       label,
-      help: "Sets how loud the sound plays under your Mac's own volume, from 1 to 10, 6 dB a step. A step is as loud "
-        + "whatever the sound.",
+      help: "Sets how loud the sound plays under your Mac's own volume, from 1 to 10. At 10 it plays as it was made, "
+        + "and each step down is 5 dB quieter.",
       enabled: enabled
     ) {
       HStack(spacing: 10) {
