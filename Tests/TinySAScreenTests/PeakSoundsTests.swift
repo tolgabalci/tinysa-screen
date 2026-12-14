@@ -15,12 +15,14 @@ final class PeakSoundsTests: XCTestCase {
     let list = PeakSounds.list
     let enter = list.offered(for: .enter)
     let leave = list.offered(for: .leave)
-    XCTAssertEqual(enter.mac.count + enter.own.count, 47)
+    XCTAssertEqual(enter.mac.count + enter.own.count, 50)
     XCTAssertEqual(leave.mac.count + leave.own.count, 45)
     XCTAssertEqual(enter.mac.count, 11)
     XCTAssertFalse(leave.mac.contains { $0.name == "Blow" }, "for entering only")
     XCTAssertFalse(leave.own.contains { $0.name == "Bloop Up" })
     XCTAssertFalse(enter.own.contains { $0.name == "Bloop Down" })
+    XCTAssertEqual(enter.own.prefix(3).map(\.name), ["Sonar Multipath", "Sonar Deep Water", "Sonar Short Pulse"])
+    XCTAssertFalse(leave.own.contains { $0.name.hasPrefix("Sonar") }, "for entering only")
     // Settings' pop-ups: None, the Mac's, then the app's own, a separator between.
     for role in [PeakSoundList.Role.enter, .leave] {
       let choices = SettingsView.peakSounds(for: role)
@@ -34,12 +36,14 @@ final class PeakSoundsTests: XCTestCase {
     let files = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".caf") }
     let own = PeakSounds.list.sounds.filter { $0.file != nil }
     XCTAssertEqual(Set(files), Set(own.compactMap(\.file)), "every file listed, every listed file there")
-    XCTAssertEqual(own.count, 40)
+    XCTAssertEqual(own.count, 43)
     let readme = try String(contentsOf: folder.appendingPathComponent("README.md"), encoding: .utf8)
     for sound in own {
       XCTAssertEqual(sound.licence, "CC0 1.0", sound.name)
       XCTAssertNotNil(sound.author, sound.name)
-      XCTAssertTrue(sound.url?.hasPrefix("https://") ?? false, sound.name)
+      // Made for the app, or found: then where.
+      XCTAssertTrue(
+        sound.source == "Made for tinySA Screen" || (sound.url?.hasPrefix("https://") ?? false), sound.name)
       XCTAssertTrue(readme.contains("| \(sound.name) |"), "\(sound.name) in the README")
       XCTAssertEqual(sound.file, sound.name + ".caf", "named as it shows")
     }
@@ -47,17 +51,19 @@ final class PeakSoundsTests: XCTestCase {
   }
 
   func testTheDefaults() {
-    XCTAssertEqual(Preferences.defaultPeakEnterSound, "Submarine")
+    XCTAssertEqual(Preferences.defaultPeakEnterSound, "Sonar Multipath")
     XCTAssertEqual(Preferences.defaultPeakLeaveSound, "Whoosh Out")
-    XCTAssertTrue(PeakSounds.list.offered(for: .enter).mac.contains { $0.name == Preferences.defaultPeakEnterSound })
+    XCTAssertTrue(PeakSounds.list.offered(for: .enter).own.contains { $0.name == Preferences.defaultPeakEnterSound })
     XCTAssertTrue(PeakSounds.list.offered(for: .leave).own.contains { $0.name == Preferences.defaultPeakLeaveSound })
-    for key in [Preferences.Key.peakSounds, Preferences.Key.peakSoundVolume, Preferences.Key.peakEnterSound] {
+    let keys = [Preferences.Key.peakSounds, Preferences.Key.peakSoundVolume, Preferences.Key.peakEnterSound]
+    for key in keys + [Preferences.Key.peakLeaveSound] {
       Preferences.defaults.removeObject(forKey: key)
     }
     Preferences.register()
     XCTAssertTrue(Preferences.peakSounds, "on")
     XCTAssertEqual(Preferences.peakSoundVolume, .medium)
-    XCTAssertEqual(Preferences.peakEnterSound, "Submarine")
+    XCTAssertEqual(Preferences.peakEnterSound, "Sonar Multipath")
+    XCTAssertEqual(Preferences.peakLeaveSound, "Whoosh Out")
   }
 
   /// High at the player's full volume, Medium about 8 dB under it and Low about 16, the Mac's own volume over all.
@@ -68,6 +74,7 @@ final class PeakSoundsTests: XCTestCase {
     for volume in PeakSoundVolume.allCases {
       XCTAssertEqual(PeakSounds.sound(named: "Submarine", volume: volume)?.volume, volume.level)
       XCTAssertEqual(PeakSounds.sound(named: "Whoosh Out", volume: volume)?.volume, volume.level)
+      XCTAssertEqual(PeakSounds.sound(named: "Sonar Multipath", volume: volume)?.volume, volume.level)
     }
     XCTAssertNil(PeakSounds.sound(named: ""), "None")
   }

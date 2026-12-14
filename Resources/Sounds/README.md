@@ -8,6 +8,9 @@ it, and give it a line in `sounds.json` with its roles, author, source and URL.
 
 | Sound | Offered for | Author | Source | Licence |
 | --- | --- | --- | --- | --- |
+| Sonar Multipath | enter | tinySA Screen | Made for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| Sonar Deep Water | enter | tinySA Screen | Made for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| Sonar Short Pulse | enter | tinySA Screen | Made for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Bloop Up | enter | Qvantor | [Freesound](https://freesound.org/people/Qvantor/sounds/878253/) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Bloop Down | leave | Qvantor | [Freesound](https://freesound.org/people/Qvantor/sounds/878252/) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Wire Tap Up | enter | Nightflame | [Freesound](https://freesound.org/people/Nightflame/sounds/422516/) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |

@@ -167,7 +167,7 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   enter sound plays, a leave doesn't sound while an enter plays, and an enter cuts a leave short. A sound that comes
   again while it plays starts over. Settings › Peaks has them: **Peak sounds** turns them on and off (on to begin
   with, and Peaks › Peak Sounds does too), **Volume** sets them Low, Medium or High under your Mac's own volume, and
-  **Peak enter sound** (Submarine to begin with) and **Peak leave sound** (Whoosh Out) choose each from your Mac's
+  **Peak enter sound** (Sonar Multipath to begin with) and **Peak leave sound** (Whoosh Out) choose each from your Mac's
   own sounds and the app's, or None. Each list holds the sounds that suit its part. An open list plays each sound
   as you move over it, and the play button beside it plays the one chosen. Peaks › Edit Sounds… opens Settings
   there. They never play in Replay or in recordings. The app's own sounds are in the public domain (CC0), and

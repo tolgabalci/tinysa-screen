@@ -88,6 +88,36 @@
       ]
     },
     {
+      "name": "Sonar Multipath",
+      "file": "Sonar Multipath.caf",
+      "author": "tinySA Screen",
+      "source": "Made for tinySA Screen",
+      "licence": "CC0 1.0",
+      "roles": [
+        "enter"
+      ]
+    },
+    {
+      "name": "Sonar Deep Water",
+      "file": "Sonar Deep Water.caf",
+      "author": "tinySA Screen",
+      "source": "Made for tinySA Screen",
+      "licence": "CC0 1.0",
+      "roles": [
+        "enter"
+      ]
+    },
+    {
+      "name": "Sonar Short Pulse",
+      "file": "Sonar Short Pulse.caf",
+      "author": "tinySA Screen",
+      "source": "Made for tinySA Screen",
+      "licence": "CC0 1.0",
+      "roles": [
+        "enter"
+      ]
+    },
+    {
       "name": "Bloop Up",
       "file": "Bloop Up.caf",
       "author": "Qvantor",
