@@ -100,14 +100,12 @@ enum Preferences {
   }()
 
   /// How programs' GIFs and screenshots hold the peaks: the window's period and count, shown as the window shows
-  /// them (Labels or a Box), in its colours. `tinysa-screen screenshot` drew labels while the window showed a Box,
-  /// though File › Save Screenshot and the command's help went by the window (1.8.0).
+  /// them (Labels or a Box), in the look of the app's own GIFs (`gifLook`). `tinysa-screen screenshot` drew labels
+  /// while the window showed a Box, though File › Save Screenshot and the command's help went by the window, and a
+  /// program's GIF had no wash, so a label leaving went in one frame while the app's dissolved (1.8.0).
   static var programPeaks: Automation.PeakSettings {
     Automation.PeakSettings(
-      window: peakWindow, count: peakCount,
-      look: PeakLook(
-        color: peakColor.gifColor, readouts: peakDisplay == .box ? .box : .labels, labelColor: peakLabelColor.gifColor),
-      rule: peakRule())
+      window: peakWindow, count: peakCount, look: gifLook(peakDisplay == .box ? .box : .labels), rule: peakRule())
   }
 
   /// The settings' defaults: a setting never changed has its default, whatever an earlier version had. Among them, the
@@ -270,9 +268,15 @@ enum Preferences {
   /// The peak hold's look in a GIF shown `peaks` way; nil for none.
   static func gifPeakLook(_ peaks: GIFPeaks) -> PeakLook? {
     guard peaks != .none else { return nil }
-    return PeakLook(
-      color: peakColor.gifColor, readouts: peaks == .box ? .box : .labels, labelColor: peakLabelColor.gifColor,
-      hours24: peakTimes24, wash: PeakOverlay.gifWash)
+    return gifLook(peaks == .box ? .box : .labels)
+  }
+
+  /// The peaks' look in a GIF or a screenshot, the app's and programs' alike: the window's colours and clock, new
+  /// labels washed and those leaving dissolved (`PeakOverlay.gifWash`, which a screenshot doesn't draw).
+  static func gifLook(_ readouts: PeakLook.Readouts) -> PeakLook {
+    PeakLook(
+      color: peakColor.gifColor, readouts: readouts, labelColor: peakLabelColor.gifColor, hours24: peakTimes24,
+      wash: PeakOverlay.gifWash)
   }
 
   /// The peak hold's look: its colour, its readouts in a box or beside each peak.
