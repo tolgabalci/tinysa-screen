@@ -60,4 +60,21 @@ final class LabelWashWindowTests: XCTestCase {
       XCTAssertEqual(washed, 2, "at \(speed)×: two boxes drawn washing")
     }
   }
+
+  /// On the live screen with Peak sounds on, a new label waits for its sound to wash, then washes in the sound's shape;
+  /// in Replay (as in recordings) every new label washes at once, as before.
+  func testALabelWaitsForItsSoundLiveAndWashesAtOnceInReplay() {
+    let overlay = PeakOverlay()
+    overlay.noteLabels(state([(1, 100, -500)]), continuing: false, at: start)
+    let live = overlay.noteLabels(state([(1, 100, -500), (2, 300, 5)]), at: start + 1, waits: true)
+    XCTAssertEqual(live.entered.count, 1)
+    XCTAssertEqual(overlay.washing, [:], "drawn plain, its wash waiting")
+    let ping = PeakOverlay.gifWash.following([1, 0.5, 0], step: 0.5)
+    XCTAssertTrue(overlay.startWash(live.entered[0], ping))
+    XCTAssertEqual(overlay.washing, [2: 1.5], "with its sound, as long")
+    let replay = PeakOverlay()
+    replay.noteLabels(state([(1, 100, -500)]), continuing: false, speed: 20, at: start)
+    replay.noteLabels(state([(1, 100, -500), (2, 300, 5)]), speed: 20, at: start + 1)
+    XCTAssertEqual(replay.washing, [2: LabelWash.onScreen(speed: 20)], "at once")
+  }
 }

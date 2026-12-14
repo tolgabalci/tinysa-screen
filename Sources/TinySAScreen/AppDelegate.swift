@@ -2754,6 +2754,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func showReplayed(_ frame: Replay.Frame, cover: ScreenState) {
     guard replay != nil else { return }
     PeakSounds.shared.stopWatching()  // the peaks' sounds are the live picture's
+    peakList.releaseAll()
     replayRun?.shown += 1
     if replayRun?.first == nil { replayRun?.first = frame.time }
     replayRun?.last = frame.time
@@ -5249,8 +5250,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       session.recorder.notePeaks(shown == nil ? state : timed, at: moment, hidden: hidden)
     }
     livePeaks = timed
-    if replay == nil { PeakSounds.shared.live(view.showPeaks(timed), in: view) }
+    if replay == nil { soundPeaks(timed) }
     if state == nil || !markersInTheWay { ringRows() }  // the rows' peaks as the list has them now
+  }
+
+  /// The live picture's peaks shown with their sounds: on the live screen with Peak sounds on, a new label's wash, and
+  /// its new row's, waits for its enter sound (`PeakSounds`), and lights with it. A row lights with its label only when
+  /// it's that label's alone, new with it. Every other new row lights at once, and the side list never sounds.
+  private func soundPeaks(_ timed: PeakHold.State?) {
+    let sounds = PeakSounds.shared
+    if sounds.washes == nil {
+      sounds.washes = { [weak self] id, shape in
+        guard let self else { return }
+        self.view.startWash(id, shape ?? PeakOverlay.gifWash)
+        self.peakList.release(id, wash: shape?.curve == nil ? nil : shape)
+      }
+      sounds.leftOut = { [weak self] id in self?.peakList.release(id) }
+    }
+    let waits = sounds.timesWashes
+    let changes = view.showPeaks(timed, waits: waits)
+    if waits {
+      let numbers = Dictionary(changes.ids.map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+      for id in changes.entered {
+        guard let number = numbers[id], let row = peakList.log.row(forLabel: number), row.number == number,
+          row.sharedBy.isEmpty
+        else { continue }
+        peakList.hold(row.id, for: id)
+      }
+    } else {
+      peakList.releaseAll()
+    }
+    sounds.live(changes, in: view)
   }
 
   /// The list's row the pointer is over, by its id.

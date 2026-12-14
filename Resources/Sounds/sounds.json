@@ -89,14 +89,43 @@
     },
     {
       "name": "Sonar Multipath",
-      "file": "Sonar Multipath.caf",
       "author": "tinySA Screen",
       "source": "Made for tinySA Screen",
       "licence": "CC0 1.0",
       "roles": [
         "enter"
       ],
-      "sonar": "ping"
+      "sonar": "ping",
+      "versions": [
+        "Sonar/Sonar Multipath 1.caf",
+        "Sonar/Sonar Multipath 2.caf",
+        "Sonar/Sonar Multipath 3.caf",
+        "Sonar/Sonar Multipath 4.caf",
+        "Sonar/Sonar Multipath 5.caf",
+        "Sonar/Sonar Multipath 6.caf",
+        "Sonar/Sonar Multipath 7.caf",
+        "Sonar/Sonar Multipath 8.caf"
+      ]
+    },
+    {
+      "name": "Sonar Return",
+      "versions": [
+        "Sonar/Sonar Return 1.caf",
+        "Sonar/Sonar Return 2.caf",
+        "Sonar/Sonar Return 3.caf",
+        "Sonar/Sonar Return 4.caf",
+        "Sonar/Sonar Return 5.caf",
+        "Sonar/Sonar Return 6.caf",
+        "Sonar/Sonar Return 7.caf",
+        "Sonar/Sonar Return 8.caf"
+      ],
+      "author": "tinySA Screen",
+      "source": "Made for tinySA Screen",
+      "licence": "CC0 1.0",
+      "roles": [
+        "leave"
+      ],
+      "sonar": "return"
     },
     {
       "name": "Sonar Deep Water",
@@ -106,7 +135,8 @@
       "licence": "CC0 1.0",
       "roles": [
         "enter"
-      ]
+      ],
+      "sonar": "ping"
     },
     {
       "name": "Sonar Short Pulse",
@@ -116,7 +146,8 @@
       "licence": "CC0 1.0",
       "roles": [
         "enter"
-      ]
+      ],
+      "sonar": "ping"
     },
     {
       "name": "Bloop Up",

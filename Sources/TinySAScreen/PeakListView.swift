@@ -270,6 +270,36 @@ final class PeakList: ObservableObject {
   struct Arrival: Equatable {
     var at: Date
     var batch: Int
+    /// The wash its label's sound gives it (a sonar ping's follows the ping), in place of the usual one.
+    var wash: LabelWash?
+  }
+
+  /// Rows lit with their label as its sound starts, held till then, by the label's own number (`NewLabels`).
+  private var held: [Int: Int] = [:]
+  /// The rows new with the last update, by key: the markers' list's ids apart from the peaks'.
+  private var lastFresh: Set<Int> = []
+
+  /// Row `id` of the peaks' list, new with this update, waits for label `label`'s sound to light (`release`): a row
+  /// of a label alone, never one of another's or of none, which light at once.
+  func hold(_ id: Int, for label: Int) {
+    let k = id  // the peaks' rows' keys are their ids
+    guard lastFresh.contains(k), let arrival = arrivals[k] else { return }
+    held[label] = k
+    arrivals[k] = Arrival(at: .distantFuture, batch: arrival.batch)
+  }
+
+  /// Label `label`'s rows lit now, with its wash (nil for the usual one): its sound began, or won't play.
+  func release(_ label: Int, wash: LabelWash? = nil) {
+    guard let k = held.removeValue(forKey: label), let arrival = arrivals[k] else { return }
+    let time = now()
+    arrivals[k] = Arrival(at: time, batch: arrival.batch, wash: wash)
+    markClock = time
+    scheduleMarks()
+  }
+
+  /// Every row held lit now (Peak sounds turned off, a replay begins).
+  func releaseAll() {
+    for label in Array(held.keys) { release(label) }
   }
 
   /// Each row's arrival, by its id, for the new mark: the rows of both lists, as they came.
@@ -311,6 +341,7 @@ final class PeakList: ObservableObject {
     listedOnce.formUnion(seen)
     if listedOnce.count > 4096 { listedOnce = Set(listedOnce.sorted().suffix(2048)) }
     seen = Set(ids)  // ids aren't used again: a row gone is let go
+    lastFresh = Set(fresh)
     guard !fresh.isEmpty else { return }
     let time = now()
     batches += 1
@@ -329,7 +360,10 @@ final class PeakList: ObservableObject {
   /// A row's new mark now (nothing for a row with none), by its id in the list shown.
   func mark(_ id: Int) -> NewMark.Shown {
     guard marksShown, let arrival = arrivals[key(id)] else { return .none }
-    return NewMark.shown(age: markClock.timeIntervalSince(arrival.at))
+    let age = markClock.timeIntervalSince(arrival.at)
+    var shown = NewMark.shown(age: age)
+    if let wash = arrival.wash, age >= 0 { shown.wash = wash.amount(at: age) }
+    return shown
   }
 
   /// Marked rows wholly out of view (`NewMark`): how many, whether the newest of them is above what shows, and its id.
@@ -382,8 +416,12 @@ final class PeakList: ObservableObject {
     markTimer = nil
     let time = now()
     arrivals = arrivals.filter { time.timeIntervalSince($0.value.at) < NewMark.barEnds + 1 }
-    let next = arrivals.values.compactMap {
-      NewMark.nextChange(age: time.timeIntervalSince($0.at))
+    let next = arrivals.values.compactMap { arrival -> TimeInterval? in
+      let age = time.timeIntervalSince(arrival.at)
+      guard age >= 0 else { return nil }  // held for its label's sound
+      // A wash that follows its sound changes all along.
+      if let wash = arrival.wash, age < wash.total { return 1.0 / 60 }
+      return NewMark.nextChange(age: age)
     }.min()
     guard let next else { return }
     let timer = Timer(timeInterval: max(next, 1.0 / 60), repeats: false) { [weak self] _ in

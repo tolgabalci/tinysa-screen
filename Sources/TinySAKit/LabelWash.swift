@@ -10,12 +10,27 @@ public struct LabelWash: Hashable, Sendable {
   /// How strong the colour is over the label's black at its fullest, from 0 to 1.
   public var strength: Double
   public var color: PeakLook.Color
+  /// A wash that follows a sound's loudness instead of holding and fading: how much shows, from 1 to 0, every `step`
+  /// seconds (`following`). Nil for the hold and the fade.
+  public var curve: [Double]?
+  public var step: TimeInterval = 0.02
 
   public init(held: TimeInterval, fade: TimeInterval, strength: Double, color: PeakLook.Color) {
     self.held = held
     self.fade = fade
     self.strength = strength
     self.color = color
+  }
+
+  /// This wash's colour and strength, following `curve` sampled every `step` seconds instead: a sonar ping's wash,
+  /// fullest on its strike and gone as it ends.
+  public func following(_ curve: [Double], step: TimeInterval) -> LabelWash {
+    var wash = self
+    wash.curve = curve
+    wash.step = step
+    wash.held = 0
+    wash.fade = Double(curve.count) * step
+    return wash
   }
 
   public var total: TimeInterval { held + fade }
@@ -37,6 +52,12 @@ public struct LabelWash: Hashable, Sendable {
   /// 0 before and after.
   public func amount(at age: TimeInterval) -> Double {
     guard age >= 0, age < total else { return 0 }
+    if let curve, !curve.isEmpty {
+      let x = age / step
+      let k = min(Int(x), curve.count - 1)
+      let next = k + 1 < curve.count ? curve[k + 1] : 0
+      return min(max(curve[k] + (next - curve[k]) * (x - Double(k)), 0), 1)
+    }
     if age < held { return 1 }
     let x = min(max((age - held) / max(fade, 0.001), 0), 1)
     return (1 + cos(.pi * x)) / 2
@@ -73,14 +94,47 @@ public struct NewLabels: Sendable {
   /// When the hold the labels are on began (`PeakHold.State.since`): another start (Clear Peaks, another span) takes
   /// its labels away, none of them gone of itself.
   private var since: Date?
+  /// The next label's own number, which it keeps as long as it's followed (`Label.id`).
+  private var nextID = 1
 
   private struct Seen: Sendable {
+    var id: Int
     var number: Int
     var column: Int
     var time: Date?
-    /// When its wash began, in the caller's clock; nil for none.
+    /// When its wash began, in the caller's clock, and how long it lasts; nil for none, or none yet.
     var wash: Double?
+    var lasting: TimeInterval?
     var byHand = false
+  }
+
+  /// A label that left the graph: its own number, where it was, its row's time, and when it left.
+  public struct Gone: Equatable, Sendable {
+    public var id: Int
+    public var column: Int
+    public var time: Date?
+    public var at: Date
+
+    public init(id: Int, column: Int, time: Date?, at: Date) {
+      self.id = id
+      self.column = column
+      self.time = time
+      self.at = at
+    }
+  }
+
+  /// What a picture brought: its labels new, by number and in order by their own numbers (`ids`), when each label
+  /// washing began by number, the labels gone for good by now, and every label's own number by its number.
+  public struct Picture: Equatable, Sendable {
+    public var new: Set<Int> = []
+    public var newIDs: [Int] = []
+    public var washes: [Int: Double] = [:]
+    public var goneLabels: [Gone] = []
+    /// The labels that left the graph with this picture, gone for good unless back within `back`.
+    public var leftLabels: [Gone] = []
+    public var ids: [Int: Int] = [:]
+    /// How many went for good.
+    public var gone: Int { goneLabels.count }
   }
 
   public init() {}
@@ -89,12 +143,48 @@ public struct NewLabels: Sendable {
   /// away.
   public var leaving: Date? { left.map { $0.at.addingTimeInterval(Self.back) }.min() }
 
-  /// How many labels went away for good by `now`: gone `back` seconds or longer, not come back. Labels added by hand
+  /// The labels that went away for good by `now`: gone `back` seconds or longer, not come back. Labels added by hand
   /// aren't counted.
-  public mutating func gone(now: Date) -> Int {
+  public mutating func goneLabels(now: Date) -> [Gone] {
     let going = left.filter { now.timeIntervalSince($0.at) >= Self.back }
     left = left.filter { now.timeIntervalSince($0.at) < Self.back }
-    return going.filter { !$0.label.byHand }.count
+    return going.filter { !$0.label.byHand }.map {
+      Gone(id: $0.label.id, column: $0.label.column, time: $0.label.time, at: $0.at)
+    }
+  }
+
+  /// How many labels went away for good by `now` (`goneLabels`).
+  public mutating func gone(now: Date) -> Int { goneLabels(now: now).count }
+
+  /// Whether the label `id` still shows, or is away for less than `back`.
+  public func shows(_ id: Int) -> Bool { last.contains { $0.id == id } || left.contains { $0.label.id == id } }
+
+  /// Whether a label that went shows again: one of the last picture's on its row's time or where it was. `nearby` as
+  /// in `next`.
+  public func showsAgain(_ gone: Gone, nearby: Int) -> Bool {
+    last.contains { label in
+      (gone.time != nil && label.time == gone.time && abs(label.column - gone.column) <= 4 * nearby)
+        || abs(label.column - gone.column) <= nearby
+    }
+  }
+
+  /// Label `id`'s wash begins at `clock` (the caller's), lasting `lasting`: a label new with `waits` begins none until
+  /// its sound does. Whether it shows.
+  @discardableResult
+  public mutating func startWash(_ id: Int, clock: Double, lasting: TimeInterval) -> Bool {
+    guard let k = last.firstIndex(where: { $0.id == id }) else { return false }
+    last[k].wash = clock
+    last[k].lasting = lasting
+    return true
+  }
+
+  /// When each label of the last picture washing at `clock` began, by its number.
+  public func washes(at clock: Double, lasting: TimeInterval = 0) -> [Int: Double] {
+    var washes: [Int: Double] = [:]
+    for label in last {
+      if let w = label.wash, clock - w < (label.lasting ?? lasting) { washes[label.number] = w }
+    }
+    return washes
   }
 
   /// None shown, none away: what shows next is all new, and nothing went (the hold off or hidden, a replay's end).
@@ -105,15 +195,16 @@ public struct NewLabels: Sendable {
   }
 
   /// `peaks`' labels new since the last picture, and when the wash of each label washing now began, by its number, on
-  /// `clock` (the caller's own: Core Animation's, a GIF's playing), a wash done once it's `lasting` old. `continuing`
-  /// false: none new, what shows taken as seen (a replay's first picture, a GIF's). `nearby`: how many columns a label
-  /// moves and stays itself (`PeakLog.nearby`). `now`: when the picture is, for `back`. `since`: when the
-  /// hold began (`PeakHold.State.since`). `gone`: how many labels went away for good by now (`gone(now:)`).
+  /// `clock` (the caller's own: Core Animation's, a GIF's playing), a wash done once it's `lasting` old (or its own
+  /// length, `startWash`). `continuing` false: none new, what shows taken as seen (a replay's first picture, a GIF's).
+  /// `nearby`: how many columns a label moves and stays itself (`PeakLog.nearby`). `now`: when the picture is, for
+  /// `back`. `since`: when the hold began (`PeakHold.State.since`). `waits`: a new label's wash waits for its sound
+  /// (`startWash`). The labels gone for good by now come with it (`goneLabels(now:)`).
   public mutating func next(
     _ peaks: [PeakHold.Peak], nearby: Int, continuing: Bool = true, now: Date = Date(), clock: Double = 0,
-    lasting: TimeInterval = 0, since start: Date? = nil
-  ) -> (new: Set<Int>, washes: [Int: Double], gone: Int) {
-    var gone = 0
+    lasting: TimeInterval = 0, since start: Date? = nil, waits: Bool = false
+  ) -> Picture {
+    var picture = Picture()
     if let start, start != since {
       if since != nil {
         last = []
@@ -121,7 +212,7 @@ public struct NewLabels: Sendable {
       }
       since = start
     } else {
-      gone = self.gone(now: now)
+      picture.goneLabels = goneLabels(now: now)
     }
     // A row's time is every signal's first seen in that sweep: a label is followed by it only so far.
     let far = 4 * nearby
@@ -146,35 +237,45 @@ public struct NewLabels: Sendable {
     match { $0.time != nil && $0.time == $1.time && $0.number == $1.number && abs($0.column - $1.column) <= nearby }
     match { $0.time != nil && $0.time == $1.time && abs($0.column - $1.column) <= far }  // moved, renumbered
     match { abs($0.column - $1.column) <= nearby }  // its readouts changed, renumbered or not
-    for i in last.indices where !taken.contains(i) { left.append((last[i], now)) }
-    var new: Set<Int> = []
+    for i in last.indices where !taken.contains(i) {
+      left.append((last[i], now))
+      if !last[i].byHand { picture.leftLabels.append(Gone(id: last[i].id, column: last[i].column, time: last[i].time, at: now)) }
+    }
     var seen: [Seen] = []
     for (k, peak) in peaks.enumerated() {
-      var wash: Double?
-      if !continuing || peak.byHand {
-        wash = nil
-      } else if let i = from[k] {
-        wash = last[i].wash
+      var label = Seen(id: 0, number: peak.number, column: peak.column, time: peak.time, byHand: peak.byHand)
+      if let i = from[k] {
+        (label.id, label.wash, label.lasting) = (last[i].id, last[i].wash, last[i].lasting)
       } else if let time = peak.time,
         let gone = left.firstIndex(where: { $0.label.time == time && abs($0.label.column - peak.column) <= far })
       {
-        wash = left[gone].label.wash  // back after a moment: itself
+        // Back after a moment: itself.
+        (label.id, label.wash, label.lasting) = (left[gone].label.id, left[gone].label.wash, left[gone].label.lasting)
         left.remove(at: gone)
-      } else if peak.time != nil {
-        new.insert(peak.number)
-        wash = clock
+      } else {
+        label.id = nextID
+        nextID += 1
+        if continuing, !peak.byHand, peak.time != nil {
+          picture.new.insert(peak.number)
+          picture.newIDs.append(label.id)
+          label.wash = waits ? nil : clock
+        }
       }
-      if let w = wash, clock - w >= lasting, !new.contains(peak.number) { wash = nil }
-      seen.append(Seen(number: peak.number, column: peak.column, time: peak.time, wash: wash, byHand: peak.byHand))
+      if !continuing || peak.byHand { (label.wash, label.lasting) = (nil, nil) }
+      if let w = label.wash, clock - w >= (label.lasting ?? lasting), !picture.new.contains(peak.number) {
+        (label.wash, label.lasting) = (nil, nil)
+      }
+      seen.append(label)
+      picture.ids[peak.number] = label.id
     }
     if !continuing {
       left = []
-      gone = 0
+      picture.goneLabels = []
+      picture.leftLabels = []
     }
     last = seen
-    var washes: [Int: Double] = [:]
-    for label in seen { if let w = label.wash { washes[label.number] = w } }
-    return (new, washes, gone)
+    for label in seen { if let w = label.wash { picture.washes[label.number] = w } }
+    return picture
   }
 
   /// The numbers of `peaks`' labels new since the last picture (`next`).

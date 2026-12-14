@@ -4,11 +4,13 @@ The sounds Settings › Peaks offers for Peak enter sound and Peak leave sound, 
 file, dedicated to the public domain by its author under
 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). `sounds.json` lists every sound, the Mac's included,
 with the roles it's offered for (enter, leave or both). To add one, put its file here, named as Settings should show
-it, and give it a line in `sounds.json` with its roles, author, source and URL.
+it, and give it a line in `sounds.json` with its roles, author, source and URL. The sonar sounds' versions, one
+played at random each time, are in `Sonar`.
 
 | Sound | Offered for | Author | Source | Licence |
 | --- | --- | --- | --- | --- |
-| Sonar Multipath | enter | tinySA Screen | Made for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| Sonar Multipath (8 versions, in Sonar) | enter | tinySA Screen | Made for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| Sonar Return (8 versions, in Sonar) | leave | tinySA Screen | Made for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Sonar Deep Water | enter | tinySA Screen | Made for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Sonar Short Pulse | enter | tinySA Screen | Made for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Bloop Up | enter | Qvantor | [Freesound](https://freesound.org/people/Qvantor/sounds/878253/) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |

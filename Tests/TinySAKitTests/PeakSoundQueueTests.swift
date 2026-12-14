@@ -19,12 +19,14 @@ final class PeakSoundQueueTests: XCTestCase {
   }
 
   /// Everything the queue starts from 0 to `until`, asked at its own times, as the app's timer does.
-  private func played(_ queue: inout PeakSoundQueue, until: TimeInterval = 60) -> [(at: Double, start: PeakSoundQueue.Start)] {
+  private func played(
+    _ queue: inout PeakSoundQueue, until: TimeInterval = 60, holds: (PeakSoundQueue.Event) -> Bool = { _ in true }
+  ) -> [(at: Double, start: PeakSoundQueue.Start)] {
     var starts: [(Double, PeakSoundQueue.Start)] = []
     var now = 0.0
     while now <= until, let due = queue.nextStart {
       now = max(now, due)
-      if let start = queue.start(now: now) { starts.append((now, start)) }
+      if let start = queue.start(now: now, holds: holds).start { starts.append((now, start)) }
     }
     return starts
   }
@@ -71,9 +73,63 @@ final class PeakSoundQueueTests: XCTestCase {
     queue.add(Array(repeating: ping, count: 9))
     XCTAssertEqual(queue.waitingCount, PeakSoundQueue.mostWaiting)
     XCTAssertEqual(PeakSoundQueue.mostWaiting, 4)
-    XCTAssertNotNil(queue.start(now: 0))
+    XCTAssertNotNil(queue.start(now: 0).start)
     queue.add([ping, ping])
     XCTAssertEqual(queue.waitingCount, 4, "one more, once one has gone")
+  }
+
+  private func enter(_ label: Int) -> PeakSoundQueue.Event { .init(label: label, enter: true) }
+  private func leave(_ label: Int) -> PeakSoundQueue.Event { .init(label: label, enter: false) }
+
+  /// A sound plays only if its reason holds at its turn: an enter while its label shows, a leave while it's still
+  /// gone. One left out leaves no gap.
+  func testASoundWhoseReasonWentIsLeftOutAndLeavesNoGap() {
+    var queue = PeakSoundQueue(random: { 0.5 })
+    queue.add([(ping, enter(1)), (ping, enter(2)), (back, leave(3)), (ping, enter(4))])
+    // Label 2 goes before its turn, and label 3 comes back.
+    let starts = played(&queue) { $0 != self.enter(2) && $0 != self.leave(3) }
+    XCTAssertEqual(starts.map(\.start.event.label), [1, 4])
+    XCTAssertEqual(starts.map(\.at), [0, 2.0], "the next ping's time from the last that played")
+    var other = PeakSoundQueue()
+    other.add([(ping, enter(5))])
+    XCTAssertEqual(other.start(now: 0) { _ in false }.dropped, [enter(5)])
+    XCTAssertNil(other.nextStart)
+  }
+
+  /// A return alone, with no sound ringing or waiting, plays at half: one after a ping that rings, or in a run, as it
+  /// is.
+  func testALoneReturnPlaysAtHalf() {
+    var queue = PeakSoundQueue(random: { 0 })  // no nudge down
+    queue.add([(back, leave(1))])
+    XCTAssertEqual(queue.start(now: 0).start?.decibels ?? 0, -6.02, accuracy: 0.01, "alone")
+    var after = PeakSoundQueue(random: { 0 })
+    after.add([(ping, enter(1)), (back, leave(2))])
+    let pair = played(&after)
+    XCTAssertEqual(pair.last?.start.decibels ?? -9, 0, accuracy: 1e-9, "the ping still rings")
+    var run = PeakSoundQueue(random: { 0 })
+    run.add([(back, leave(1)), (back, leave(2))])
+    XCTAssertEqual(run.start(now: 0).start?.decibels ?? -9, 0, accuracy: 1e-9, "another waits")
+    XCTAssertEqual(PeakSoundQueue.lone, -6.02, accuracy: 0.01)
+  }
+
+  /// A ping whose label goes while it rings is cut: where it is in its version, and the next keeps its time from the
+  /// ping's start. A sound that isn't a ping, or a ping that has ended, isn't cut.
+  func testAPingCutShortKeepsTheRhythm() {
+    var queue = PeakSoundQueue(random: { 0.5 })  // the rate 1
+    queue.add([(ping, enter(1)), (ping, enter(2))])
+    XCTAssertEqual(queue.start(now: 0).start?.event, enter(1))
+    let cut = queue.cut(1, now: 0.7, ending: 0.22)
+    XCTAssertEqual(cut?.voice, 0)
+    XCTAssertEqual(cut?.position ?? 0, 0.7, accuracy: 1e-9)
+    XCTAssertEqual(queue.nextStart, 2.0, "the run keeps its time")
+    XCTAssertNil(queue.cut(1, now: 0.8, ending: 0.22), "once")
+    XCTAssertNil(queue.cut(2, now: 0.8, ending: 0.22), "not yet playing")
+    var plain = PeakSoundQueue()
+    plain.add([(pop, enter(3))])
+    _ = plain.start(now: 0)
+    XCTAssertNil(plain.cut(3, now: 0.1, ending: 0.22), "only pings")
+    XCTAssertTrue(queue.removeEnter(of: 2))
+    XCTAssertNil(queue.nextStart)
   }
 
   func testAVersionAndANudgeAreNeverTheSameTwiceInARow() {
@@ -112,7 +168,10 @@ final class PeakSoundQueueTests: XCTestCase {
     XCTAssertEqual(came.new, [3, 4, 5])
     XCTAssertEqual(came.gone, 0)
     // Two go in one picture: gone once away a sweep, none before.
-    _ = labels.next([old[0], three[0]], nearby: 7, now: t0 + 2, since: t0)
+    let leaving = labels.next([old[0], three[0]], nearby: 7, now: t0 + 2, since: t0)
+    XCTAssertEqual(leaving.leftLabels.map(\.column).sorted(), [200, 300, 400], "told as they leave, for a ping's cut")
+    XCTAssertTrue(leaving.leftLabels.allSatisfy { $0.at == t0 + 2 })
+    XCTAssertEqual(leaving.gone, 0)
     XCTAssertEqual(labels.leaving, t0 + 2 + NewLabels.back)
     XCTAssertEqual(labels.gone(now: t0 + 3), 0, "may come back")
     XCTAssertEqual(labels.gone(now: t0 + 3.5), 3, "one old and two of the three, together")

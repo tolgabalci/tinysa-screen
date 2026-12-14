@@ -292,11 +292,11 @@ final class ScreenView: NSView {
   /// `at`: when the picture was (a replay's, in its recording).
   /// What came and went on the picture, for the peaks' sounds (`PeakOverlay.noteLabels`).
   @discardableResult
-  func showPeaks(_ state: PeakHold.State?, continuing: Bool = true, speed: Double = 1, at moment: Date = Date())
-    -> PeakOverlay.LabelChanges
-  {
+  func showPeaks(
+    _ state: PeakHold.State?, continuing: Bool = true, speed: Double = 1, at moment: Date = Date(), waits: Bool = false
+  ) -> PeakOverlay.LabelChanges {
     peakState = state
-    let changes = peaks.noteLabels(state, continuing: continuing, speed: speed, at: moment)
+    let changes = peaks.noteLabels(state, continuing: continuing, speed: speed, at: moment, waits: waits)
     labelsShown &+= 1
     drawPeaks()
     setAccessibilityValue(accessibilityText)
@@ -305,8 +305,18 @@ final class ScreenView: NSView {
 
   /// How many labels went for good by now with no new picture, and when the next one away will have
   /// (`PeakOverlay.labelsGone`).
-  func labelsGone() -> Int { peaks.labelsGone() }
+  func labelsGone() -> [NewLabels.Gone] { peaks.labelsGone() }
   var nextLabelGone: Date? { peaks.nextLabelGone }
+  func labelShows(_ id: Int) -> Bool { peaks.shows(id) }
+  func labelShowsAgain(_ gone: NewLabels.Gone) -> Bool { peaks.showsAgain(gone) }
+
+  /// Label `id`'s wash begins now, with its sound (`PeakOverlay.startWash`): whether it shows.
+  @discardableResult
+  func startWash(_ id: Int, _ shape: LabelWash) -> Bool {
+    guard peaks.startWash(id, shape) else { return false }
+    drawPeaks()
+    return true
+  }
 
   private var peakState: PeakHold.State?
   #if DEBUG

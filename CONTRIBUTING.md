@@ -195,8 +195,10 @@ line and its MCP server. The files, by part (`.swift` left out):
   `sounds.json` lists every one, the Mac's included, with the parts it's offered for (`enter`, `leave` or both). To
   add a sound, put a short CAF, WAV or AIFF file there named as Settings should show it, give it a line in
   `sounds.json` with its roles, author, source, URL and licence (CC0 only), and a row in its `README.md`. A sound
-  with several versions, one played at random each time, lists their files under `versions`, and a sonar sound says
-  `"sonar": "ping"` or `"return"`, which spaces it as sonar is heard (`PeakSoundQueue`).
+  with several versions, one played at random each time, lists their files under `versions` (the sonar's are in
+  `Sonar`), and a sonar sound says `"sonar": "ping"` or `"return"`, which spaces it as sonar is heard
+  (`PeakSoundQueue`). A ping's label lights with the ping's own loudness, measured from its file as it loads
+  (`PeakSounds.curve`), so a version needs no curve of its own.
   `PeakSoundsTests` checks that every file is listed and credited.
 - `integrations/python`: the Python client for other programs, with examples.
 - `packaging/homebrew`: the Homebrew cask, as the tap starts from.

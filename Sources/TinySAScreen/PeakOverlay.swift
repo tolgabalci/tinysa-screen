@@ -88,24 +88,34 @@ final class PeakOverlay {
   /// begins or ends) takes what shows as seen, none new. `speed`: how many times faster than it happened the picture
   /// plays (a replay), the wash shorter for it as in a GIF (`LabelWash.at(speed:)`). A screenshot draws none, and a
   /// GIF washes its own by its playing (`gifWash`).
-  /// `at`: when the picture was, a replay's in its recording (a label gone for a moment is itself when back). What
-  /// came and went on it, for the peaks' sounds: none while the hold is off or hidden (nil), whose labels didn't go.
+  /// `at`: when the picture was, a replay's in its recording (a label gone for a moment is itself when back). `waits`:
+  /// a new label's wash waits for its sound (`startWash`), on the live screen with Peak sounds on. What came and went
+  /// on it, for the peaks' sounds: none while the hold is off or hidden (nil), whose labels didn't go.
   @discardableResult
-  func noteLabels(_ state: PeakHold.State?, continuing: Bool = true, speed: Double = 1, at moment: Date = Date())
-    -> LabelChanges
-  {
+  func noteLabels(
+    _ state: PeakHold.State?, continuing: Bool = true, speed: Double = 1, at moment: Date = Date(), waits: Bool = false
+  ) -> LabelChanges {
     let now = CACurrentMediaTime()
     let wash = Self.gifWash.at(speed: speed)
     guard let state else {
       newLabels.reset()
       washStarts = [:]
+      shapes = [:]
+      ids = [:]
       return LabelChanges()
     }
     let peaks = state.peaks
-    let (new, starts, gone) = newLabels.next(
-      peaks, nearby: PeakLog.nearby(state.graph), continuing: continuing, now: moment, clock: now,
-      lasting: wash.total, since: state.since)
-    let changes = LabelChanges(entered: new.count, gone: gone)
+    nearby = PeakLog.nearby(state.graph)
+    let picture = newLabels.next(
+      peaks, nearby: nearby, continuing: continuing, now: moment, clock: now, lasting: wash.total,
+      since: state.since, waits: waits)
+    ids = picture.ids
+    let changes = LabelChanges(
+      entered: picture.newIDs, left: picture.leftLabels, gone: picture.goneLabels, ids: picture.ids)
+    // Each wash as it began (a replay's speed may have changed since), a new one as now.
+    let shown = Set(picture.ids.values)
+    shapes = shapes.filter { shown.contains($0.key) }
+    for id in picture.newIDs where !waits { shapes[id] = wash }
     #if DEBUG
       // The showcase's pictures of the wash (TINYSA_SCREEN_SHOWCASE_WASH=0.8): every label as new that long ago.
       if let age = Showcase.washAge {
@@ -114,23 +124,47 @@ final class PeakOverlay {
         return changes
       }
     #endif
-    // Each wash as it began (a replay's speed may have changed since), a new one as now. With Reduce Motion too: a
-    // slow change of colour, no movement.
-    let began = Dictionary(washStarts.values.map { ($0.start, $0.wash) }, uniquingKeysWith: { a, _ in a })
-    washStarts = starts.mapValues { ($0, began[$0] ?? wash) }
+    washStarts = picture.washes.mapValues { ($0, wash) }
+    for (number, start) in picture.washes { if let id = ids[number], let shape = shapes[id] { washStarts[number] = (start, shape) } }
     return changes
   }
 
-  /// What came and went on a picture: how many labels are new on it, and how many went for good (`NewLabels.gone`).
-  struct LabelChanges: Equatable {
-    var entered = 0
-    var gone = 0
+  /// Label `id`'s wash begins now, as its sound does, in `shape` (a sonar ping's follows the ping), with Reduce Motion
+  /// too: a slow change of colour, no movement. Whether it shows.
+  @discardableResult
+  func startWash(_ id: Int, _ shape: LabelWash) -> Bool {
+    let now = CACurrentMediaTime()
+    guard newLabels.startWash(id, clock: now, lasting: shape.total) else { return false }
+    shapes[id] = shape
+    washStarts = newLabels.washes(at: now).mapValues { ($0, Self.gifWash) }
+    for (number, start) in newLabels.washes(at: now) {
+      if let id = ids[number], let shape = shapes[id] { washStarts[number] = (start, shape) }
+    }
+    return true
   }
 
-  /// How many labels went for good by now, with no new picture (`NewLabels.gone`), and when the next one away will
+  /// Each label washing's wash, by its own number, and its labels' own numbers by their numbers, as last shown.
+  private var shapes: [Int: LabelWash] = [:]
+  private var ids: [Int: Int] = [:]
+  private var nearby = 3
+
+  /// What came and went on a picture: the labels new on it, the ones that left it and the ones gone for good, in order, by their own
+  /// numbers (`NewLabels`), and every label's own number by its number.
+  struct LabelChanges: Equatable {
+    var entered: [Int] = []
+    /// The labels that left the graph with it, and the ones gone for good by now.
+    var left: [NewLabels.Gone] = []
+    var gone: [NewLabels.Gone] = []
+    var ids: [Int: Int] = [:]
+  }
+
+  /// The labels gone for good by now, with no new picture (`NewLabels.goneLabels`), and when the next one away will
   /// have, if it doesn't come back.
-  func labelsGone(now: Date = Date()) -> Int { newLabels.gone(now: now) }
+  func labelsGone(now: Date = Date()) -> [NewLabels.Gone] { newLabels.goneLabels(now: now) }
   var nextLabelGone: Date? { newLabels.leaving }
+  /// Whether label `id` still shows, or is away a moment; whether one gone shows again.
+  func shows(_ id: Int) -> Bool { newLabels.shows(id) }
+  func showsAgain(_ gone: NewLabels.Gone) -> Bool { newLabels.showsAgain(gone, nearby: nearby) }
 
   #if DEBUG
     /// The labels washing now, by number, and how long each one's wash is (the tests).
@@ -452,7 +486,7 @@ final class PeakOverlay {
       if age < total {
         // Now as its model (a picture of the window draws that), the rest as the animation, eased as the list's.
         inside.backgroundColor = washColor(washing.amount(at: age))
-        let steps = 40
+        let steps = max(40, washing.curve?.count ?? 0)  // a ping's curve at its own steps
         let times = (0...steps).map { total * Double($0) / Double(steps) }
         let wash = CAKeyframeAnimation(keyPath: "backgroundColor")
         wash.values = times.map { washColor(washing.amount(at: $0)) }

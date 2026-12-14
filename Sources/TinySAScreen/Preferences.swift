@@ -307,9 +307,9 @@ enum Preferences {
   /// The sounds played as labels come and go (Settings › Peaks): a sound's name (`PeakSounds.list`), empty for none.
   static var peakEnterSound: String { defaults.string(forKey: Key.peakEnterSound) ?? defaultPeakEnterSound }
   static var peakLeaveSound: String { defaults.string(forKey: Key.peakLeaveSound) ?? defaultPeakLeaveSound }
-  /// Each one's default, a sound's name or empty for None: the app's own Sonar Multipath and Whoosh Out.
+  /// Each one's default, a sound's name or empty for None: the app's own sonar ping and its return.
   static let defaultPeakEnterSound = "Sonar Multipath"
-  static let defaultPeakLeaveSound = "Whoosh Out"
+  static let defaultPeakLeaveSound = "Sonar Return"
 
   /// How the window shows the peak hold's readouts: beside each peak, in a box, or in a list beside the screen.
   static var peakDisplay: PeakDisplay {
