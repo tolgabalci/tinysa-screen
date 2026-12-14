@@ -213,7 +213,7 @@ final class LookTests: XCTestCase {
   func testSettingsSections() {
     XCTAssertEqual(
       SettingsSection.allCases.map(\.name),
-      ["Appearance", "Recording", "GIFs", "Peaks", "Recommended Setup", "Device", "Bands", "Clicks"])
+      ["Appearance", "Recording", "GIFs", "Peaks", "Peak Sounds", "Recommended Setup", "Device", "Bands", "Clicks"])
     XCTAssertEqual(Set(SettingsSection.allCases.map(\.icon)).count, SettingsSection.allCases.count)
   }
 }

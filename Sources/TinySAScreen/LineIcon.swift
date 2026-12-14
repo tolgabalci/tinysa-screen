@@ -8,7 +8,7 @@ enum LineIcon: String, CaseIterable {
   case pointer, pen, reset, decay, waterfall, traces, peaks, eraser, band, replay, record, stop, sidebar
   case chevronDown, chevronUp, chevronRight, check, pause, play, save, clock, warning, arrowUp, arrowDown
   case film, sliders, cursor, minus, plus, analyzer
-  case chevronLeft, trash, chart, marker
+  case chevronLeft, trash, chart, marker, speaker
   // The kinds of a band's use (`SpanColors.icon`).
   case broadcast, airplane, ship, tag, cellular, location, wifi, handheld, dish, circle
 
@@ -225,6 +225,11 @@ enum LineIcon: String, CaseIterable {
       line([(6.25, 13.25), (6.25, 9.25)])
       line([(10, 13.25), (10, 4.25)])
       line([(13.75, 13.25), (13.75, 7.75)])
+    case .speaker:
+      // A speaker, and two waves from it.
+      line([(2.75, 7.75), (5.75, 7.75), (9.75, 4.25), (9.75, 15.75), (5.75, 12.25), (2.75, 12.25)], closed: true)
+      arc((9.75, 10), 3.25, from: -45, to: 45)
+      arc((9.75, 10), 6.25, from: -48, to: 48)
     case .marker:
       // A point down, filled.
       line([(5.25, 6.25), (14.75, 6.25), (10, 14.25)], closed: true)

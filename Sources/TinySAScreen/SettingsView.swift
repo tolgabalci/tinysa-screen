@@ -91,7 +91,7 @@ struct SettingsView: View {
         ScrollView {
           content(choice.section)
         }
-        // A part of a section asked for (Peaks › Edit Sounds…): scrolled to its top once it's drawn.
+        // A part of a section asked for: scrolled to its top once it's drawn.
         .onChange(of: choice.scrollTo) { place in
           guard let place else { return }
           DispatchQueue.main.async {
@@ -173,6 +173,7 @@ struct SettingsView: View {
     case .recording: recording
     case .gifs: gifs
     case .peaks: peaksPage
+    case .sounds: peakSoundsPage
     case .setup: recommendedSetup
     case .device: device
     case .bands: bands
@@ -315,8 +316,13 @@ struct SettingsView: View {
         "Include in screenshots", $screenshotPeaks,
         help: "Screenshots (\(Shortcut.saveScreenshot.text), \(Shortcut.copyScreenshot.text)) include the peak hold "
           + "while it's on, at twice the screen's size so it can be read")
+    }
+  }
+
+  /// Settings › Peak Sounds: the switch, then each part's sound and its volume.
+  private var peakSoundsPage: some View {
+    VStack(alignment: .leading, spacing: 0) {
       toggle("Peak sounds", $peakSounds, help: Self.peakSoundsTip)
-        .id(Self.soundsAnchor)
       soundRow(
         "Peak enter sound", $peakEnterSound, role: .enter, enabled: peakSounds,
         help: "Plays as peaks get labels on the live screen, one at a time, never in Replay or recordings. The sonar's "
@@ -360,8 +366,6 @@ struct SettingsView: View {
   /// Peak sounds' tooltip, the switch's and the Peaks menu's.
   static let peakSoundsTip =
     "Plays a sound as peaks get labels on the live screen and as labels go, never in Replay or recordings"
-  /// Where Peaks › Edit Sounds… opens Settings › Peaks (`SettingsWindow.showSounds`).
-  static let soundsAnchor = "peak sounds"
 
   /// A sound's row: its pop-up, which plays each sound under the pointer, and a button that plays the one chosen.
   private func soundRow(
@@ -724,7 +728,7 @@ struct SettingsView: View {
 
 /// Settings' sections, each a page: the list at the window's left names them.
 enum SettingsSection: String, CaseIterable, Identifiable {
-  case appearance, recording, gifs, peaks, setup, device, bands, clicks
+  case appearance, recording, gifs, peaks, sounds, setup, device, bands, clicks
 
   var id: String { rawValue }
 
@@ -733,6 +737,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case .recording: "Recording"
     case .gifs: "GIFs"
     case .peaks: "Peaks"
+    case .sounds: "Peak Sounds"
     case .setup: "Recommended Setup"
     case .device: "Device"
     case .bands: "Bands"
@@ -746,6 +751,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case .recording: .record
     case .gifs: .film
     case .peaks: .peaks
+    case .sounds: .speaker
     case .setup: .sliders
     case .device: .analyzer
     case .bands: .band
@@ -1267,11 +1273,10 @@ final class SettingsWindow {
   /// The section it shows.
   let choice = SettingsChoice()
 
-  /// Settings › Peaks at its sounds (Peaks › Edit Sounds…).
+  /// Settings › Peak Sounds (Peaks › Edit Sounds…).
   func showSounds() {
-    choice.section = .peaks
+    choice.section = .sounds
     show()
-    choice.scrollTo = SettingsView.soundsAnchor
   }
 
   /// Shows the window with the keyboard in its list of sections, as System Settings opens.

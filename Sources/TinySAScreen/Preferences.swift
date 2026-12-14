@@ -304,7 +304,7 @@ enum Preferences {
     PeakColor(rawValue: defaults.string(forKey: Key.peakLabelColor) ?? "") ?? .accent
   }
 
-  /// Whether labels coming and going play their sounds (Settings › Peaks › Peak sounds, Peaks › Peak Sounds).
+  /// Whether labels coming and going play their sounds (Settings › Peak Sounds › Peak sounds, Peaks › Peak Sounds).
   static var peakSounds: Bool {
     get { defaults.bool(forKey: Key.peakSounds) }
     set { defaults.set(newValue, forKey: Key.peakSounds) }
@@ -317,7 +317,7 @@ enum Preferences {
     return min(max(step, PeakSoundLevel.steps.lowerBound), PeakSoundLevel.steps.upperBound)
   }
 
-  /// The sound each part plays (Settings › Peaks › Peak enter sound and Peak leave sound): a sound's name
+  /// The sound each part plays (Settings › Peak Sounds › Peak enter sound and Peak leave sound): a sound's name
   /// (`PeakSounds.list`), a sonar sound or another, empty for none.
   static var peakEnterSound: String { defaults.string(forKey: Key.peakEnterSound) ?? defaultPeakEnterSound }
   static var peakLeaveSound: String { defaults.string(forKey: Key.peakLeaveSound) ?? defaultPeakLeaveSound }

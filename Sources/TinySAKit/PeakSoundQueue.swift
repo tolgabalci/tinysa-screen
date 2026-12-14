@@ -1,6 +1,6 @@
 import Foundation
 
-/// When and how the peaks' sounds play (Settings › Peaks › Peak sounds), one at a time, none skipped: every label
+/// When and how the peaks' sounds play (Settings › Peak Sounds), one at a time, none skipped: every label
 /// that comes gives its enter sound and every one that leaves its leave sound, the labels on the graph alone
 /// (`NewLabels`), never the side list's rows. A batch's enters come first, then enters and leaves alternate (enter,
 /// leave, enter, leave), each kind in the order it happened. A sound starts when the one before has finished, never
@@ -286,8 +286,8 @@ public struct PeakSoundQueue {
   }
 }
 
-/// The sounds Settings › Peaks offers, as `Resources/Sounds/sounds.json` lists them: the Mac's own, played by name,
-/// and the app's own files, each offered for entering, leaving or both.
+/// The sounds Settings › Peak Sounds offers, as `Resources/Sounds/sounds.json` lists them: the Mac's own, played by
+/// name, and the app's own files, each offered for entering, leaving or both.
 public struct PeakSoundList: Decodable, Sendable {
   public enum Role: String, Decodable, Sendable {
     case enter
@@ -364,7 +364,8 @@ public struct PeakSoundList: Decodable, Sendable {
   }
 }
 
-/// Settings › Peaks › Sounds: sonar, its ping and return a matched pair, or other sounds chosen for each part.
+/// Settings › Peaks › Sounds up to 1.8.0's pop-ups: sonar, its ping and return a matched pair, or other sounds chosen
+/// for each part. Kept to move a choice of then across (`Preferences.migrateSounds`).
 public enum PeakSoundKind: String, CaseIterable, Sendable {
   case sonar
   case other
@@ -372,7 +373,7 @@ public enum PeakSoundKind: String, CaseIterable, Sendable {
   public var name: String { self == .sonar ? "Sonar" : "Other" }
 }
 
-/// The sonar's types (Settings › Peaks › Sonar), each a ping and the return made for it.
+/// The sonar's types (Settings › Peaks › Sonar up to 1.8.0's pop-ups), each a ping and the return made for it.
 public enum SonarType: String, CaseIterable, Sendable {
   case standard
   case deepWater
@@ -398,11 +399,11 @@ public enum SonarType: String, CaseIterable, Sendable {
   public var returnSound: String { self == .deepWater ? "Sonar Abyss" : "Sonar Return" }
 }
 
-/// How loud the peaks' sounds play, apart from the Mac's own volume: Settings › Peaks › Enter volume and Leave volume,
-/// each a step from 1 to 10 on one scale for every sound. A step is where the sound peaks, 6 dB apart, 10 at -9.3 dBFS
-/// and 1 at -63.3: the same step is the same peak level, whatever the sound, its gain set from its own file's peak and
-/// never above the file. Up to 1.8.0's sliders, one Volume (High, Medium or Low) set a ping and a return each from a
-/// table, a return well under its ping.
+/// How loud the peaks' sounds play, apart from the Mac's own volume: Settings › Peak Sounds › Enter volume and Leave
+/// volume, each a step from 1 to 10 on one scale for every sound. A step is where the sound peaks, 6 dB apart, 10 at
+/// -9.3 dBFS and 1 at -63.3: the same step is the same peak level, whatever the sound, its gain set from its own file's
+/// peak and never above the file. Up to 1.8.0's sliders, one Volume (High, Medium or Low) set a ping and a return each
+/// from a table, a return well under its ping.
 public enum PeakSoundLevel {
   public static let steps = 1...10
   /// Each part's step to begin with: a ping at -33.3 dBFS, and a return at -57.3.

@@ -3611,18 +3611,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     Shortcut.peakSounds.apply(to: toggle)
     toggle.toolTip = SettingsView.peakSoundsTip
     let edit = NSMenuItem(title: "Edit Sounds…", action: #selector(editPeakSounds(_:)), keyEquivalent: "")
-    edit.toolTip = "Opens Settings › Peaks at the peak sounds"
+    edit.toolTip = "Opens Settings › Peak Sounds"
     edit.keyEquivalentModifierMask = []
     return [.separator(), toggle, edit]
   }
 
-  /// Peaks › Peak Sounds: the peaks' sounds on or off, as Settings › Peaks › Peak sounds.
+  /// Peaks › Peak Sounds: the peaks' sounds on or off, as Settings › Peak Sounds › Peak sounds.
   @objc func togglePeakSounds(_ sender: Any?) {
     Preferences.peakSounds.toggle()
     view.flash(Preferences.peakSounds ? "Peak sounds on." : "Peak sounds off.")
   }
 
-  /// Peaks › Edit Sounds…: Settings › Peaks at its sounds.
+  /// Peaks › Edit Sounds…: Settings › Peak Sounds.
   @objc func editPeakSounds(_ sender: Any?) { SettingsWindow.shared.showSounds() }
 
   /// Check for tinySA Spurs' tooltip.

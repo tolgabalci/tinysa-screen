@@ -3,7 +3,7 @@ import Accelerate
 import AppKit
 import TinySAKit
 
-/// The peaks' sounds (Settings › Peaks › Peak sounds, Volume, Peak enter sound and Peak leave sound): every label that
+/// The peaks' sounds (Settings › Peak Sounds: Peak sounds, each part's sound and its volume): every label that
 /// comes on the live picture plays the enter sound, and the labels that go together one leave sound (`leave`), never
 /// in Replay or a recording, when and how decided by `PeakSoundQueue`, at the volumes chosen (`PeakSoundLevel`) under
 /// the Mac's own.

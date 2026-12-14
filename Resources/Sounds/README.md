@@ -1,11 +1,12 @@
 # Peak sounds
 
-The sounds Settings › Peaks offers for Peak enter sound and Peak leave sound, beside the Mac's own. Each is a short CAF
-file, dedicated to the public domain by its author under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
-`sounds.json` lists every sound, the Mac's included, with the roles it's offered for (enter, leave or both). To add one,
-put its file here, named as Settings should show it, and give it a line in `sounds.json` with its roles, the group
-Settings lists it under, author, source and URL, among its group's in the order they're listed. The sonar's pings and
-returns, each with versions played one at random each time, are in `Sonar`, listed first in each pop-up.
+The sounds Settings › Peak Sounds offers for Peak enter sound and Peak leave sound, beside the Mac's own. Each is a
+short CAF file, dedicated to the public domain by its author under [CC0
+1.0](https://creativecommons.org/publicdomain/zero/1.0/). `sounds.json` lists every sound, the Mac's included, with the
+roles it's offered for (enter, leave or both). To add one, put its file here, named as Settings should show it, and give
+it a line in `sounds.json` with its roles, the group Settings lists it under, author, source and URL, among its group's
+in the order they're listed. The sonar's pings and returns, each with versions played one at random each time, are in
+`Sonar`, listed first in each pop-up.
 
 | Sound | Group | Offered for | Author | Source | Licence |
 | --- | --- | --- | --- | --- | --- |
