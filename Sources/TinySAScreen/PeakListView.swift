@@ -1069,6 +1069,9 @@ struct PeakListView: View {
         highlighted: !list.highlighted.isEmpty)
     else { return }
     scroller.scrollTo(to.row, anchor: to.anchor)
+    // SwiftUI scrolls as the list is next drawn: drawn a moment after the scroll is asked, so it doesn't wait for the
+    // next sweep, the list being drawn only as it changes.
+    DispatchQueue.main.async { [list] in list.objectWillChange.send() }
   }
 
   /// Where the list scrolls to, if anywhere. By time, oldest first, to the newest row at the bottom, and by level,
@@ -1849,14 +1852,25 @@ struct RowMarks: NSViewRepresentable {
         sublayer.actions = ["opacity": NSNull(), "path": NSNull(), "fillColor": NSNull(), "frame": NSNull(),
           "bounds": NSNull(), "position": NSNull(), "hidden": NSNull()]
       }
+      picturingWatch = NotificationCenter.default.addObserver(forName: Self.picturing, object: nil, queue: nil) {
+        [weak self] _ in MainActor.assumeIsolated { self?.settle() }
+      }
+    }
+
+    deinit {
+      if let picturingWatch { NotificationCenter.default.removeObserver(picturingWatch) }
     }
 
     required init?(coder: NSCoder) { fatalError("not from a coder") }
 
     override var isFlipped: Bool { true }
-    // Its layers are its own: AppKit draws nothing into it, but for a picture of the window (`draw`).
+    // Its layers are its own: AppKit draws nothing into it.
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {}
+
+    /// A picture of the window is about to be drawn (the showcase's): the marks settled where their curves are.
+    static let picturing = Notification.Name("RowMarks.picturing")
+    nonisolated(unsafe) private var picturingWatch: NSObjectProtocol?
     // Clicks and the pointer go through to the row.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -1956,23 +1970,20 @@ struct RowMarks: NSViewRepresentable {
       layer.add(curve, forKey: "mark")
     }
 
-    /// Drawn into a picture of the window (the showcase's), where layers' animations don't show: each as it is now.
-    override func draw(_ dirtyRect: NSRect) {
-      guard let context = NSGraphicsContext.current else { return }
-      for (layer, amount) in [
-        (washLayer, wash.map { washAmount(Date().timeIntervalSince($0.began)) }),
-        (barLayer, bar.map { barAmount(Date().timeIntervalSince($0.began)) }),
-      ] {
-        guard let amount, amount > 0, let path = layer.path, let fill = layer.fillColor else { continue }
-        let cg = context.cgContext
-        cg.saveGState()
-        cg.setAlpha(CGFloat(amount))
-        cg.addPath(path)
-        cg.setFillColor(fill)
-        cg.fillPath()
-        cg.restoreGState()
-      }
+    /// Its layers' own values where their curves are now: a picture of the window (the showcase's) draws those, not
+    /// what the animations show.
+    func settle() {
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      if let wash { washLayer.opacity = Float(washAmount(Date().timeIntervalSince(wash.began))) }
+      if let bar { barLayer.opacity = Float(barAmount(Date().timeIntervalSince(bar.began))) }
+      CATransaction.commit()
     }
+
+    /// The curves Core Animation follows (the tests).
+    var washCurve: CAKeyframeAnimation? { washLayer.animation(forKey: "mark") as? CAKeyframeAnimation }
+    var barCurve: CAKeyframeAnimation? { barLayer.animation(forKey: "mark") as? CAKeyframeAnimation }
+    var washOpacity: Float { washLayer.opacity }
   }
 }
 

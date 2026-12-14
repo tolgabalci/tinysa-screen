@@ -554,6 +554,52 @@
       XCTAssertEqual(try XCTUnwrap(ping), 0.5, accuracy: 1e-9, "a sound's wash ends with its curve")
     }
 
+    /// A row's mark as Core Animation draws it (`RowMarks`): its wash's and its bar's opacity follow `NewMark`'s
+    /// curves from the row's arrival, wherever in them the row is drawn from, and a sound's wash follows its own
+    /// shape. A picture of the window gets them where they are now (`settle`).
+    func testARowsMarkFollowsItsCurvesOnCoreAnimation() throws {
+      let view = RowMarks.MarksView(frame: NSRect(x: 0, y: 0, width: 240, height: 22))
+      func value(_ curve: CAKeyframeAnimation, at age: TimeInterval) -> Double {
+        let times = (curve.keyTimes ?? []).map { $0.doubleValue * curve.duration }
+        let values = (curve.values ?? []).compactMap { ($0 as? NSNumber)?.doubleValue }
+        guard let k = times.lastIndex(where: { $0 <= age }), k + 1 < values.count else { return values.last ?? 0 }
+        return values[k] + (values[k + 1] - values[k]) * (age - times[k]) / (times[k + 1] - times[k])
+      }
+      let began = Date().addingTimeInterval(-1)
+      view.set(
+        wash: .init(began: began, shape: nil, top: 4, bottom: 4, inset: 6),
+        bar: .init(began: began, above: false, below: false, width: 3, end: 2, trailing: 2, ink: nil))
+      let wash = try XCTUnwrap(view.washCurve)
+      XCTAssertEqual(wash.duration, NewMark.washHeld + NewMark.washFade, accuracy: 1e-9)
+      for age in stride(from: 0.0, through: 4, by: 0.1) {
+        XCTAssertEqual(value(wash, at: age), NewMark.shown(age: age).wash, accuracy: 0.01, "the wash at \(age) s")
+      }
+      let bar = try XCTUnwrap(view.barCurve)
+      XCTAssertEqual(bar.duration, NewMark.barEnds, accuracy: 1e-9)
+      for age in stride(from: 0.0, through: 12, by: 0.25) {
+        XCTAssertEqual(value(bar, at: age), NewMark.shown(age: age).bar, accuracy: 0.01, "the bar at \(age) s")
+      }
+      // Begun a second ago on Core Animation's clock, wherever it's drawn from.
+      XCTAssertEqual(wash.beginTime, CACurrentMediaTime() - 1, accuracy: 0.2)
+      // A sound's wash: held a fifth of the ping's ring-down, then faded.
+      let ping = SideListTests.soundWash(lasting: 1.5)
+      view.set(wash: .init(began: Date(), shape: ping, top: 4, bottom: 4, inset: 6), bar: nil)
+      let rung = try XCTUnwrap(view.washCurve)
+      XCTAssertEqual(rung.duration, 1.5, accuracy: 1e-9)
+      for age in stride(from: 0.0, through: 1.5, by: 0.05) {
+        XCTAssertEqual(value(rung, at: age), ping.amount(at: age), accuracy: 0.02, "the ping's wash at \(age) s")
+      }
+      // Settled for a picture: where its curve is now.
+      view.set(wash: .init(began: Date().addingTimeInterval(-2.4), shape: nil, top: 4, bottom: 4, inset: 6), bar: nil)
+      view.settle()
+      XCTAssertEqual(Double(view.washOpacity), 0.5, accuracy: 0.05, "half way through its fade")
+    }
+
+    /// A wash shaped as a sound's (`PeakSounds.light`): held a fifth of `lasting`, then faded.
+    static func soundWash(lasting: TimeInterval) -> LabelWash {
+      PeakSounds.light(enter: true, lasting: lasting)
+    }
+
     /// Rows that come with one update share one arrival, and every batch washes, one a second after the last too; a
     /// row already there is never new again, whatever changes; Clear Peaks starts over.
     func testNewRowsComeInBatches() {

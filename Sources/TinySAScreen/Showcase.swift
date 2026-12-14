@@ -99,6 +99,8 @@
     /// they're painted in their colours, each over its own.
     static func picture(of window: NSWindow) -> CGImage? {
       guard let frame = window.contentView?.superview else { return nil }
+      // The side list's marks where their fades are now: Core Animation's own values aren't drawn.
+      NotificationCenter.default.post(name: RowMarks.MarksView.picturing, object: nil)
       frame.layoutSubtreeIfNeeded()
       let size = frame.bounds.size
       guard
