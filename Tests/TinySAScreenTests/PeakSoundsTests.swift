@@ -206,7 +206,8 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertEqual(PeakSounds.list.sound(named: "Hero")?.gain ?? 0, -2.0, accuracy: 1e-9)
     XCTAssertTrue(
       PeakSounds.list.sounds.filter { $0.sonar != nil }.allSatisfy { $0.gain == nil }, "the sonar's as made")
-    XCTAssertEqual(PeakSounds.list.sounds.filter { $0.gain != nil }.count, 44, "the others, but those already even")
+    XCTAssertEqual(PeakSounds.list.sounds.filter { $0.gain != nil }.count, 45, "the others, but those already even")
+    XCTAssertEqual(PeakSounds.list.sound(named: "Blow")?.gain ?? 0, -1.2, accuracy: 1e-9)
     for name in ["Whoosh", "Soft Pop Out", "Woodblock"] {
       XCTAssertNil(PeakSounds.list.sound(named: name)?.gain, "\(name): its file evened")
       XCTAssertEqual(Self.peak(of: name), -1.4, accuracy: 0.6, "\(name): the evened file, limited")

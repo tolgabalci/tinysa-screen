@@ -711,7 +711,8 @@
       "group": "Mac Sounds",
       "roles": [
         "enter"
-      ]
+      ],
+      "gain": -1.2
     },
     {
       "name": "Frog",
