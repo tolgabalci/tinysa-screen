@@ -182,10 +182,45 @@ extension PeakHold {
   }
 
   /// The time of day to the second, as the Mac writes it: "11:09:21 PM"; without its AM or PM, "11:09:21"; on a
-  /// 24-hour clock (`hours24`), "23:09:21" whatever the Mac's.
+  /// 24-hour clock (`hours24`), "23:09:21" whatever the Mac's. Each second's text is worked out once and kept
+  /// (`Clocks`): the side list's rows and the labels ask for the same few seconds on every redraw, and a formatter
+  /// made for each took a few percent of a core.
   public static func clock(
     _ moment: Date, locale: Locale = .current, timeZone: TimeZone = .current, dayPeriod: Bool = true,
     hours24: Bool = false
+  ) -> String {
+    let key = Clocks.Key(
+      second: moment.timeIntervalSinceReferenceDate.rounded(.down), locale: locale, timeZone: timeZone,
+      dayPeriod: dayPeriod, hours24: hours24)
+    if let text = Clocks.shared.text(for: key) { return text }
+    let text = clockText(moment, locale: locale, timeZone: timeZone, dayPeriod: dayPeriod, hours24: hours24)
+    Clocks.shared.keep(text, for: key)
+    return text
+  }
+
+  /// Times of day as `clock` wrote them, by second and how: a few thousand at most, from any thread.
+  final class Clocks: @unchecked Sendable {
+    static let shared = Clocks()
+    struct Key: Hashable {
+      var second: TimeInterval
+      var locale: Locale
+      var timeZone: TimeZone
+      var dayPeriod: Bool
+      var hours24: Bool
+    }
+    private let lock = NSLock()
+    private var texts: [Key: String] = [:]
+    func text(for key: Key) -> String? { lock.locked { texts[key] } }
+    func keep(_ text: String, for key: Key) {
+      lock.locked {
+        if texts.count >= 4096 { texts = [:] }
+        texts[key] = text
+      }
+    }
+  }
+
+  private static func clockText(
+    _ moment: Date, locale: Locale, timeZone: TimeZone, dayPeriod: Bool, hours24: Bool
   ) -> String {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = timeZone

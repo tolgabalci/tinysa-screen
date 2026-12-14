@@ -1052,9 +1052,8 @@ struct PeakListView: View {
     // wrong number, so it shows whole or not at all, its tooltip saying it either way.
     var afterFits = false
     var lighter = lighter
-    let font = SideListColumns.rowFont(s, medium: look.rowsMedium)
     func measured(_ text: String) -> CGFloat {
-      NSAttributedString(string: text, attributes: [.font: font]).size().width.rounded(.up)
+      SideListColumns.rowWidth(text, scale: s, medium: look.rowsMedium).rounded(.up)
     }
     if units, let after = lighter[2], !heads {
       let spareTime = max(0, columns.widths[1] - measured(texts[1] + (lighter[1] ?? "")))
@@ -1780,11 +1779,54 @@ struct SideListColumns: Equatable {
     return wider
   }
 
-  /// The rows' font and the column names', as the list draws them.
+  /// The rows' font and the column names', as the list draws them. Kept, as every row's redraw asks for them.
   static func rowFont(_ scale: CGFloat, medium: Bool = false) -> NSFont {
-    .monospacedDigitSystemFont(ofSize: 14 * scale, weight: medium ? .medium : .regular)
+    Measures.shared.font("row \(scale) \(medium)") {
+      .monospacedDigitSystemFont(ofSize: 14 * scale, weight: medium ? .medium : .regular)
+    }
   }
-  static func headFont(_ scale: CGFloat) -> NSFont { .systemFont(ofSize: 12 * scale, weight: .semibold) }
+  static func headFont(_ scale: CGFloat) -> NSFont {
+    Measures.shared.font("head \(scale)") { .systemFont(ofSize: 12 * scale, weight: .semibold) }
+  }
+
+  /// How wide `text` is in the rows' font: kept for each shape of text, its digits all as wide (`rowFont`'s are),
+  /// so "12:05:31 PM" is measured once for every time of day of its shape.
+  static func rowWidth(_ text: String, scale: CGFloat, medium: Bool = false) -> CGFloat {
+    let shape = String(text.map { $0.isNumber ? "0" : $0 })
+    return Measures.shared.width("row \(scale) \(medium) " + shape) { Self.text(rowFont(scale, medium: medium), shape) }
+  }
+
+  /// The fonts and widths kept, from any thread.
+  final class Measures: @unchecked Sendable {
+    static let shared = Measures()
+    private let lock = NSLock()
+    private var fonts: [String: NSFont] = [:]
+    private var widths: [String: CGFloat] = [:]
+
+    func font(_ key: String, _ make: () -> NSFont) -> NSFont {
+      lock.lock()
+      defer { lock.unlock() }
+      if let font = fonts[key] { return font }
+      let font = make()
+      fonts[key] = font
+      return font
+    }
+
+    func width(_ key: String, _ measure: () -> CGFloat) -> CGFloat {
+      lock.lock()
+      if let width = widths[key] {
+        lock.unlock()
+        return width
+      }
+      lock.unlock()
+      let width = measure()
+      lock.lock()
+      if widths.count >= 8192 { widths = [:] }
+      widths[key] = width
+      lock.unlock()
+      return width
+    }
+  }
 
   /// The columns' names as the list's heads show them.
   static func names(unit: String) -> [String] { ["#", "Time", "Frequency", unit] }
@@ -1794,12 +1836,11 @@ struct SideListColumns: Equatable {
     scale: CGFloat, numbered: Bool, hours24: Bool, unit: String, medium: Bool = false, numbers: [String],
     lasted: [String], frequencies: [String], levels: [String]
   ) -> Self {
-    let row = rowFont(scale, medium: medium)
     let head = headFont(scale)
     func widest(_ texts: [String]) -> CGFloat {
       // Digits are all as wide, so a text's shape (its digits as 0s) stands for every text of that shape.
       let shapes = Set(texts.map { String($0.map { $0.isNumber ? "0" : $0 }) })
-      return shapes.map { text(row, $0) }.max() ?? 0
+      return shapes.map { rowWidth($0, scale: scale, medium: medium) }.max() ?? 0
     }
     let names = names(unit: unit)
     let typicalTexts = [
