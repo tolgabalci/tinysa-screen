@@ -15,8 +15,8 @@ import TinySAKit
 final class PeakSounds {
   static let shared = PeakSounds()
 
-  /// The app's Resources/Sounds: the app's own, or in a debug build run bare the repository's.
-  static var folder: URL? {
+  /// The app's Resources/Sounds: the app's own, or in a debug build run bare the repository's. Found once.
+  static let folder: URL? = {
     if let own = Bundle.main.resourceURL?.appendingPathComponent("Sounds"),
       FileManager.default.fileExists(atPath: own.appendingPathComponent("sounds.json").path)
     {
@@ -28,7 +28,7 @@ final class PeakSounds {
     #else
       return nil
     #endif
-  }
+  }()
 
   /// Every sound offered, read once.
   static let list: PeakSoundList = {
@@ -38,8 +38,17 @@ final class PeakSounds {
     return list
   }()
 
-  /// The files of a sound's versions (one for most), empty for none or a name the list doesn't have.
+  /// The files of a sound's versions (one for most), empty for none or a name the list doesn't have. Found once a
+  /// name: the list and the files don't change while the app runs.
   static func files(of name: String) -> [URL] {
+    if let known = filesFound[name] { return known }
+    let found = findFiles(of: name)
+    filesFound[name] = found
+    return found
+  }
+  private static var filesFound: [String: [URL]] = [:]
+
+  private static func findFiles(of name: String) -> [URL] {
     guard let found = list.sound(named: name) else { return [] }
     if let system = found.system { return [URL(fileURLWithPath: "/System/Library/Sounds/\(system).aiff")] }
     guard let folder else { return [] }
@@ -77,8 +86,17 @@ final class PeakSounds {
   }
 
   /// A sound as the queue takes it: its name, whether it's sonar, how long each version lasts, and when each has
-  /// finished: a sonar sound as it has rung down (its light settled, `curve` at 0), the others as they end.
+  /// finished: a sonar sound as it has rung down (its light settled, `curve` at 0), the others as they end. Worked out
+  /// once a name.
   static func queued(_ name: String) -> PeakSoundQueue.Sound? {
+    if let known = soundsQueued[name] { return known }
+    let sound = makeQueued(name)
+    soundsQueued[name] = .some(sound)
+    return sound
+  }
+  private static var soundsQueued: [String: PeakSoundQueue.Sound?] = [:]
+
+  private static func makeQueued(_ name: String) -> PeakSoundQueue.Sound? {
     let urls = files(of: name)
     let durations = urls.compactMap { buffer($0).map { Double($0.frameLength) / format.sampleRate } }
     guard !durations.isEmpty, durations.count == urls.count else { return nil }
@@ -403,6 +421,8 @@ final class PeakSounds {
   private let engine = AVAudioEngine()
   /// The queue's voices, then one for Settings' previews.
   private var voices: [(player: AVAudioPlayerNode, rate: AVAudioUnitVarispeed)] = []
+  /// Each voice's latest sound, counted: a voice whose sound has played out, with none after it, goes quiet.
+  private var sounding: [Int] = []
   /// Stops the engine a while after the last sound, so it holds the Mac's audio only while sounds play.
   private var idle: Timer?
 
@@ -414,10 +434,37 @@ final class PeakSounds {
       engine.attach(rate)
       engine.connect(player, to: rate, format: Self.format)
       engine.connect(rate, to: engine.mainMixerNode, format: Self.format)
+      rate.bypass = true  // quiet till it plays
       voices.append((player, rate))
+      sounding.append(0)
     }
     return voices[k]
   }
+
+  /// `buffer` on voice `k`, as its latest sound: once it has played out, with nothing put on the voice since, the voice
+  /// stops and its rate passes the silence through untouched, so an idle voice costs nothing while others play. Its
+  /// rate is only ever changed while it's stopped.
+  private func schedule(_ buffer: AVAudioPCMBuffer, on k: Int, options: AVAudioPlayerNodeBufferOptions) {
+    sounding[k] &+= 1
+    let count = sounding[k]
+    voices[k].player.scheduleBuffer(buffer, at: nil, options: options, completionCallbackType: .dataPlayedBack) {
+      [weak self] _ in
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated { self?.quiet(k, after: count) }
+      }
+    }
+  }
+
+  private func quiet(_ k: Int, after count: Int) {
+    guard voices.indices.contains(k), sounding[k] == count else { return }
+    voices[k].player.stop()
+    voices[k].rate.bypass = true
+  }
+
+  #if DEBUG
+    /// Which voices pass their sound through a rate change now (the tests).
+    var voicesRunning: [Bool] { voices.map { !$0.rate.bypass } }
+  #endif
 
   /// Plays `url` on voice `k`, stopping what played there, at `rate` and `decibels` under the chosen volume.
   private func play(
@@ -435,9 +482,11 @@ final class PeakSounds {
       do { try engine.start() } catch { return }
     }
     voice.player.stop()
+    // Stopped, so silent: its rate changed now, and passed by when it's 1.
     voice.rate.rate = Float(rate)
+    voice.rate.bypass = rate == 1
     voice.player.volume = Preferences.peakSoundVolume.level(for: sonar) * Float(pow(10, decibels / 20))
-    voice.player.scheduleBuffer(buffer, at: nil, options: [])
+    schedule(buffer, on: k, options: [])
     voice.player.play()
     idle?.invalidate()
     // Every sound is over by then: the longest are about 3 s.
@@ -474,7 +523,7 @@ final class PeakSounds {
     guard let ending = Self.makeEnding(buffer, frame) else { return nil }
     if play == nil, voices.indices.contains(cut.voice) {
       let voice = voices[cut.voice]
-      voice.player.scheduleBuffer(ending, at: nil, options: .interrupts)
+      schedule(ending, on: cut.voice, options: .interrupts)
       if !voice.player.isPlaying { voice.player.play() }
     }
     return Self.light(enter: false, lasting: Self.ending / cut.rate)
