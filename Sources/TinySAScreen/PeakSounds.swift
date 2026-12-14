@@ -427,8 +427,8 @@ final class PeakSounds {
     let voice = voice(k)
     if !engine.isRunning {
       #if DEBUG
-        // The showcase's CPU measurement plays every sound, unheard.
-        if ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE_CPU"] != nil {
+        // The showcase plays every sound unheard: whoever's at the Mac hears nothing of its runs.
+        if ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE"] != nil {
           engine.mainMixerNode.outputVolume = 0
         }
       #endif
