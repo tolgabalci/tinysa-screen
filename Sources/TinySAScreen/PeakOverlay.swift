@@ -66,8 +66,8 @@ final class PeakOverlay {
   private let tagMemory = LabelMemory()
   /// Which labels are new, for their wash (`noteLabels`).
   private var newLabels = NewLabels()
-  /// When each new label's wash began, by its peak's number, in Core Animation's time, and the wash (shorter in a
-  /// replay that plays faster).
+  /// When the wash of each label washing now began, by its peak's number on this picture, in Core Animation's time,
+  /// and the wash (shorter in a replay that plays faster). `newLabels` follows each wash on its own label.
   private var washStarts: [Int: (start: CFTimeInterval, wash: LabelWash)] = [:]
   /// How strong the theme colour is over a label's black at the wash's fullest: as plain as the side list's wash over
   /// its rows, and the white words still read on it.
@@ -88,11 +88,14 @@ final class PeakOverlay {
   /// begins or ends) takes what shows as seen, none new. `speed`: how many times faster than it happened the picture
   /// plays (a replay), the wash shorter for it as in a GIF (`LabelWash.at(speed:)`). A screenshot draws none, and a
   /// GIF washes its own by its playing (`gifWash`).
-  func noteLabels(_ state: PeakHold.State?, continuing: Bool = true, speed: Double = 1) {
+  /// `at`: when the picture was, a replay's in its recording (a label gone for a moment is itself when back).
+  func noteLabels(_ state: PeakHold.State?, continuing: Bool = true, speed: Double = 1, at moment: Date = Date()) {
     let now = CACurrentMediaTime()
     let wash = Self.gifWash.at(speed: speed)
     let peaks = state?.peaks ?? []
-    let new = newLabels.new(in: peaks, nearby: state.map { PeakLog.nearby($0.graph) } ?? 0, continuing: continuing)
+    let (_, starts) = newLabels.next(
+      peaks, nearby: state.map { PeakLog.nearby($0.graph) } ?? 0, continuing: continuing, now: moment, clock: now,
+      lasting: wash.total)
     #if DEBUG
       // The showcase's pictures of the wash (TINYSA_SCREEN_SHOWCASE_WASH=0.8): every label as new that long ago.
       if let age = Showcase.washAge {
@@ -101,11 +104,16 @@ final class PeakOverlay {
         return
       }
     #endif
-    let shown = Set(peaks.map(\.number))
-    washStarts = washStarts.filter { shown.contains($0.key) && now - $0.value.start < $0.value.wash.total }
-    // With Reduce Motion too: a slow change of colour, no movement.
-    for number in new { washStarts[number] = (now, wash) }
+    // Each wash as it began (a replay's speed may have changed since), a new one as now. With Reduce Motion too: a
+    // slow change of colour, no movement.
+    let began = Dictionary(washStarts.values.map { ($0.start, $0.wash) }, uniquingKeysWith: { a, _ in a })
+    washStarts = starts.mapValues { ($0, began[$0] ?? wash) }
   }
+
+  #if DEBUG
+    /// The labels washing now, by number, and how long each one's wash is (the tests).
+    var washing: [Int: TimeInterval] { washStarts.mapValues(\.wash.total) }
+  #endif
 
   init() {
     faint.fillColor = nil

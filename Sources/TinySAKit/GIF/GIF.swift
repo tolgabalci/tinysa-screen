@@ -299,7 +299,8 @@ public enum GIF {
     }
     var peaks: (state: PeakHold.State?, pixels: [UInt32]?, drawing: Int, washes: [Int: Double]) = (nil, nil, 0, [:])
     // New labels washed as they come (`LabelWash`), timed by the GIF's playing, shorter the faster it plays: when each
-    // began, by its number. The labels on its first picture were there before, so none of them is new.
+    // began, by its number on the picture, each followed on its own label (`NewLabels`). The labels on its first picture
+    // were there before, so none of them is new.
     let wash = options.peaks?.readouts == .labels ? options.peaks?.wash?.at(speed: options.playingSpeed) : nil
     var newLabels = NewLabels()
     var washStarts: [Int: TimeInterval] = [:]
@@ -331,13 +332,13 @@ public enum GIF {
         var washes: [Int: Double] = [:]
         if let wash {
           if state != peaks.state {
-            let new = newLabels.new(
-              in: state?.peaks ?? [], nearby: state.map { PeakLog.nearby($0.graph) } ?? 0, continuing: k > 0,
-              now: event.caption.clock)
-            for number in new { washStarts[number] = event.time }
+            washStarts =
+              newLabels.next(
+                state?.peaks ?? [], nearby: state.map { PeakLog.nearby($0.graph) } ?? 0, continuing: k > 0,
+                now: event.caption.clock, clock: event.time, lasting: wash.total
+              ).washes
           }
-          let shown = Set(state?.peaks.map(\.number) ?? [])
-          washStarts = washStarts.filter { shown.contains($0.key) && event.time - $0.value < wash.total }
+          washStarts = washStarts.filter { event.time - $0.value < wash.total }
           washes = washStarts.mapValues { wash.level(at: event.time - $0) }.filter { $0.value > 0 }
         }
         if state != peaks.state || washes != peaks.washes {

@@ -52,37 +52,99 @@ public struct LabelWash: Hashable, Sendable {
   }
 }
 
-/// Which labels are new, for their wash: one whose signal's time (its row's, `PeakLog.timed`) hasn't shown before, and
-/// that isn't a label of the last picture, by its number near where it was (a label that moved, joined another or
-/// changed its readouts). A label added by hand never is, nor one with no time yet.
+/// Which labels are new, for their wash, and each wash followed on its own label. A label is followed from one picture
+/// to the next by its number where it stayed put, else by its row's time (`PeakLog.timed`), else by its place, so a
+/// wash stays on its label as numbers pass from label to label (the lowest free number to a new one). A label is new
+/// when it's none of the last picture's, unless it left a moment ago (`back`), even one whose signal had a label
+/// before. A label added by hand never is, nor one
+/// with no time yet.
+///
+/// The wash was kept by the label's number, and the time of a row shown in the hour before took its label as old: on a
+/// reader's channels, five labels always on the screen, a new label's wash passed to an older label within a picture or
+/// two, and a signal whose label came back on its row went unwashed (1.8.0).
 public struct NewLabels: Sendable {
-  /// The times shown, and when each last was (they're let go after an hour unseen).
-  private var times: [Date: Date] = [:]
-  /// The last picture's labels: their numbers and columns.
+  /// How long a label may be gone and come back as itself, its wash going on: a sweep without it. One gone longer is
+  /// seen to go, and is new when it comes back.
+  public static let back: TimeInterval = 1.5
+  /// The last picture's labels.
   private var last: [Seen] = []
+  /// The labels that left in the last `back` seconds: when each left, and when its wash began.
+  private var left: [(label: Seen, at: Date)] = []
 
   private struct Seen: Sendable {
     var number: Int
     var column: Int
+    var time: Date?
+    /// When its wash began, in the caller's clock; nil for none.
+    var wash: Double?
   }
 
   public init() {}
 
-  /// The numbers of `peaks`' labels new since the last picture. `continuing` false: none, what shows taken as seen
-  /// (a replay's first picture, a GIF's). `nearby`: how many columns a label moves and stays itself
-  /// (`PeakLog.nearby`).
+  /// `peaks`' labels new since the last picture, and when the wash of each label washing now began, by its number, on
+  /// `clock` (the caller's own: Core Animation's, a GIF's playing), a wash done once it's `lasting` old. `continuing`
+  /// false: none new, what shows taken as seen (a replay's first picture, a GIF's). `nearby`: how many columns a label
+  /// moves and stays itself (`PeakLog.nearby`). `now`: when the picture is, for `back`.
+  public mutating func next(
+    _ peaks: [PeakHold.Peak], nearby: Int, continuing: Bool = true, now: Date = Date(), clock: Double = 0,
+    lasting: TimeInterval = 0
+  ) -> (new: Set<Int>, washes: [Int: Double]) {
+    left = left.filter { now.timeIntervalSince($0.at) < Self.back }
+    // A row's time is every signal's first seen in that sweep: a label is followed by it only so far.
+    let far = 4 * nearby
+    var from: [Int?] = Array(repeating: nil, count: peaks.count)  // each label's in the last picture
+    var taken = Set<Int>()
+    // The nearest, of two as near the one of its number.
+    func closer(_ a: Seen, than b: Seen, to peak: PeakHold.Peak) -> Bool {
+      (abs(a.column - peak.column), a.number == peak.number ? 0 : 1)
+        < (abs(b.column - peak.column), b.number == peak.number ? 0 : 1)
+    }
+    func match(_ fits: (PeakHold.Peak, Seen) -> Bool) {
+      for k in peaks.indices where from[k] == nil {
+        let best = last.indices.filter { !taken.contains($0) && fits(peaks[k], last[$0]) }
+          .min { closer(last[$0], than: last[$1], to: peaks[k]) }
+        if let best {
+          from[k] = best
+          taken.insert(best)
+        }
+      }
+    }
+    // Its row's time first: two labels a few columns apart can trade numbers.
+    match { $0.time != nil && $0.time == $1.time && $0.number == $1.number && abs($0.column - $1.column) <= nearby }
+    match { $0.time != nil && $0.time == $1.time && abs($0.column - $1.column) <= far }  // moved, renumbered
+    match { abs($0.column - $1.column) <= nearby }  // its readouts changed, renumbered or not
+    for i in last.indices where !taken.contains(i) { left.append((last[i], now)) }
+    var new: Set<Int> = []
+    var seen: [Seen] = []
+    for (k, peak) in peaks.enumerated() {
+      var wash: Double?
+      if !continuing || peak.byHand {
+        wash = nil
+      } else if let i = from[k] {
+        wash = last[i].wash
+      } else if let time = peak.time,
+        let gone = left.firstIndex(where: { $0.label.time == time && abs($0.label.column - peak.column) <= far })
+      {
+        wash = left[gone].label.wash  // back after a moment: itself
+        left.remove(at: gone)
+      } else if peak.time != nil {
+        new.insert(peak.number)
+        wash = clock
+      }
+      if let w = wash, clock - w >= lasting, !new.contains(peak.number) { wash = nil }
+      seen.append(Seen(number: peak.number, column: peak.column, time: peak.time, wash: wash))
+    }
+    if !continuing { left = [] }
+    last = seen
+    var washes: [Int: Double] = [:]
+    for label in seen { if let w = label.wash { washes[label.number] = w } }
+    return (new, washes)
+  }
+
+  /// The numbers of `peaks`' labels new since the last picture (`next`).
   public mutating func new(in peaks: [PeakHold.Peak], nearby: Int, continuing: Bool = true, now: Date = Date())
     -> Set<Int>
   {
-    var new: Set<Int> = []
-    for peak in peaks where continuing && !peak.byHand {
-      guard let time = peak.time, times[time] == nil else { continue }
-      if last.contains(where: { $0.number == peak.number && abs($0.column - peak.column) <= nearby }) { continue }
-      new.insert(peak.number)
-    }
-    for peak in peaks { if let time = peak.time { times[time] = now } }
-    if times.count > 500 { times = times.filter { now.timeIntervalSince($0.value) < 3600 } }
-    last = peaks.map { Seen(number: $0.number, column: $0.column) }
-    return new
+    next(peaks, nearby: nearby, continuing: continuing, now: now).new
   }
 }

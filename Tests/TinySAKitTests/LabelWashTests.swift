@@ -50,6 +50,47 @@ final class LabelWashTests: XCTestCase {
     XCTAssertEqual(labels.new(in: [peak(7, column: 100, time: 0)], nearby: 9, continuing: false), [], "back to live")
   }
 
+  /// Labels coming together each wash for the whole wash, on their own label as numbers pass from label to label, a
+  /// label moving or changing its readouts keeps its wash, and a signal whose label comes back on its row's time is
+  /// new again (a reader's channels: five labels always on the screen, 1.8.0).
+  func testEachWashStaysOnItsOwnLabelForAllOfIt() {
+    var labels = NewLabels()
+    func step(_ at: TimeInterval, _ peaks: [PeakHold.Peak]) -> (new: Set<Int>, washes: [Int: Double]) {
+      labels.next(peaks, nearby: 7, now: t0 + at, clock: at, lasting: wash.total)
+    }
+    let old = [peak(1, column: 40, time: -300), peak(2, column: 100, time: -200), peak(3, column: 400, time: -100)]
+    _ = labels.next(old, nearby: 7, continuing: false, now: t0 - 1, clock: -1, lasting: wash.total)
+    // 915 and 916 MHz together, close by, numbers 4 and 5.
+    let a = peak(4, column: 260, time: 0)
+    let b = peak(5, column: 268, time: 0.2)
+    XCTAssertEqual(step(0, old + [a, b]).washes, [4: 0, 5: 0], "two at once, each its own")
+    // A label leaves: its number goes to the new label at 915 MHz, renumbered, as the hold numbers them.
+    var a2 = a
+    a2.number = 1
+    XCTAssertEqual(step(0.5, Array(old.dropFirst()) + [a2, b]).washes, [1: 0, 5: 0], "its wash on its label")
+    // Its readouts change (its level came in later), and it moves a few columns.
+    var a3 = a2
+    a3.time = t0 + 0.9
+    a3.column = 264
+    XCTAssertEqual(step(1, Array(old.dropFirst()) + [a3, b]).washes, [1: 0, 5: 0], "moved, its readouts new")
+    // Three more together, the numbers given out the lowest first.
+    let three = [peak(6, column: 150, time: 1.5), peak(7, column: 200, time: 1.5), peak(8, column: 330, time: 1.6)]
+    XCTAssertEqual(
+      step(1.5, Array(old.dropFirst()) + [a3, b] + three).washes, [1: 0, 5: 0, 6: 1.5, 7: 1.5, 8: 1.5], "three at once")
+    // Gone for a picture: back as itself, its wash going on.
+    XCTAssertEqual(step(2, Array(old.dropFirst()) + [a3] + three).washes, [1: 0, 6: 1.5, 7: 1.5, 8: 1.5])
+    XCTAssertEqual(step(2.5, Array(old.dropFirst()) + [a3, b] + three).new, [], "back after a moment")
+    // The first two for 4 s, the three for theirs.
+    let all = Array(old.dropFirst()) + [a3, b] + three
+    XCTAssertEqual(step(3.9, all).washes, [1: 0, 5: 0, 6: 1.5, 7: 1.5, 8: 1.5])
+    XCTAssertEqual(step(4, all).washes, [6: 1.5, 7: 1.5, 8: 1.5], "done at 4 s")
+    XCTAssertEqual(step(5.5, all).washes, [:])
+    // The label at 400 gives way to a stronger one, and comes back a minute later on its row's old time: new again.
+    let rest = all.filter { $0.number != 3 }
+    XCTAssertEqual(step(6, rest).new, [])
+    XCTAssertEqual(step(66, rest + [peak(9, column: 400, time: -100)]).new, [9], "back on its row's time")
+  }
+
   /// Held at its fullest, then eased out: half way through its fade, half of it; none after. A GIF draws it in
   /// eighths.
   func testTheWashsStrengthByItsAge() {
