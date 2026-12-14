@@ -126,6 +126,7 @@ public struct Graph: Equatable, Sendable {
         for column in columns { plates[(corner.y + row) * screen.width + corner.x + column] = true }
       }
     }
+    let joined = joinedTops(on: screen, plates: plates, textBottom: textBottom)
     return (left..<right).map { x -> (top: Int, bottom: Int)? in
       func isTrace(_ y: Int) -> Bool {
         let i = y * screen.width + x
@@ -175,12 +176,77 @@ public struct Graph: Equatable, Sendable {
         // traces are drawn over it there, their colours or white. Only yellow below counted, and on a tinySA Ultra+
         // ZS406 (v1.4-345) MEASURE's and a marker's readouts were held as signals at the graph's top in columns where
         // the other traces covered the live one ("906 MHz 10 dBm"), and raised the reference level to +40 dBm (1.8.0,
-        // modes findings M-27, M-28).
-        if y <= textBottom, (y...bottom).contains(where: { isTrace($0) || isAnyTrace($0) }) { continue }
+        // modes findings M-27, M-28). A run joined to the live trace's line below the text (`joinedTops`) is the
+        // trace: a strong signal's flat top, with Max Decay just under it, was taken for text, and the held line
+        // dropped to the floor there, two tips for one signal.
+        if y <= textBottom, !joined.contains(Run(x: x, top: start)),
+          (y...bottom).contains(where: { isTrace($0) || isAnyTrace($0) })
+        {
+          continue
+        }
         return (start, y - 1)
       }
       return nil
     }
+  }
+
+  /// A run of yellow in a column, by its top row.
+  struct Run: Hashable {
+    var x: Int
+    var top: Int
+  }
+
+  /// The runs of the live trace's yellow that end in the top two divisions yet are joined to the trace's line below
+  /// them: through runs in the next columns that touch (8-connected), to one that reaches below the text's rows. The
+  /// firmware draws the trace as a line from point to point, so a signal's top joins its sides; readouts' text floats
+  /// over the trace, apart from it.
+  private func joinedTops(on screen: Snapshot, plates: [Bool], textBottom: Int) -> Set<Run> {
+    let columns = Array(left..<right)
+    // Each column's runs of yellow, top to bottom.
+    let runs: [[(top: Int, bottom: Int)]] = columns.map { x in
+      var found: [(top: Int, bottom: Int)] = []
+      var y = top
+      while y <= bottom {
+        let i = y * screen.width + x
+        guard Self.isTrace(screen.pixels[i]), !plates[i] else {
+          y += 1
+          continue
+        }
+        let start = y
+        while y <= bottom, Self.isTrace(screen.pixels[y * screen.width + x]), !plates[y * screen.width + x] { y += 1 }
+        found.append((start, y - 1))
+      }
+      return found
+    }
+    // Reached: the runs below the text's rows, then those touching a reached one in the next column, until none more.
+    var reached = runs.map { $0.map { $0.bottom > textBottom } }
+    var changed = true
+    while changed {
+      changed = false
+      for pass in [Array(columns.indices), Array(columns.indices.reversed())] {
+        for c in pass {
+          for (k, run) in runs[c].enumerated() where !reached[c][k] {
+            let touches = [c - 1, c + 1].contains { n in
+              n >= 0 && n < runs.count
+                && runs[n].indices.contains { m in
+                  reached[n][m] && runs[n][m].top <= run.bottom + 1 && run.top <= runs[n][m].bottom + 1
+                }
+            }
+            if touches {
+              reached[c][k] = true
+              changed = true
+            }
+          }
+        }
+      }
+    }
+    var joined = Set<Run>()
+    for c in runs.indices {
+      for (k, run) in runs[c].enumerated() where reached[c][k] && run.bottom <= textBottom {
+        joined.insert(Run(x: columns[c], top: run.top))
+      }
+    }
+    return joined
   }
 
   /// A marker's symbol as the analyzer draws it, over the traces (the firmware's `marker_bitmap`): a plate in the

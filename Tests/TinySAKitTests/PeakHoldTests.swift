@@ -161,6 +161,23 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertTrue(peaks.allSatisfy { $0.row > 11 })
   }
 
+  /// A strong signal's flat top in the top two divisions, the analyzer's Max Decay just under it, is the live trace
+  /// whole (a tinySA Ultra+ ZS406 on v1.4-345 under an RFID reader, −7 dBm at 909 MHz): taken for readouts' text, its
+  /// top columns were dropped and the held line fell to the floor there, two peaks for one signal (1.8.0).
+  func testAStrongTopOverMaxDecayIsTheTrace() throws {
+    let screen = try Fixture.screen("screen-915-strong-top.png")
+    let graph = try XCTUnwrap(Graph.find(on: screen))
+    let rows = graph.traceRows(on: screen)
+    // The hump's top, 159 to 162, at the top of the yellow there (row 42 or 45).
+    for x in 150...170 { XCTAssertNotNil(rows[x - graph.left], "column \(x)") }
+    for x in 159...162 { XCTAssertLessThanOrEqual(try XCTUnwrap(rows[x - graph.left]), 45, "column \(x)") }
+    // One peak on the hump's crown (its shoulder at 150, 9 dB over the dip beside it, is a peak of its own).
+    let hold = PeakHold(readsLabels: false)
+    hold.add(screen, at: Date())
+    let tops = try XCTUnwrap(hold.state).peaks.filter { (155...170).contains($0.column) }
+    XCTAssertEqual(tops.count, 1, "\(tops.map(\.column))")
+  }
+
   /// Marker 1's symbol as a tinySA Ultra draws it over the traces (the firmware's `marker_bitmap`, 11 × 14): "#" its
   /// plate, in the trace's colour, and "o" black, its number and a border; its tip is just above the marker's point.
   static let ultraMarker = [
