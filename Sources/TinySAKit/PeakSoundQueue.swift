@@ -395,7 +395,7 @@ public enum SonarType: String, CaseIterable, Sendable {
     }
   }
 
-  public var returnSound: String { self == .deepWater ? "Sonar Deep Water Return" : "Sonar Return" }
+  public var returnSound: String { self == .deepWater ? "Sonar Abyss" : "Sonar Return" }
 }
 
 /// How loud the peaks' sounds play, apart from the Mac's own volume: Settings › Peaks › Enter volume and Leave volume,

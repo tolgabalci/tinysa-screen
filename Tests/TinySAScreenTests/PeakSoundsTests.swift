@@ -16,7 +16,7 @@ final class PeakSoundsTests: XCTestCase {
     let enter = list.offered(for: .enter)
     let leave = list.offered(for: .leave)
     XCTAssertEqual(enter.mac.count + enter.own.count, 50)
-    XCTAssertEqual(leave.mac.count + leave.own.count, 48)
+    XCTAssertEqual(leave.mac.count + leave.own.count, 50)
     XCTAssertEqual(enter.mac.count, 11)
     XCTAssertFalse(leave.mac.contains { $0.name == "Blow" }, "for entering only")
     XCTAssertFalse(leave.own.contains { $0.name == "Blip Up" })
@@ -26,24 +26,26 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertFalse(enter.own.contains { $0.name == "Sonar Return" }, "for leaving only")
     XCTAssertEqual(list.sounds.filter { $0.sonar == .ping }.map(\.name), ["Sonar", "Sonar Deep Water", "Sonar Short Pulse"])
     XCTAssertEqual(
-      list.sounds.filter { $0.sonar == .return }.map(\.name), ["Sonar Return", "Sonar Deep Water Return", "Sonar Echo"])
+      list.sounds.filter { $0.sonar == .return }.map(\.name), ["Sonar Return", "Sonar Shallows", "Sonar Undertow", "Sonar Abyss", "Sonar Echo"])
     // Each pop-up: None, a separator, the sonar's (pings to enter, returns to leave), a separator, then the app's own
     // in groups under headers, and the Mac's last, by name; no mark.
     let groups = ["Bells and Chimes", "Glass", "Drops", "Tones", "Clicks and Taps", "Mac Sounds"]
     let sonar: [PeakSoundList.Role: [String]] = [
       .enter: ["Sonar", "Sonar Deep Water", "Sonar Short Pulse"],
-      .leave: ["Sonar Return", "Sonar Deep Water Return", "Sonar Echo"],
+      .leave: ["Sonar Return", "Sonar Shallows", "Sonar Undertow", "Sonar Abyss", "Sonar Echo"],
     ]
     for role in [PeakSoundList.Role.enter, .leave] {
       let choices = SettingsView.peakSounds(for: role)
       XCTAssertEqual(choices.first?.title, "None")
       XCTAssertEqual(choices.first?.value, "")
       XCTAssertTrue(choices[1].value == nil && choices[1].title.isEmpty, "\(role): a separator after None")
-      XCTAssertEqual(choices[2..<5].map(\.title), sonar[role], "\(role): the sonar's next")
-      XCTAssertTrue(choices[5].value == nil && choices[5].title.isEmpty, "\(role): a separator after them")
+      let count = sonar[role]!.count
+      XCTAssertEqual(choices[2..<(2 + count)].map(\.title), sonar[role], "\(role): the sonar's next")
+      XCTAssertTrue(
+        choices[2 + count].value == nil && choices[2 + count].title.isEmpty, "\(role): a separator after them")
       XCTAssertEqual(choices.filter(\.isHeader).map(\.title), groups)
       XCTAssertFalse(choices.contains { $0.title.contains("(Default)") }, "no mark")
-      XCTAssertEqual(choices.filter { $0.title.contains("Sonar") }.count, 3, "the sonar's once")
+      XCTAssertEqual(choices.filter { $0.title.contains("Sonar") }.count, count, "the sonar's once")
       let mac = choices.drop { $0.title != "Mac Sounds" }.dropFirst().compactMap(\.value)
       XCTAssertEqual(mac, list.offered(for: role).mac.map(\.name).sorted(), "the Mac's last, by name")
       let offered = list.sounds.filter { $0.roles.contains(role) }.map(\.name)
@@ -62,7 +64,7 @@ final class PeakSoundsTests: XCTestCase {
       XCTAssertEqual(PeakSounds.files(of: name).count, 8, name)
     }
     XCTAssertEqual(SonarType.allCases.map(\.ping), ["Sonar", "Sonar Deep Water", "Sonar Short Pulse"])
-    XCTAssertEqual(SonarType.allCases.map(\.returnSound), ["Sonar Return", "Sonar Deep Water Return", "Sonar Return"])
+    XCTAssertEqual(SonarType.allCases.map(\.returnSound), ["Sonar Return", "Sonar Abyss", "Sonar Return"])
     XCTAssertFalse(PeakSounds.list.sounds.contains { $0.name.contains("Multipath") })
   }
 
@@ -84,11 +86,14 @@ final class PeakSoundsTests: XCTestCase {
       XCTAssertNil(defaults.object(forKey: Preferences.Key.sonarType))
       return (defaults.string(forKey: Preferences.Key.peakEnterSound), defaults.string(forKey: Preferences.Key.peakLeaveSound))
     }
-    XCTAssertTrue(moved(kind: "sonar", type: "deepWater", enter: "Pop", leave: "Tink") == ("Sonar Deep Water", "Sonar Deep Water Return"))
+    XCTAssertTrue(moved(kind: "sonar", type: "deepWater", enter: "Pop", leave: "Tink") == ("Sonar Deep Water", "Sonar Abyss"))
     XCTAssertTrue(moved(kind: nil, type: "shortPulse", enter: nil, leave: nil) == ("Sonar Short Pulse", "Sonar Return"))
     XCTAssertTrue(moved(kind: "sonar", type: nil, enter: nil, leave: nil) == ("Sonar", "Sonar Return"))
     XCTAssertTrue(moved(kind: "other", type: "deepWater", enter: "Pop", leave: "") == ("Pop", ""))
     XCTAssertTrue(moved(kind: nil, type: nil, enter: "Crystal", leave: "Sonar Echo") == ("Crystal", "Sonar Echo"), "chosen since")
+    XCTAssertTrue(
+      moved(kind: nil, type: nil, enter: "Sonar", leave: "Sonar Deep Water Return") == ("Sonar", "Sonar Abyss"),
+      "its new name")
     // The one Volume: to the two sliders' steps, once.
     for (volume, enter, leave) in [("low", 6, 2), ("medium", 8, 4), ("high", 10, 6)] {
       defaults.set(volume, forKey: Preferences.Key.peakSoundVolume)
@@ -108,7 +113,7 @@ final class PeakSoundsTests: XCTestCase {
       .filter { $0.hasSuffix(".caf") }.map { "Sonar/" + $0 }
     let own = PeakSounds.list.sounds.filter { $0.system == nil }
     XCTAssertEqual(Set(files + sonar), Set(own.flatMap { $0.versions ?? [$0.file!] }), "every file listed, and there")
-    XCTAssertEqual(own.count, 46)
+    XCTAssertEqual(own.count, 48)
     XCTAssertTrue(own.allSatisfy { $0.sonar != nil || $0.group != nil }, "every sound of the app's own in a group")
     XCTAssertEqual(PeakSounds.files(of: "Sonar").count, 8)
     XCTAssertEqual(PeakSounds.files(of: "Sonar Return").count, 8)
@@ -173,10 +178,12 @@ final class PeakSoundsTests: XCTestCase {
       Preferences.defaults.removeObject(forKey: key)
     }
     let ping = PeakSounds.peak(of: "Sonar Deep Water") + PeakSounds.gain(of: "Sonar Deep Water", enter: true)
-    let back = PeakSounds.peak(of: "Sonar Deep Water Return") + PeakSounds.gain(of: "Sonar Deep Water Return", enter: false)
+    let back = PeakSounds.peak(of: "Sonar Abyss") + PeakSounds.gain(of: "Sonar Abyss", enter: false)
     XCTAssertEqual(ping, -33.3, accuracy: 0.3, "Enter 6")
     XCTAssertEqual(back, -57, accuracy: 0.4, "Leave 2")
-    XCTAssertEqual(PeakSounds.peak(of: "Sonar Echo"), -23.3, accuracy: 0.3, "Sonar Echo's files")
+    for name in ["Sonar Echo", "Sonar Shallows", "Sonar Undertow", "Sonar Abyss"] {
+      XCTAssertEqual(PeakSounds.peak(of: name), -23.3, accuracy: 0.3, "\(name)'s files")
+    }
   }
 
   /// Every sound listed reads, the Mac's from their files, each version with its length, and the sonar ping is sonar.

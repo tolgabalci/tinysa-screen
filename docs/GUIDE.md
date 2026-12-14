@@ -188,7 +188,8 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   to 10 under your Mac's own volume: 6 dB a step, the same step as loud whatever the sound, and as the slider is let
   go its sound plays. They begin at 6 and 2, a return sounding far off. Each pop-up lists
   None, the sonar's (Sonar, to begin with, Sonar Deep Water or Sonar Short Pulse to enter, and Sonar Return, to begin
-  with, Sonar Deep Water Return or Sonar Echo to leave), then the app's own, in groups, Bells and Chimes, Glass, Drops,
+  with, Sonar Shallows, Sonar Undertow, Sonar Abyss or Sonar Echo to leave, the first four under the ping and wavering,
+  the last a far double echo at the ping's pitch), then the app's own, in groups, Bells and Chimes, Glass, Drops,
   Tones, and Clicks and Taps, and your Mac's. Any two go together: a sonar ping times its label's light and catches up
   in quick runs, a sonar return fades its labels as it rings down, and another leave sound fades them over 2 seconds.
   An open list plays each sound as you move over it, and the play button beside it plays the one chosen.

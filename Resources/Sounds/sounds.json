@@ -21,26 +21,6 @@
       "licence": "CC0 1.0"
     },
     {
-      "name": "Sonar Return",
-      "versions": [
-        "Sonar/Sonar Return 1.caf",
-        "Sonar/Sonar Return 2.caf",
-        "Sonar/Sonar Return 3.caf",
-        "Sonar/Sonar Return 4.caf",
-        "Sonar/Sonar Return 5.caf",
-        "Sonar/Sonar Return 6.caf",
-        "Sonar/Sonar Return 7.caf",
-        "Sonar/Sonar Return 8.caf"
-      ],
-      "sonar": "return",
-      "roles": [
-        "leave"
-      ],
-      "author": "tinySA Screen",
-      "source": "Made for tinySA Screen",
-      "licence": "CC0 1.0"
-    },
-    {
       "name": "Sonar Deep Water",
       "versions": [
         "Sonar/Sonar Deep Water 1.caf",
@@ -61,26 +41,6 @@
       "licence": "CC0 1.0"
     },
     {
-      "name": "Sonar Deep Water Return",
-      "versions": [
-        "Sonar/Sonar Deep Water Return 1.caf",
-        "Sonar/Sonar Deep Water Return 2.caf",
-        "Sonar/Sonar Deep Water Return 3.caf",
-        "Sonar/Sonar Deep Water Return 4.caf",
-        "Sonar/Sonar Deep Water Return 5.caf",
-        "Sonar/Sonar Deep Water Return 6.caf",
-        "Sonar/Sonar Deep Water Return 7.caf",
-        "Sonar/Sonar Deep Water Return 8.caf"
-      ],
-      "sonar": "return",
-      "roles": [
-        "leave"
-      ],
-      "author": "tinySA Screen",
-      "source": "Made for tinySA Screen",
-      "licence": "CC0 1.0"
-    },
-    {
       "name": "Sonar Short Pulse",
       "versions": [
         "Sonar/Sonar Short Pulse 1.caf",
@@ -95,6 +55,86 @@
       "sonar": "ping",
       "roles": [
         "enter"
+      ],
+      "author": "tinySA Screen",
+      "source": "Made for tinySA Screen",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Sonar Return",
+      "versions": [
+        "Sonar/Sonar Return 1.caf",
+        "Sonar/Sonar Return 2.caf",
+        "Sonar/Sonar Return 3.caf",
+        "Sonar/Sonar Return 4.caf",
+        "Sonar/Sonar Return 5.caf",
+        "Sonar/Sonar Return 6.caf",
+        "Sonar/Sonar Return 7.caf",
+        "Sonar/Sonar Return 8.caf"
+      ],
+      "sonar": "return",
+      "roles": [
+        "leave"
+      ],
+      "author": "tinySA Screen",
+      "source": "Made for tinySA Screen",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Sonar Shallows",
+      "versions": [
+        "Sonar/Sonar Shallows 1.caf",
+        "Sonar/Sonar Shallows 2.caf",
+        "Sonar/Sonar Shallows 3.caf",
+        "Sonar/Sonar Shallows 4.caf",
+        "Sonar/Sonar Shallows 5.caf",
+        "Sonar/Sonar Shallows 6.caf",
+        "Sonar/Sonar Shallows 7.caf",
+        "Sonar/Sonar Shallows 8.caf"
+      ],
+      "sonar": "return",
+      "roles": [
+        "leave"
+      ],
+      "author": "tinySA Screen",
+      "source": "Made for tinySA Screen",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Sonar Undertow",
+      "versions": [
+        "Sonar/Sonar Undertow 1.caf",
+        "Sonar/Sonar Undertow 2.caf",
+        "Sonar/Sonar Undertow 3.caf",
+        "Sonar/Sonar Undertow 4.caf",
+        "Sonar/Sonar Undertow 5.caf",
+        "Sonar/Sonar Undertow 6.caf",
+        "Sonar/Sonar Undertow 7.caf",
+        "Sonar/Sonar Undertow 8.caf"
+      ],
+      "sonar": "return",
+      "roles": [
+        "leave"
+      ],
+      "author": "tinySA Screen",
+      "source": "Made for tinySA Screen",
+      "licence": "CC0 1.0"
+    },
+    {
+      "name": "Sonar Abyss",
+      "versions": [
+        "Sonar/Sonar Abyss 1.caf",
+        "Sonar/Sonar Abyss 2.caf",
+        "Sonar/Sonar Abyss 3.caf",
+        "Sonar/Sonar Abyss 4.caf",
+        "Sonar/Sonar Abyss 5.caf",
+        "Sonar/Sonar Abyss 6.caf",
+        "Sonar/Sonar Abyss 7.caf",
+        "Sonar/Sonar Abyss 8.caf"
+      ],
+      "sonar": "return",
+      "roles": [
+        "leave"
       ],
       "author": "tinySA Screen",
       "source": "Made for tinySA Screen",

@@ -330,13 +330,18 @@ enum Preferences {
 
   /// Settings › Peaks had Sounds (Sonar or Other) and Sonar's type (Standard, Deep Water or Short Pulse) up to 1.8.0's
   /// two pop-ups: a sonar type chosen becomes its ping and return in them, and Other keeps the two it had. Its one
-  /// Volume becomes the two sliders' steps (`PeakSoundVolume.steps`). Once, as each is found, and they go.
+  /// Volume becomes the two sliders' steps (`PeakSoundVolume.steps`). Once, as each is found, and they go. Sonar Deep
+  /// Water Return chosen becomes Sonar Abyss, its new name.
   static func migrateSounds(in defaults: UserDefaults) {
     if let volume = defaults.string(forKey: Key.peakSoundVolume) {
       let steps = (PeakSoundVolume(rawValue: volume) ?? .medium).steps
       defaults.set(steps.enter, forKey: Key.peakEnterVolume)
       defaults.set(steps.leave, forKey: Key.peakLeaveVolume)
       defaults.removeObject(forKey: Key.peakSoundVolume)
+    }
+    // Sonar Deep Water Return is Sonar Abyss now, the same sound.
+    if defaults.string(forKey: Key.peakLeaveSound) == "Sonar Deep Water Return" {
+      defaults.set("Sonar Abyss", forKey: Key.peakLeaveSound)
     }
     let kind = defaults.string(forKey: Key.peakSoundKind)
     let type = defaults.string(forKey: Key.sonarType)

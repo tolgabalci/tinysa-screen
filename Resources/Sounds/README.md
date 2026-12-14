@@ -10,10 +10,12 @@ returns, each with versions played one at random each time, are in `Sonar`, list
 | Sound | Group | Offered for | Author | Source | Licence |
 | --- | --- | --- | --- | --- | --- |
 | Sonar (8 versions, in Sonar) | Sonar | enter | tinySA Screen | Made for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| Sonar Return (8 versions, in Sonar) | Sonar | leave | tinySA Screen | Made for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Sonar Deep Water (8 versions, in Sonar) | Sonar | enter | tinySA Screen | Made for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| Sonar Deep Water Return (8 versions, in Sonar) | Sonar | leave | tinySA Screen | Made for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Sonar Short Pulse (8 versions, in Sonar) | Sonar | enter | tinySA Screen | Made for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| Sonar Return (8 versions, in Sonar) | Sonar | leave | tinySA Screen | Made for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| Sonar Shallows (8 versions, in Sonar) | Sonar | leave | tinySA Screen | Made for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| Sonar Undertow (8 versions, in Sonar) | Sonar | leave | tinySA Screen | Made for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| Sonar Abyss (8 versions, in Sonar) | Sonar | leave | tinySA Screen | Made for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Sonar Echo (8 versions, in Sonar) | Sonar | leave | tinySA Screen | Made for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Chimes | Bells and Chimes | enter and leave | Robin Lamb | [UI Sound Effects (chimes.wav)](https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Deep Bell | Bells and Chimes | enter and leave | Robin Lamb | [UI Sound Effects (ding_deep.wav)](https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
