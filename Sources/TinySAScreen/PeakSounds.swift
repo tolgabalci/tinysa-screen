@@ -296,30 +296,25 @@ final class PeakSounds {
     }
   }
 
-  /// The light a sound gives its label: a sonar sound's follows the version heard, as long as it plays at its rate (a
-  /// ping's wash brightest on its strike, a return's fade from full to gone); the others' the standard one (nil),
-  /// begun with the sound and running its own course.
+  /// The light a sound gives its label: a sonar sound's timed by the version heard, lasting exactly as long as it
+  /// takes to ring down at its rate (a ping's the standard wash, held a fifth and faded the rest; a return's the
+  /// standard fade from full); the others' the standard one (nil), begun with the sound and running its own course.
+  /// Its shape is always the standard one, easing: the light never follows the sound's loudness.
   private func shape(for start: PeakSoundQueue.Start) -> LabelWash? {
-    guard start.sonar != nil else { return nil }
-    let files = Self.files(of: start.sound)
-    guard files.indices.contains(start.version),
-      var curve = start.quick && Self.quickTailsShorten
-        ? Self.shortened(files[start.version]).flatMap { Self.curve(of: $0) } : Self.curve(files[start.version])
-    else { return nil }
-    if !start.event.enter { curve = Self.fallingOnly(curve) }
-    return PeakOverlay.gifWash.following(curve, step: Self.curveStep / start.rate)
+    guard start.sonar != nil, let sound = Self.queued(start.sound) else { return nil }
+    let finishes = start.quick && Self.quickTailsShorten ? sound.quickFinishes ?? sound.finishes : sound.finishes
+    guard finishes.indices.contains(start.version) else { return nil }
+    return Self.light(enter: start.event.enter, lasting: finishes[start.version] / start.rate)
   }
 
-  /// A curve that only falls, each point the most of what follows it: a fade out from full that dims as the sound does.
-  static func fallingOnly(_ curve: [Double]) -> [Double] {
-    var most = 0.0
-    var out = curve
-    for k in out.indices.reversed() {
-      most = max(most, curve[k])
-      out[k] = most
-    }
-    let top = out.first ?? 1
-    return top > 0 ? out.map { $0 / top } : out
+  /// The standard light lasting `lasting`: a new label's wash, held for the same share of it as the standard wash
+  /// (0.8 s of 4), then faded; or a leaving label's fade from full.
+  static func light(enter: Bool, lasting: TimeInterval) -> LabelWash {
+    guard enter else { return PeakOverlay.fade(lasting: lasting) }
+    var wash = PeakOverlay.gifWash
+    let held = NewMark.washHeld / (NewMark.washHeld + NewMark.washFade)
+    (wash.held, wash.fade) = (lasting * held, lasting * (1 - held))
+    return wash
   }
 
   /// A sound playing as one for a label added or taken away by hand starts is ducked: 12 dB down in 0.1 s, easing,
@@ -444,7 +439,7 @@ final class PeakSounds {
   }
 
   /// A ping cut short: the rest of it replaced, with no gap, by its ending made from its own sound where it is
-  /// (`makeEnding`). The fade its label takes, following the ending.
+  /// (`makeEnding`). The fade its label takes, smoothly over the ending.
   @discardableResult
   private func end(_ cut: PeakSoundQueue.Cut) -> LabelWash? {
     let files = Self.files(of: cut.sound)
@@ -465,8 +460,7 @@ final class PeakSounds {
       voice.player.scheduleBuffer(ending, at: nil, options: .interrupts)
       if !voice.player.isPlaying { voice.player.play() }
     }
-    let curve = Self.fallingOnly(Self.loudness(ending, from: 0, strike: nil))
-    return PeakOverlay.gifWash.following(curve, step: Self.curveStep / cut.rate)
+    return Self.light(enter: false, lasting: Self.ending / cut.rate)
   }
 
   /// `buffer` from frame `frame` on for `seconds`, breaking up as it fades out on a raised cosine: a full-depth

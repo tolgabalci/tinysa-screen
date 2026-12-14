@@ -134,20 +134,29 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertEqual(AppDelegate.soundItems()[2].action, #selector(AppDelegate.editPeakSounds(_:)))
   }
 
-  /// A sonar ping's wash follows its version's loudness: 1 on the strike, 0 as it ends, as long as it plays at its
-  /// rate.
-  func testAPingsWashFollowsTheVersionHeard() throws {
-    for url in PeakSounds.files(of: "Sonar Multipath") {
-      let curve = try XCTUnwrap(PeakSounds.curve(url), url.lastPathComponent)
-      let length = Double(try XCTUnwrap(PeakSounds.buffer(url)).frameLength) / 48_000
-      XCTAssertEqual(Double(curve.count) * PeakSounds.curveStep, length, accuracy: PeakSounds.curveStep)
-      XCTAssertEqual(curve.max(), 1)
-      XCTAssertLessThan(curve.firstIndex(of: 1) ?? 99, 10, "fullest on the strike, in its first 0.2 s")
-      XCTAssertLessThan(curve.last ?? 1, 0.05, "gone as it ends")
-      let wash = PeakOverlay.gifWash.following(curve, step: PeakSounds.curveStep / 1.004)
-      XCTAssertEqual(wash.total, Double(curve.count) * PeakSounds.curveStep / 1.004, accuracy: 1e-9)
-      XCTAssertEqual(wash.amount(at: wash.total + 0.01), 0)
+  /// A sonar sound's light keeps the standard shape, its timing the sound's: a ping's wash is full on its strike and
+  /// only falls, held a fifth of the time, and lasts exactly as long as its version takes to ring down at its rate; a
+  /// return's fade from full lasts as long as the return's.
+  func testASonarLightIsTimedByItsSound() throws {
+    for (name, enter) in [("Sonar Multipath", true), ("Sonar Return", false)] {
+      let sound = try XCTUnwrap(PeakSounds.queued(name))
+      for (version, finish) in sound.finishes.enumerated() {
+        for rate in [0.996, 1, 1.004] {
+          let light = PeakSounds.light(enter: enter, lasting: finish / rate)
+          XCTAssertEqual(light.total, finish / rate, accuracy: 1e-9, "\(name) \(version + 1)")
+          XCTAssertNil(light.curve, "never the loudness")
+          let samples = stride(from: 0.0, through: light.total, by: 0.01).map(light.amount(at:))
+          XCTAssertEqual(samples.first, 1, "full on the strike")
+          XCTAssertEqual(samples, samples.sorted(by: >=), "\(name): no rise after the strike")
+          XCTAssertEqual(light.amount(at: light.total), 0, "gone as it rings down")
+          if enter { XCTAssertEqual(light.held / light.total, 0.2, accuracy: 1e-9, "held a fifth, as the standard wash") }
+        }
+      }
     }
+    // A ping rung down at 2 s: held 0.4 s, faded 1.6 s.
+    let two = PeakSounds.light(enter: true, lasting: 2)
+    XCTAssertEqual(two.held, 0.4, accuracy: 1e-9)
+    XCTAssertEqual(two.fade, 1.6, accuracy: 1e-9)
   }
 
   /// Each label's wash starts with its sound, a ping's following it; the others wait their turn, none skipped, and an
@@ -157,13 +166,13 @@ final class PeakSoundsTests: XCTestCase {
     var played: [Int] = []
     var lit: [(Int, Bool)] = []
     sounds.play = { played.append($0.event.label) }
-    sounds.washes = { id, shape in lit.append((id, shape?.curve != nil)) }
+    sounds.washes = { id, shape in lit.append((id, shape != nil)) }
     Preferences.peakSounds = true
     Preferences.defaults.set("Sonar Multipath", forKey: Preferences.Key.peakEnterSound)
     sounds.picture(entered: [1, 2, 3, 4, 5, 6], gone: [])
     XCTAssertEqual(played, [1])
     XCTAssertEqual(lit.map(\.0), [1], "the first with its ping")
-    XCTAssertEqual(lit.map(\.1), [true], "the ping's own light")
+    XCTAssertEqual(lit.map(\.1), [true], "timed by its ping")
     XCTAssertEqual(sounds.waiting, 5, "the rest wait their turn")
     sounds.stopWatching()
     Preferences.defaults.set("", forKey: Preferences.Key.peakEnterSound)
@@ -181,7 +190,7 @@ final class PeakSoundsTests: XCTestCase {
     var faded: [(Int, Bool)] = []
     sounds.play = { played.append($0.event.label) }
     sounds.leftOut = { leftOut.append($0) }
-    sounds.fades = { faded.append(($0, $1?.curve != nil)) }
+    sounds.fades = { faded.append(($0, $1 != nil)) }
     Preferences.peakSounds = true
     Preferences.defaults.set("Sonar Multipath", forKey: Preferences.Key.peakEnterSound)
     Preferences.defaults.set("Sonar Return", forKey: Preferences.Key.peakLeaveSound)
@@ -189,7 +198,7 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertEqual(played, [1])
     sounds.picture(entered: [], left: [NewLabels.Gone(id: 1, column: 100, time: nil, at: Date())])
     XCTAssertEqual(faded.map(\.0), [1])
-    XCTAssertEqual(faded.map(\.1), [true], "over the ending, following it")
+    XCTAssertEqual(faded.map(\.1), [true], "over the ending")
     XCTAssertEqual(sounds.waiting, 1, "label 2's ping, and no return for label 1")
     sounds.picture(entered: [], left: [NewLabels.Gone(id: 2, column: 200, time: nil, at: Date())])
     XCTAssertEqual(sounds.waiting, 0, "no sound for label 2")
@@ -240,9 +249,6 @@ final class PeakSoundsTests: XCTestCase {
     let out = try XCTUnwrap(ending.floatChannelData)
     XCTAssertEqual(out[0][0], source[0][at], accuracy: abs(source[0][at]) * 0.01 + 1e-6, "no jump where it's cut")
     XCTAssertLessThan(abs(out[0][Int(ending.frameLength) - 1]), 1e-4, "faded to nothing")
-    let fade = PeakSounds.fallingOnly(PeakSounds.loudness(ending, from: 0, strike: nil))
-    XCTAssertEqual(fade.first, 1)
-    XCTAssertEqual(fade, fade.sorted(by: >), "only falls")
   }
 
   /// A sonar sound has finished as it rings down, its light settled: before its file ends.

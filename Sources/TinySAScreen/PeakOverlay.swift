@@ -204,8 +204,11 @@ final class PeakOverlay {
 
   /// The standard fade of a label leaving: as long as a new label's wash at `speed` (4 s at the speed it happened),
   /// easing out.
-  nonisolated static func fade(speed: Double = 1) -> LabelWash {
-    LabelWash(held: 0, fade: LabelWash.onScreen(speed: speed), strength: 1, color: PeakLook.Color(red: 0, green: 0, blue: 0))
+  nonisolated static func fade(speed: Double = 1) -> LabelWash { fade(lasting: LabelWash.onScreen(speed: speed)) }
+
+  /// The standard fade of a label leaving lasting `lasting`: from full, easing out.
+  nonisolated static func fade(lasting: TimeInterval) -> LabelWash {
+    LabelWash(held: 0, fade: lasting, strength: 1, color: PeakLook.Color(red: 0, green: 0, blue: 0))
   }
   /// The longest a label leaving waits for its sound: past it, it fades out anyway.
   nonisolated static let waitsAtMost: CFTimeInterval = 30

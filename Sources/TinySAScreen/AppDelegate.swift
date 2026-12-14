@@ -5269,7 +5269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       sounds.washes = { [weak self] id, shape in
         guard let self else { return }
         self.view.startWash(id, shape ?? PeakOverlay.gifWash)
-        self.peakList.release(id, wash: shape?.curve == nil ? nil : shape)
+        self.peakList.release(id, wash: shape)  // a sonar sound's timing, or the usual one
       }
       sounds.leftOut = { [weak self] id in self?.peakList.release(id) }
       sounds.fades = { [weak self] id, shape in self?.view.startFade(id, shape) }
