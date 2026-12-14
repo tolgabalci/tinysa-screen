@@ -66,6 +66,8 @@ enum Preferences {
     static let peakLabelColor = "peakLabelColor"
     static let peakSounds = "peakSounds"
     static let peakSoundVolume = "peakSoundVolume"
+    static let peakEnterVolume = "peakEnterVolume"
+    static let peakLeaveVolume = "peakLeaveVolume"
     static let peakSoundKind = "peakSoundKind"
     static let sonarType = "sonarType"
     static let peakEnterSound = "peakEnterSound"
@@ -113,6 +115,7 @@ enum Preferences {
   /// the entire recording.
   static func register(in defaults: UserDefaults = Preferences.defaults) {
     migrateTheme(in: defaults, glassOffered: LookChoice.offered)
+    migrateSounds(in: defaults)
     var setUp: [String: Any] = [Key.checkSetupAtLaunch: true]
     for item in AnalyzerSetup.Item.allCases { setUp[Key.setup(item)] = true }
     setUp[Key.refLevelHold] = refLevelHoldSameAsReplay
@@ -147,9 +150,8 @@ enum Preferences {
       Key.sideListTextSize: SideListTextSize.medium.rawValue,
       Key.peakLabelColor: PeakColor.accent.rawValue,
       Key.peakSounds: true,
-      Key.peakSoundVolume: PeakSoundVolume.medium.rawValue,
-      Key.peakSoundKind: PeakSoundKind.sonar.rawValue,
-      Key.sonarType: SonarType.standard.rawValue,
+      Key.peakEnterVolume: PeakSoundLevel.enter,
+      Key.peakLeaveVolume: PeakSoundLevel.leave,
       Key.peakEnterSound: defaultPeakEnterSound,
       Key.peakLeaveSound: defaultPeakLeaveSound,
       Key.screenshotPeaks: true,
@@ -308,27 +310,45 @@ enum Preferences {
     set { defaults.set(newValue, forKey: Key.peakSounds) }
   }
   /// How loud they play, apart from the Mac's volume.
-  static var peakSoundVolume: PeakSoundVolume {
-    PeakSoundVolume(rawValue: defaults.string(forKey: Key.peakSoundVolume) ?? "") ?? .medium
+  static var enterVolume: Int { step(Key.peakEnterVolume, PeakSoundLevel.enter) }
+  static var leaveVolume: Int { step(Key.peakLeaveVolume, PeakSoundLevel.leave) }
+  private static func step(_ key: String, _ standard: Int) -> Int {
+    let step = defaults.object(forKey: key) == nil ? standard : defaults.integer(forKey: key)
+    return min(max(step, PeakSoundLevel.steps.lowerBound), PeakSoundLevel.steps.upperBound)
   }
 
-  /// Settings › Peaks › Sounds: the sonar, a matched pair, or other sounds for each part; and the sonar's type.
-  static var peakSoundKind: PeakSoundKind {
-    PeakSoundKind(rawValue: defaults.string(forKey: Key.peakSoundKind) ?? "") ?? .sonar
-  }
-  static var sonarType: SonarType { SonarType(rawValue: defaults.string(forKey: Key.sonarType) ?? "") ?? .standard }
-
-  /// Other's sounds for each part (Settings › Peaks › Peak enter sound and Peak leave sound): a sound's name
-  /// (`PeakSounds.list`), empty for none.
+  /// The sound each part plays (Settings › Peaks › Peak enter sound and Peak leave sound): a sound's name
+  /// (`PeakSounds.list`), a sonar sound or another, empty for none.
   static var peakEnterSound: String { defaults.string(forKey: Key.peakEnterSound) ?? defaultPeakEnterSound }
   static var peakLeaveSound: String { defaults.string(forKey: Key.peakLeaveSound) ?? defaultPeakLeaveSound }
-  /// Each one's default, a sound's name or empty for None: the Mac's Submarine, and the app's own Whoosh.
-  static let defaultPeakEnterSound = "Submarine"
-  static let defaultPeakLeaveSound = "Whoosh"
+  /// Each one's default: the sonar's ping, and its return.
+  static let defaultPeakEnterSound = SonarType.standard.ping
+  static let defaultPeakLeaveSound = SonarType.standard.returnSound
 
-  /// The sound each part plays: the sonar type's ping and return with Sonar chosen, else Other's.
-  static var enterSound: String { peakSoundKind == .sonar ? sonarType.ping : peakEnterSound }
-  static var leaveSound: String { peakSoundKind == .sonar ? sonarType.returnSound : peakLeaveSound }
+  static var enterSound: String { peakEnterSound }
+  static var leaveSound: String { peakLeaveSound }
+
+  /// Settings › Peaks had Sounds (Sonar or Other) and Sonar's type (Standard, Deep Water or Short Pulse) up to 1.8.0's
+  /// two pop-ups: a sonar type chosen becomes its ping and return in them, and Other keeps the two it had. Its one
+  /// Volume becomes the two sliders' steps (`PeakSoundVolume.steps`). Once, as each is found, and they go.
+  static func migrateSounds(in defaults: UserDefaults) {
+    if let volume = defaults.string(forKey: Key.peakSoundVolume) {
+      let steps = (PeakSoundVolume(rawValue: volume) ?? .medium).steps
+      defaults.set(steps.enter, forKey: Key.peakEnterVolume)
+      defaults.set(steps.leave, forKey: Key.peakLeaveVolume)
+      defaults.removeObject(forKey: Key.peakSoundVolume)
+    }
+    let kind = defaults.string(forKey: Key.peakSoundKind)
+    let type = defaults.string(forKey: Key.sonarType)
+    guard kind != nil || type != nil else { return }
+    if kind != PeakSoundKind.other.rawValue {
+      let sonar = SonarType(rawValue: type ?? "") ?? .standard
+      defaults.set(sonar.ping, forKey: Key.peakEnterSound)
+      defaults.set(sonar.returnSound, forKey: Key.peakLeaveSound)
+    }
+    defaults.removeObject(forKey: Key.peakSoundKind)
+    defaults.removeObject(forKey: Key.sonarType)
+  }
 
   /// How the window shows the peak hold's readouts: beside each peak, in a box, or in a list beside the screen.
   static var peakDisplay: PeakDisplay {

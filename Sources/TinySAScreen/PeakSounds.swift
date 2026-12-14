@@ -5,7 +5,8 @@ import TinySAKit
 
 /// The peaks' sounds (Settings › Peaks › Peak sounds, Volume, Peak enter sound and Peak leave sound): every label that
 /// comes on the live picture plays the enter sound, and the labels that go together one leave sound (`leave`), never
-/// in Replay or a recording, when and how decided by `PeakSoundQueue`, at the chosen volume (`PeakSoundVolume`) under the Mac's own.
+/// in Replay or a recording, when and how decided by `PeakSoundQueue`, at the volumes chosen (`PeakSoundLevel`) under
+/// the Mac's own.
 ///
 /// The sounds are the ones `Resources/Sounds/sounds.json` lists (`PeakSoundList`): the Mac's own, read from its sound
 /// files by name, and the app's own beside it, a sound with versions playing one of them each time.
@@ -532,9 +533,10 @@ final class PeakSounds {
     var voicesRunning: [Bool] { voices.map { !$0.rate.bypass } }
   #endif
 
-  /// Plays `url` on voice `k`, stopping what played there, at `rate` and `decibels` under the chosen volume.
+  /// Plays `url` on voice `k`, stopping what played there, at `rate`, its gain `gain` dB (`gain(of:enter:)`) and
+  /// `decibels` more.
   private func play(
-    _ url: URL, on k: Int, rate: Double, decibels: Double, sonar: PeakSoundList.Sonar?, buffer form: AVAudioPCMBuffer? = nil
+    _ url: URL, on k: Int, rate: Double, decibels: Double, gain: Double, buffer form: AVAudioPCMBuffer? = nil
   ) {
     guard let buffer = form ?? Self.buffer(url) else { return }
     let voice = voice(k)
@@ -551,7 +553,7 @@ final class PeakSounds {
     // Stopped, so silent: its rate changed now, and passed by when it's 1.
     voice.rate.rate = Float(rate)
     voice.rate.bypass = rate == 1
-    voice.player.volume = Preferences.peakSoundVolume.level(for: sonar) * Float(pow(10, decibels / 20))
+    voice.player.volume = Float(pow(10, (gain + decibels) / 20))
     schedule(buffer, on: k, options: [])
     voice.player.play()
     idle?.invalidate()
@@ -567,8 +569,32 @@ final class PeakSounds {
     let quickForm = start.quick && Self.quickTailsShorten ? Self.shortened(files[start.version]) : nil
     play(
       files[start.version], on: start.voice, rate: start.rate, decibels: start.decibels,
-      sonar: Self.list.sound(named: start.sound)?.sonar, buffer: quickForm)
+      gain: Self.gain(of: start.sound, enter: start.event.enter), buffer: quickForm)
   }
+
+  /// The gain, in dB, that plays sound `name` at the volume chosen for entering or leaving (`PeakSoundLevel`): the
+  /// step's peak level over its files' peak, never above them.
+  static func gain(of name: String, enter: Bool) -> Double {
+    PeakSoundLevel.gain(enter ? Preferences.enterVolume : Preferences.leaveVolume, filePeak: peak(of: name))
+  }
+
+  /// Where sound `name`'s files peak, the loudest of its versions, in dBFS (0 for one that can't be read). Found once.
+  static func peak(of name: String) -> Double {
+    if let known = peaks[name] { return known }
+    var most: Float = 0
+    for url in files(of: name) {
+      guard let buffer = buffer(url), let channels = buffer.floatChannelData else { continue }
+      for channel in 0..<Int(buffer.format.channelCount) {
+        var high: Float = 0
+        vDSP_maxmgv(channels[channel], 1, &high, vDSP_Length(buffer.frameLength))
+        most = max(most, high)
+      }
+    }
+    let found = most > 0 ? 20 * log10(Double(most)) : 0
+    peaks[name] = found
+    return found
+  }
+  private static var peaks: [String: Double] = [:]
 
   /// A ping cut short: the rest of it replaced, with no gap, by its ending made from its own sound where it is
   /// (`makeEnding`). The fade its label takes, smoothly over the ending.
@@ -618,34 +644,14 @@ final class PeakSounds {
   }
 
   /// A sound played in Settings, as System Settings › Sound plays its choices: one chosen, one highlighted in an open
-  /// pop-up, or a play button's, a version at random, at the chosen volume. The one before stops, and None stops it.
-  func preview(_ name: String) {
-    pairReturn?.invalidate()
-    pairReturn = nil
+  /// pop-up, a play button's or its volume's as the slider is let go, a version at random, at the volume chosen for
+  /// entering or leaving. The one before stops, and None stops it.
+  func preview(_ name: String, enter: Bool) {
     let files = Self.files(of: name)
     guard let file = files.randomElement() else {
-      for k in PeakSoundQueue.voices...(PeakSoundQueue.voices + 1) where voices.indices.contains(k) {
-        voices[k].player.stop()
-      }
+      if voices.indices.contains(PeakSoundQueue.voices) { voices[PeakSoundQueue.voices].player.stop() }
       return
     }
-    play(file, on: PeakSoundQueue.voices, rate: 1, decibels: 0, sonar: Self.list.sound(named: name)?.sonar)
+    play(file, on: PeakSoundQueue.voices, rate: 1, decibels: 0, gain: Self.gain(of: name, enter: enter))
   }
-
-  /// A sonar type played in Settings: its ping, then its return about a second later (`pairGap`), the ping
-  /// ringing on under it.
-  func preview(_ type: SonarType) {
-    preview(type.ping)
-    let returns = Self.files(of: type.returnSound)
-    pairReturn = Timer.scheduledTimer(withTimeInterval: Self.pairGap, repeats: false) { [weak self] _ in
-      MainActor.assumeIsolated {
-        guard let self, let file = returns.randomElement() else { return }
-        self.play(file, on: PeakSoundQueue.voices + 1, rate: 1, decibels: 0, sonar: .return)
-        self.pairReturn = nil
-      }
-    }
-  }
-  /// How long after a ping its return comes, in Settings' preview: about a second.
-  static let pairGap: TimeInterval = 1.1
-  private var pairReturn: Timer?
 }

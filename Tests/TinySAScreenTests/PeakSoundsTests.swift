@@ -16,7 +16,7 @@ final class PeakSoundsTests: XCTestCase {
     let enter = list.offered(for: .enter)
     let leave = list.offered(for: .leave)
     XCTAssertEqual(enter.mac.count + enter.own.count, 50)
-    XCTAssertEqual(leave.mac.count + leave.own.count, 47)
+    XCTAssertEqual(leave.mac.count + leave.own.count, 48)
     XCTAssertEqual(enter.mac.count, 11)
     XCTAssertFalse(leave.mac.contains { $0.name == "Blow" }, "for entering only")
     XCTAssertFalse(leave.own.contains { $0.name == "Blip Up" })
@@ -25,18 +25,28 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertEqual(leave.own.first?.name, "Sonar Return")
     XCTAssertFalse(enter.own.contains { $0.name == "Sonar Return" }, "for leaving only")
     XCTAssertEqual(list.sounds.filter { $0.sonar == .ping }.map(\.name), ["Sonar", "Sonar Deep Water", "Sonar Short Pulse"])
-    XCTAssertEqual(list.sounds.filter { $0.sonar == .return }.map(\.name), ["Sonar Return", "Sonar Deep Water Return"])
-    // Other's pop-ups: None, the app's own in groups under headers, and the Mac's last, by name; no sonar, no mark.
+    XCTAssertEqual(
+      list.sounds.filter { $0.sonar == .return }.map(\.name), ["Sonar Return", "Sonar Deep Water Return", "Sonar Echo"])
+    // Each pop-up: None, a separator, the sonar's (pings to enter, returns to leave), a separator, then the app's own
+    // in groups under headers, and the Mac's last, by name; no mark.
     let groups = ["Bells and Chimes", "Glass", "Drops", "Tones", "Clicks and Taps", "Mac Sounds"]
+    let sonar: [PeakSoundList.Role: [String]] = [
+      .enter: ["Sonar", "Sonar Deep Water", "Sonar Short Pulse"],
+      .leave: ["Sonar Return", "Sonar Deep Water Return", "Sonar Echo"],
+    ]
     for role in [PeakSoundList.Role.enter, .leave] {
       let choices = SettingsView.peakSounds(for: role)
       XCTAssertEqual(choices.first?.title, "None")
       XCTAssertEqual(choices.first?.value, "")
+      XCTAssertTrue(choices[1].value == nil && choices[1].title.isEmpty, "\(role): a separator after None")
+      XCTAssertEqual(choices[2..<5].map(\.title), sonar[role], "\(role): the sonar's next")
+      XCTAssertTrue(choices[5].value == nil && choices[5].title.isEmpty, "\(role): a separator after them")
       XCTAssertEqual(choices.filter(\.isHeader).map(\.title), groups)
-      XCTAssertFalse(choices.contains { $0.title.contains("Sonar") || $0.title.contains("(Default)") }, "no sonar")
+      XCTAssertFalse(choices.contains { $0.title.contains("(Default)") }, "no mark")
+      XCTAssertEqual(choices.filter { $0.title.contains("Sonar") }.count, 3, "the sonar's once")
       let mac = choices.drop { $0.title != "Mac Sounds" }.dropFirst().compactMap(\.value)
       XCTAssertEqual(mac, list.offered(for: role).mac.map(\.name).sorted(), "the Mac's last, by name")
-      let offered = list.sounds.filter { $0.roles.contains(role) && $0.sonar == nil }.map(\.name)
+      let offered = list.sounds.filter { $0.roles.contains(role) }.map(\.name)
       XCTAssertEqual(Set(choices.compactMap(\.value).dropFirst()), Set(offered), "every other sound once")
       XCTAssertEqual(choices.compactMap(\.value).count, choices.compactMap(\.value).uniqued().count)
     }
@@ -45,26 +55,51 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertEqual(bells, ["Chimes", "Deep Bell", "Little Bells", "Crystal", "Twinkle"])
   }
 
-  /// Each sonar type is a ping and the return made for it, each with eight versions.
-  func testEachSonarTypeIsAPair() {
-    XCTAssertEqual(SonarType.allCases.map(\.name), ["Standard", "Deep Water", "Short Pulse"])
+  /// Each sonar sound has eight versions; a sonar type, as Settings chose it up to the two pop-ups, is a ping and the
+  /// return made for it.
+  func testEachSonarSoundHasItsVersions() {
+    for name in PeakSounds.list.sonar(for: .enter) + PeakSounds.list.sonar(for: .leave) {
+      XCTAssertEqual(PeakSounds.files(of: name).count, 8, name)
+    }
     XCTAssertEqual(SonarType.allCases.map(\.ping), ["Sonar", "Sonar Deep Water", "Sonar Short Pulse"])
     XCTAssertEqual(SonarType.allCases.map(\.returnSound), ["Sonar Return", "Sonar Deep Water Return", "Sonar Return"])
-    for type in SonarType.allCases {
-      XCTAssertEqual(PeakSounds.list.sound(named: type.ping)?.sonar, .ping, type.name)
-      XCTAssertEqual(PeakSounds.list.sound(named: type.returnSound)?.sonar, .return, type.name)
-      XCTAssertEqual(PeakSounds.files(of: type.ping).count, 8, type.name)
-      XCTAssertEqual(PeakSounds.files(of: type.returnSound).count, 8, type.name)
-    }
     XCTAssertFalse(PeakSounds.list.sounds.contains { $0.name.contains("Multipath") })
   }
 
-  /// With Sounds on Sonar, the sonar's row; on Other, the two sounds' rows; with Peak sounds off, neither.
-  func testTheRowsGreyedForTheChoice() {
-    XCTAssertTrue(SettingsView.soundRows(on: true, kind: "sonar") == (true, false))
-    XCTAssertTrue(SettingsView.soundRows(on: true, kind: "other") == (false, true))
-    XCTAssertTrue(SettingsView.soundRows(on: false, kind: "sonar") == (false, false))
-    XCTAssertTrue(SettingsView.soundRows(on: false, kind: "other") == (false, false))
+  /// The settings of before the two pop-ups move across once: a sonar type becomes its ping and return, Other keeps
+  /// its two sounds, and nothing chosen since is touched.
+  func testTheSettingsOfBeforeMoveAcross() throws {
+    let suite = "tinysa-screen-tests-\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    func moved(kind: String?, type: String?, enter: String?, leave: String?) -> (String?, String?) {
+      for (key, value) in [
+        (Preferences.Key.peakSoundKind, kind), (Preferences.Key.sonarType, type),
+        (Preferences.Key.peakEnterSound, enter), (Preferences.Key.peakLeaveSound, leave),
+      ] {
+        if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+      }
+      Preferences.migrateSounds(in: defaults)
+      XCTAssertNil(defaults.object(forKey: Preferences.Key.peakSoundKind))
+      XCTAssertNil(defaults.object(forKey: Preferences.Key.sonarType))
+      return (defaults.string(forKey: Preferences.Key.peakEnterSound), defaults.string(forKey: Preferences.Key.peakLeaveSound))
+    }
+    XCTAssertTrue(moved(kind: "sonar", type: "deepWater", enter: "Pop", leave: "Tink") == ("Sonar Deep Water", "Sonar Deep Water Return"))
+    XCTAssertTrue(moved(kind: nil, type: "shortPulse", enter: nil, leave: nil) == ("Sonar Short Pulse", "Sonar Return"))
+    XCTAssertTrue(moved(kind: "sonar", type: nil, enter: nil, leave: nil) == ("Sonar", "Sonar Return"))
+    XCTAssertTrue(moved(kind: "other", type: "deepWater", enter: "Pop", leave: "") == ("Pop", ""))
+    XCTAssertTrue(moved(kind: nil, type: nil, enter: "Crystal", leave: "Sonar Echo") == ("Crystal", "Sonar Echo"), "chosen since")
+    // The one Volume: to the two sliders' steps, once.
+    for (volume, enter, leave) in [("low", 6, 2), ("medium", 8, 4), ("high", 10, 6)] {
+      defaults.set(volume, forKey: Preferences.Key.peakSoundVolume)
+      Preferences.migrateSounds(in: defaults)
+      XCTAssertEqual(defaults.integer(forKey: Preferences.Key.peakEnterVolume), enter, volume)
+      XCTAssertEqual(defaults.integer(forKey: Preferences.Key.peakLeaveVolume), leave, volume)
+      XCTAssertNil(defaults.object(forKey: Preferences.Key.peakSoundVolume))
+    }
+    defaults.set(3, forKey: Preferences.Key.peakEnterVolume)
+    Preferences.migrateSounds(in: defaults)
+    XCTAssertEqual(defaults.integer(forKey: Preferences.Key.peakEnterVolume), 3, "chosen since")
   }
 
   func testEveryFileIsListedAndCredited() throws {
@@ -73,7 +108,7 @@ final class PeakSoundsTests: XCTestCase {
       .filter { $0.hasSuffix(".caf") }.map { "Sonar/" + $0 }
     let own = PeakSounds.list.sounds.filter { $0.system == nil }
     XCTAssertEqual(Set(files + sonar), Set(own.flatMap { $0.versions ?? [$0.file!] }), "every file listed, and there")
-    XCTAssertEqual(own.count, 45)
+    XCTAssertEqual(own.count, 46)
     XCTAssertTrue(own.allSatisfy { $0.sonar != nil || $0.group != nil }, "every sound of the app's own in a group")
     XCTAssertEqual(PeakSounds.files(of: "Sonar").count, 8)
     XCTAssertEqual(PeakSounds.files(of: "Sonar Return").count, 8)
@@ -91,74 +126,57 @@ final class PeakSoundsTests: XCTestCase {
   }
 
   func testTheDefaults() {
-    XCTAssertEqual(Preferences.defaultPeakEnterSound, "Submarine")
-    XCTAssertEqual(Preferences.defaultPeakLeaveSound, "Whoosh")
-    XCTAssertTrue(PeakSounds.list.offered(for: .enter).mac.contains { $0.name == Preferences.defaultPeakEnterSound })
-    XCTAssertTrue(PeakSounds.list.offered(for: .leave).own.contains { $0.name == Preferences.defaultPeakLeaveSound })
-    let keys = [Preferences.Key.peakSounds, Preferences.Key.peakSoundVolume, Preferences.Key.peakEnterSound]
-    for key in keys + [Preferences.Key.peakLeaveSound, Preferences.Key.peakSoundKind, Preferences.Key.sonarType] {
-      Preferences.defaults.removeObject(forKey: key)
-    }
+    XCTAssertEqual(Preferences.defaultPeakEnterSound, "Sonar")
+    XCTAssertEqual(Preferences.defaultPeakLeaveSound, "Sonar Return")
+    let keys = [
+      Preferences.Key.peakSounds, Preferences.Key.peakEnterVolume, Preferences.Key.peakLeaveVolume,
+      Preferences.Key.peakEnterSound,
+      Preferences.Key.peakLeaveSound,
+    ]
+    for key in keys { Preferences.defaults.removeObject(forKey: key) }
     Preferences.register()
     XCTAssertTrue(Preferences.peakSounds, "on")
-    XCTAssertEqual(Preferences.peakSoundVolume, .medium)
-    XCTAssertEqual(Preferences.peakSoundKind, .sonar)
-    XCTAssertEqual(Preferences.sonarType, .standard)
+    XCTAssertEqual(Preferences.enterVolume, 6)
+    XCTAssertEqual(Preferences.leaveVolume, 2)
     XCTAssertEqual(Preferences.enterSound, "Sonar")
     XCTAssertEqual(Preferences.leaveSound, "Sonar Return")
-    Preferences.defaults.set("other", forKey: Preferences.Key.peakSoundKind)
-    XCTAssertEqual(Preferences.enterSound, "Submarine")
-    XCTAssertEqual(Preferences.leaveSound, "Whoosh")
-    Preferences.defaults.set("sonar", forKey: Preferences.Key.peakSoundKind)
-    Preferences.defaults.set("deepWater", forKey: Preferences.Key.sonarType)
-    XCTAssertEqual(Preferences.enterSound, "Sonar Deep Water")
-    XCTAssertEqual(Preferences.leaveSound, "Sonar Deep Water Return")
-    Preferences.defaults.removeObject(forKey: Preferences.Key.sonarType)
+    // Any two pair: a sonar ping with another leave sound, another enter sound with a sonar return.
+    Preferences.defaults.set("Crystal", forKey: Preferences.Key.peakEnterSound)
+    Preferences.defaults.set("Sonar Echo", forKey: Preferences.Key.peakLeaveSound)
+    XCTAssertEqual(Preferences.enterSound, "Crystal")
+    XCTAssertEqual(Preferences.leaveSound, "Sonar Echo")
+    XCTAssertEqual(PeakSounds.queued("Sonar Echo")?.sonar, .return, "fades with its ring-down")
+    for key in keys { Preferences.defaults.removeObject(forKey: key) }
   }
 
-  /// The volumes' table, never above a file: a ping (and every other sound) 7, 18 and 30 dB under its file at High,
-  /// Medium and Low, and a sonar return 6.7, 22.7 and 33.7, so each peaks where it should as it plays, measured from
-  /// the files, the Mac's own volume over all.
+  /// One scale for every sound: a step is where it peaks, 6 dB apart, 10 at -9.3 dBFS and 1 at -63.3, each sound's
+  /// gain from its own files' peak and never above them. The sonar at Enter 6 and Leave 2, the defaults, peaks where
+  /// Deep Water at Low did: its ping at -33.3 dBFS and its return at -57.
   func testTheVolume() throws {
-    func decibels(_ volume: PeakSoundVolume, _ sonar: PeakSoundList.Sonar?) -> Double {
-      20 * log10(Double(volume.level(for: sonar)))
-    }
-    for (volume, ping, back) in [(PeakSoundVolume.high, -7.0, -6.7), (.medium, -18, -22.7), (.low, -30, -33.7)] {
-      XCTAssertEqual(decibels(volume, .ping), ping, accuracy: 0.01, volume.name)
-      XCTAssertEqual(decibels(volume, nil), ping, accuracy: 0.01, "\(volume.name): the others as the ping")
-      XCTAssertEqual(decibels(volume, .return), back, accuracy: 0.01, volume.name)
-      XCTAssertLessThanOrEqual(volume.decibels.ping, 0, "never louder than the file")
-      XCTAssertLessThanOrEqual(volume.decibels.return, 0, "never louder than the file")
-    }
-    // Where each peaks as it plays: its file's own peak and the table's level.
-    func peak(_ url: URL) throws -> Double {
-      let buffer = try XCTUnwrap(PeakSounds.buffer(url), url.lastPathComponent)
-      var most: Float = 0
-      for channel in 0..<Int(buffer.format.channelCount) {
-        let samples = try XCTUnwrap(buffer.floatChannelData)[channel]
-        for k in 0..<Int(buffer.frameLength) { most = max(most, abs(samples[k])) }
-      }
-      return 20 * log10(Double(most))
-    }
-    let heard: [(PeakSoundVolume, ping: Double, return: Double)] = [
-      (.high, -10.3, -30), (.medium, -21.3, -46), (.low, -33.3, -57),
-    ]
-    for type in SonarType.allCases {
-      for url in PeakSounds.files(of: type.ping) {
-        let file = try peak(url)
-        for (volume, ping, _) in heard {
-          XCTAssertEqual(file + decibels(volume, .ping), ping, accuracy: 0.3, "\(url.lastPathComponent) at \(volume.name)")
-        }
-      }
-      for url in PeakSounds.files(of: type.returnSound) {
-        let file = try peak(url)
-        for (volume, _, back) in heard {
-          XCTAssertEqual(
-            file + decibels(volume, .return), back, accuracy: 0.3, "\(url.lastPathComponent) at \(volume.name)")
+    for step in 1...10 { XCTAssertEqual(PeakSoundLevel.peak(step), -63.3 + 6 * Double(step - 1), accuracy: 1e-9) }
+    for sound in PeakSounds.list.sounds {
+      let peak = PeakSounds.peak(of: sound.name)
+      XCTAssertLessThan(peak, 0.01, sound.name)
+      for step in PeakSoundLevel.steps {
+        for enter in [true, false] {
+          let key = enter ? Preferences.Key.peakEnterVolume : Preferences.Key.peakLeaveVolume
+          Preferences.defaults.set(step, forKey: key)
+          let gain = PeakSounds.gain(of: sound.name, enter: enter)
+          XCTAssertLessThanOrEqual(gain, 0, "\(sound.name): never over its file")
+          if peak >= PeakSoundLevel.peak(step) {
+            XCTAssertEqual(peak + gain, PeakSoundLevel.peak(step), accuracy: 1e-9, "\(sound.name) at \(step)")
+          }
         }
       }
     }
-    XCTAssertNil(PeakSounds.queued(""), "None")
+    for key in [Preferences.Key.peakEnterVolume, Preferences.Key.peakLeaveVolume] {
+      Preferences.defaults.removeObject(forKey: key)
+    }
+    let ping = PeakSounds.peak(of: "Sonar Deep Water") + PeakSounds.gain(of: "Sonar Deep Water", enter: true)
+    let back = PeakSounds.peak(of: "Sonar Deep Water Return") + PeakSounds.gain(of: "Sonar Deep Water Return", enter: false)
+    XCTAssertEqual(ping, -33.3, accuracy: 0.3, "Enter 6")
+    XCTAssertEqual(back, -57, accuracy: 0.4, "Leave 2")
+    XCTAssertEqual(PeakSounds.peak(of: "Sonar Echo"), -23.3, accuracy: 0.3, "Sonar Echo's files")
   }
 
   /// Every sound listed reads, the Mac's from their files, each version with its length, and the sonar ping is sonar.
@@ -179,7 +197,6 @@ final class PeakSoundsTests: XCTestCase {
     var lit: [Int] = []
     sounds.play = { played.append($0.sound) }
     sounds.washes = { id, _ in lit.append(id) }
-    Preferences.defaults.set("other", forKey: Preferences.Key.peakSoundKind)
     Preferences.defaults.set("Pop", forKey: Preferences.Key.peakEnterSound)
     Preferences.defaults.set("Tink", forKey: Preferences.Key.peakLeaveSound)
     Preferences.peakSounds = false
@@ -236,15 +253,14 @@ final class PeakSoundsTests: XCTestCase {
     sounds.play = { played.append($0.event.label) }
     sounds.washes = { id, shape in lit.append((id, shape != nil)) }
     Preferences.peakSounds = true
-    Preferences.defaults.set("sonar", forKey: Preferences.Key.peakSoundKind)
-    Preferences.defaults.removeObject(forKey: Preferences.Key.sonarType)
+    Preferences.defaults.removeObject(forKey: Preferences.Key.peakEnterSound)  // the sonar's ping
+    Preferences.defaults.removeObject(forKey: Preferences.Key.peakLeaveSound)  // and its return
     sounds.picture(entered: [1, 2, 3, 4, 5, 6], gone: [])
     XCTAssertEqual(played, [1])
     XCTAssertEqual(lit.map(\.0), [1], "the first with its ping")
     XCTAssertEqual(lit.map(\.1), [true], "timed by its ping")
     XCTAssertEqual(sounds.waiting, 5, "the rest wait their turn")
     sounds.stopWatching()
-    Preferences.defaults.set("other", forKey: Preferences.Key.peakSoundKind)  // the parts' own, one None
     Preferences.defaults.set("", forKey: Preferences.Key.peakEnterSound)
     sounds.picture(entered: [7, 8], gone: [])
     XCTAssertEqual(lit.map(\.0), [1, 7, 8])
@@ -260,14 +276,13 @@ final class PeakSoundsTests: XCTestCase {
     var played: [String] = []
     var faded: [(Int, LabelWash?)] = []
     Preferences.peakSounds = true
-    for kind in ["sonar", "other"] {
+    for (kind, pair) in [("sonar", ("Sonar", "Sonar Return")), ("other", ("Pop", "Tink"))] {
       let sounds = PeakSounds()
       sounds.play = { played.append(($0.event.enter ? "+" : "-") + "\($0.event.label)") }
       sounds.fades = { faded.append(($0, $1)) }
       sounds.washes = { _, _ in }
-      Preferences.defaults.set(kind, forKey: Preferences.Key.peakSoundKind)
-      Preferences.defaults.set("Pop", forKey: Preferences.Key.peakEnterSound)
-      Preferences.defaults.set("Tink", forKey: Preferences.Key.peakLeaveSound)
+      Preferences.defaults.set(pair.0, forKey: Preferences.Key.peakEnterSound)
+      Preferences.defaults.set(pair.1, forKey: Preferences.Key.peakLeaveSound)
       XCTAssertFalse(sounds.timesFades, "\(kind): no fade waits for a sound")
       (played, faded) = ([], [])
       sounds.picture(entered: [1], gone: [])
@@ -285,7 +300,6 @@ final class PeakSoundsTests: XCTestCase {
     }
     Preferences.defaults.removeObject(forKey: Preferences.Key.peakEnterSound)
     Preferences.defaults.removeObject(forKey: Preferences.Key.peakLeaveSound)
-    Preferences.defaults.removeObject(forKey: Preferences.Key.peakSoundKind)
   }
 
   /// With a leave sound that isn't the sonar's, a label leaving fades from full over a constant 2 s as its sound
@@ -301,7 +315,6 @@ final class PeakSoundsTests: XCTestCase {
       return sounds
     }
     Preferences.peakSounds = true
-    Preferences.defaults.set("other", forKey: Preferences.Key.peakSoundKind)
     for leave in ["Tink", "Whoosh", "Submarine"] {
       Preferences.defaults.set(leave, forKey: Preferences.Key.peakLeaveSound)
       faded = []
@@ -333,8 +346,8 @@ final class PeakSoundsTests: XCTestCase {
     sounds.leftOut = { leftOut.append($0) }
     sounds.fades = { faded.append(($0, $1 != nil)) }
     Preferences.peakSounds = true
-    Preferences.defaults.set("sonar", forKey: Preferences.Key.peakSoundKind)
-    Preferences.defaults.removeObject(forKey: Preferences.Key.sonarType)
+    Preferences.defaults.removeObject(forKey: Preferences.Key.peakEnterSound)  // the sonar's ping
+    Preferences.defaults.removeObject(forKey: Preferences.Key.peakLeaveSound)  // and its return
     sounds.picture(entered: [1, 2], gone: [])
     XCTAssertEqual(played, ["+1"])
     sounds.picture(entered: [], left: [NewLabels.Gone(id: 1, column: 100, time: nil, at: Date())])
@@ -362,8 +375,8 @@ final class PeakSoundsTests: XCTestCase {
     sounds.fades = { faded.append(($0, $1)) }
     sounds.washes = { _, _ in }
     Preferences.peakSounds = true
-    Preferences.defaults.set("sonar", forKey: Preferences.Key.peakSoundKind)
-    Preferences.defaults.removeObject(forKey: Preferences.Key.sonarType)
+    Preferences.defaults.removeObject(forKey: Preferences.Key.peakEnterSound)  // the sonar's ping
+    Preferences.defaults.removeObject(forKey: Preferences.Key.peakLeaveSound)  // and its return
     XCTAssertTrue(sounds.timesFades)
     func gone(_ ids: [Int]) -> [NewLabels.Gone] { ids.map { NewLabels.Gone(id: $0, column: 50 * $0, time: nil, at: Date()) } }
     sounds.picture(entered: [1], left: gone([3, 4, 5]))
@@ -387,7 +400,6 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertEqual(played.count, 3, "none waiting, none played")
     sounds.stopWatching()
     // Another leave sound: one for the group, each fading over 2 s.
-    Preferences.defaults.set("other", forKey: Preferences.Key.peakSoundKind)
     Preferences.defaults.set("Tink", forKey: Preferences.Key.peakLeaveSound)
     faded = []
     sounds.picture(entered: [], left: gone([8, 9]))
@@ -406,7 +418,6 @@ final class PeakSoundsTests: XCTestCase {
     sounds.picture(entered: [], left: gone([11]))
     XCTAssertEqual(faded.map(\.0), [10, 11])
     Preferences.defaults.removeObject(forKey: Preferences.Key.peakLeaveSound)
-    Preferences.defaults.removeObject(forKey: Preferences.Key.peakSoundKind)
   }
 
   /// A ping's ending (Breaks up): its own sound from where it was cut, fluttering faster as it fades to nothing in
@@ -443,8 +454,8 @@ final class PeakSoundsTests: XCTestCase {
     sounds.play = { played.append(($0.event.label, $0.event.enter, $0.decibels)) }
     sounds.washes = { id, _ in lit.append(id) }
     Preferences.peakSounds = true
-    Preferences.defaults.set("sonar", forKey: Preferences.Key.peakSoundKind)
-    Preferences.defaults.removeObject(forKey: Preferences.Key.sonarType)
+    Preferences.defaults.removeObject(forKey: Preferences.Key.peakEnterSound)  // the sonar's ping
+    Preferences.defaults.removeObject(forKey: Preferences.Key.peakLeaveSound)  // and its return
     sounds.byHand(enter: false)
     XCTAssertEqual(played.count, 1)
     XCTAssertEqual(played[0].0, PeakSoundQueue.byHand)

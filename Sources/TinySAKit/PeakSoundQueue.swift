@@ -341,8 +341,14 @@ public struct PeakSoundList: Decodable, Sendable {
     public var names: [String]
   }
 
-  /// The sounds Other offers for `role`, as Settings lists them: the app's own in their groups, in the list's order,
-  /// then the Mac's, by name, under "Mac Sounds". No sonar sound: the sonar is always a pair (`SonarType`).
+  /// The sonar's sounds for `role`, in the list's order: its pings to enter, its returns to leave. Settings lists them
+  /// first.
+  public func sonar(for role: Role) -> [String] {
+    sounds.filter { $0.sonar != nil && $0.roles.contains(role) }.map(\.name)
+  }
+
+  /// The other sounds for `role`, as Settings lists them after the sonar's: the app's own in their groups, in the
+  /// list's order, then the Mac's, by name, under "Mac Sounds".
   public func sections(for role: Role) -> [Section] {
     let all = sounds.filter { $0.roles.contains(role) && $0.sonar == nil }
     var sections: [Section] = []
@@ -392,34 +398,36 @@ public enum SonarType: String, CaseIterable, Sendable {
   public var returnSound: String { self == .deepWater ? "Sonar Deep Water Return" : "Sonar Return" }
 }
 
-/// How loud the peaks' sounds play, apart from the Mac's own volume: the player's volume.
+/// How loud the peaks' sounds play, apart from the Mac's own volume: Settings › Peaks › Enter volume and Leave volume,
+/// each a step from 1 to 10 on one scale for every sound. A step is where the sound peaks, 6 dB apart, 10 at -9.3 dBFS
+/// and 1 at -63.3: the same step is the same peak level, whatever the sound, its gain set from its own file's peak and
+/// never above the file. Up to 1.8.0's sliders, one Volume (High, Medium or Low) set a ping and a return each from a
+/// table, a return well under its ping.
+public enum PeakSoundLevel {
+  public static let steps = 1...10
+  /// Each part's step to begin with: a ping at -33.3 dBFS, and a return at -57.3.
+  public static let enter = 6
+  public static let leave = 2
+
+  /// Where a sound peaks at `step`, in dBFS.
+  public static func peak(_ step: Int) -> Double { -9.3 - 6 * Double(10 - min(max(step, 1), 10)) }
+
+  /// The gain, in dB, for a sound whose file peaks at `filePeak` dBFS to peak at `step`'s level: never above 0.
+  public static func gain(_ step: Int, filePeak: Double) -> Double { min(0, peak(step) - filePeak) }
+}
+
+/// The one Volume of before the sliders: High, Medium or Low. Moved across to them (`steps`) once.
 public enum PeakSoundVolume: String, CaseIterable, Sendable {
   case low
   case medium
   case high
 
-  public var name: String {
+  /// The sliders' steps each comes to, as near as the scale has it: Low's ping at -33.3 dBFS and its return at -57.
+  public var steps: (enter: Int, leave: Int) {
     switch self {
-    case .low: "Low"
-    case .medium: "Medium"
-    case .high: "High"
+    case .low: (6, 2)
+    case .medium: (8, 4)
+    case .high: (10, 6)
     }
-  }
-
-  /// How many decibels down the player plays a sound at this volume, on top of its file, never up: a sonar return's
-  /// apart, to sound far off. With the pings' files peaking at -3.3 dBFS and the returns' at -23.3, a ping peaks at
-  /// -10.3, -21.3 and -33.3 dBFS at High, Medium and Low, and a return at -30, -46 and -57, in a run or on its own.
-  /// Every other sound, the Mac's and the app's own, goes by the ping's.
-  public var decibels: (ping: Double, return: Double) {
-    switch self {
-    case .high: (-7, -6.7)
-    case .medium: (-18, -22.7)
-    case .low: (-30, -33.7)
-    }
-  }
-
-  /// The player's volume, from 0 to 1, for a sound (`decibels`): a sonar return's own, else the ping's.
-  public func level(for sonar: PeakSoundList.Sonar?) -> Float {
-    Float(pow(10, (sonar == .return ? decibels.return : decibels.ping) / 20))
   }
 }

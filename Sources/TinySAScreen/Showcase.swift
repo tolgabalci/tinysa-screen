@@ -927,8 +927,8 @@
     }
 
     /// The window's menus pictured (TINYSA_SCREEN_SHOWCASE_MENUS, a folder), in dark and light: the Peaks button's menu
-    /// with Labels, Side List and Peak Sounds on and the pointer over Box, and Settings' Peak hold time, Line color and
-    /// Peak enter sound popups. Each is
+    /// with Labels, Side List and Peak Sounds on and the pointer over Box, and Settings' Peak hold time, Line color,
+    /// Peak enter sound and Peak leave sound popups. Each is
     /// the menu's own rows as the app draws them, in a frame standing in for the system's: a menu itself can't be drawn
     /// without being shown.
     static func menusIfAsked() -> Bool {
@@ -955,9 +955,12 @@
       ])
       let enter = SettingPopup<String>.menu(
         SettingsView.peakSounds(for: .enter), chosen: Preferences.defaultPeakEnterSound, target: target)
+      let leave = SettingPopup<String>.menu(
+        SettingsView.peakSounds(for: .leave), chosen: Preferences.defaultPeakLeaveSound, target: target)
       var menus: [(String, NSMenu, Int)] = [
         ("peaks", peaks, 3), ("hold-time", hold, 2), ("line-color", colours, 1),
         ("enter-sound", enter, enter.indexOfItem(withTitle: "Crystal")),
+        ("leave-sound", leave, leave.indexOfItem(withTitle: "Sonar Echo")),
       ]
       if let list = traces.togetherButton.menuOnPress { menus.append(("traces", list, 3)) }
       dotsPictured(folder)

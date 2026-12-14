@@ -101,6 +101,26 @@
       "licence": "CC0 1.0"
     },
     {
+      "name": "Sonar Echo",
+      "versions": [
+        "Sonar/Sonar Echo 1.caf",
+        "Sonar/Sonar Echo 2.caf",
+        "Sonar/Sonar Echo 3.caf",
+        "Sonar/Sonar Echo 4.caf",
+        "Sonar/Sonar Echo 5.caf",
+        "Sonar/Sonar Echo 6.caf",
+        "Sonar/Sonar Echo 7.caf",
+        "Sonar/Sonar Echo 8.caf"
+      ],
+      "sonar": "return",
+      "roles": [
+        "leave"
+      ],
+      "author": "tinySA Screen",
+      "source": "Made for tinySA Screen",
+      "licence": "CC0 1.0"
+    },
+    {
       "name": "Chimes",
       "file": "Chimes.caf",
       "group": "Bells and Chimes",

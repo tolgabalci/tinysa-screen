@@ -183,13 +183,15 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   second after the one before, which rings on under it. A part whose sound is None has its labels light at once. Its
   new row in the side list lights with it. A label you add or take away by hand sounds at once, ahead of the others,
   which carry on after it, the sound playing turned down under it. Settings › Peaks has them: **Peak sounds**
-  turns them on and off (on to begin with, and ⌥S or Peaks › Peak Sounds does too), **Volume** sets them High, 7 dB
-  lower than they were made, Medium, 18 dB lower and to begin with, or Low, 30 dB lower, the sonar's returns set to
-  sound far off at each, under your Mac's own volume, and **Sounds** chooses Sonar, to begin with, or Other. **Sonar**
-  chooses its type, Standard, Deep Water or Short Pulse, each a ping and the return made for it, and ▶ plays the pair.
-  With Other, **Peak enter sound** and **Peak leave sound** choose a sound for each part from the app's own, in groups,
-  Bells and Chimes, Glass, Drops, Tones, and Clicks and Taps, and your Mac's, or None. The rows of the choice not made
-  are greyed. An open list plays each sound as you move over it, and the play button beside it plays the one chosen.
+  turns them on and off (on to begin with, and ⌥S or Peaks › Peak Sounds does too). **Peak enter sound** and **Peak
+  leave sound** each choose a sound, and **Enter volume** and **Leave volume** under them how loud it plays, from 1
+  to 10 under your Mac's own volume: 6 dB a step, the same step as loud whatever the sound, and as the slider is let
+  go its sound plays. They begin at 6 and 2, a return sounding far off. Each pop-up lists
+  None, the sonar's (Sonar, to begin with, Sonar Deep Water or Sonar Short Pulse to enter, and Sonar Return, to begin
+  with, Sonar Deep Water Return or Sonar Echo to leave), then the app's own, in groups, Bells and Chimes, Glass, Drops,
+  Tones, and Clicks and Taps, and your Mac's. Any two go together: a sonar ping times its label's light and catches up
+  in quick runs, a sonar return fades its labels as it rings down, and another leave sound fades them over 2 seconds.
+  An open list plays each sound as you move over it, and the play button beside it plays the one chosen.
   Peaks › Edit Sounds… opens Settings there. They never play in Replay or in recordings, which light every new label at
   once. The app's own sounds are in the public domain (CC0), and [Resources/Sounds](../Resources/Sounds/README.md)
   credits their authors.
