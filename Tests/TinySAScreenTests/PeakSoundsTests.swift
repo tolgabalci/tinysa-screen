@@ -489,6 +489,21 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertEqual(played, [8, 9, 3, 4, 4], "rung out: plays again")
   }
 
+  /// The second's wait runs while the slider has the mouse: the run loop is in its event-tracking mode then, and a
+  /// timer of the default mode waited for the button to come up.
+  func testAVolumeHeldPlaysWhileTheMouseIsDown() {
+    let preview = VolumePreview()
+    var played = 0
+    preview.began(at: 5)
+    preview.moved(to: 4) {
+      played += 1
+      return nil
+    }
+    let end = Date().addingTimeInterval(VolumePreview.pause + 0.3)
+    while played == 0, Date() < end { RunLoop.main.run(mode: .eventTracking, before: end) }
+    XCTAssertEqual(played, 1, "played during the drag")
+  }
+
   /// With a leave sound that isn't the sonar's, a label leaving fades from full over a constant 2 s as its sound
   /// starts, however long the sound; a new label's light runs its usual course.
   func testAnotherLeaveSoundFadesInTwoSeconds() {

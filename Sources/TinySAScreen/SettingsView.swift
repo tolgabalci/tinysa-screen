@@ -805,9 +805,14 @@ final class VolumePreview {
     timer?.invalidate()
     if let played, now() < played.until { stop() }
     played = nil
-    timer = Timer.scheduledTimer(withTimeInterval: Self.pause, repeats: false) { [weak self] _ in
+    // In the event-tracking mode too: while the slider has the mouse the run loop runs in it, and a timer of the
+    // default mode waited for the button to come up.
+    let timer = Timer(timeInterval: Self.pause, repeats: false) { [weak self] _ in
       MainActor.assumeIsolated { self?.paused(play: play) }
     }
+    RunLoop.main.add(timer, forMode: .common)
+    RunLoop.main.add(timer, forMode: .eventTracking)
+    self.timer = timer
   }
 
   private func paused(play: () -> TimeInterval?) {
