@@ -406,9 +406,9 @@ public enum SonarType: String, CaseIterable, Sendable {
 /// from a table, a return well under its ping.
 public enum PeakSoundLevel {
   public static let steps = 1...10
-  /// Each part's step to begin with: a ping at -33.3 dBFS, and a return at -57.3.
+  /// Each part's step to begin with: a ping at -33.3 dBFS, and a return at -51.3.
   public static let enter = 6
-  public static let leave = 2
+  public static let leave = 3
 
   /// Where a sound peaks at `step`, in dBFS.
   public static func peak(_ step: Int) -> Double { -9.3 - 6 * Double(10 - min(max(step, 1), 10)) }
@@ -423,10 +423,10 @@ public enum PeakSoundVolume: String, CaseIterable, Sendable {
   case medium
   case high
 
-  /// The sliders' steps each comes to, as near as the scale has it: Low's ping at -33.3 dBFS and its return at -57.
+  /// The sliders' steps each comes to: Low to the steps they begin at, its ping at -33.3 dBFS as before.
   public var steps: (enter: Int, leave: Int) {
     switch self {
-    case .low: (6, 2)
+    case .low: (6, 3)
     case .medium: (8, 4)
     case .high: (10, 6)
     }

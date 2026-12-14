@@ -186,7 +186,7 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   turns them on and off (on to begin with, and ⌥S or Peaks › Peak Sounds does too). **Peak enter sound** and **Peak
   leave sound** each choose a sound, and **Enter volume** and **Leave volume** under them how loud it plays, from 1
   to 10 under your Mac's own volume: 6 dB a step, the same step as loud whatever the sound, and as the slider is let
-  go its sound plays. They begin at 6 and 2, a return sounding far off. Each pop-up lists
+  go its sound plays. They begin at 6 and 3, a return sounding far off. Each pop-up lists
   None, the sonar's (Sonar, to begin with, Sonar Deep Water or Sonar Short Pulse to enter, and Sonar Return, to begin
   with, Sonar Shallows, Sonar Undertow, Sonar Abyss or Sonar Echo to leave, the first four under the ping and wavering,
   the last a far double echo at the ping's pitch), then the app's own, in groups, Bells and Chimes, Glass, Drops,

@@ -95,7 +95,7 @@ final class PeakSoundsTests: XCTestCase {
       moved(kind: nil, type: nil, enter: "Sonar", leave: "Sonar Deep Water Return") == ("Sonar", "Sonar Abyss"),
       "its new name")
     // The one Volume: to the two sliders' steps, once.
-    for (volume, enter, leave) in [("low", 6, 2), ("medium", 8, 4), ("high", 10, 6)] {
+    for (volume, enter, leave) in [("low", 6, 3), ("medium", 8, 4), ("high", 10, 6)] {
       defaults.set(volume, forKey: Preferences.Key.peakSoundVolume)
       Preferences.migrateSounds(in: defaults)
       XCTAssertEqual(defaults.integer(forKey: Preferences.Key.peakEnterVolume), enter, volume)
@@ -142,7 +142,7 @@ final class PeakSoundsTests: XCTestCase {
     Preferences.register()
     XCTAssertTrue(Preferences.peakSounds, "on")
     XCTAssertEqual(Preferences.enterVolume, 6)
-    XCTAssertEqual(Preferences.leaveVolume, 2)
+    XCTAssertEqual(Preferences.leaveVolume, 3)
     XCTAssertEqual(Preferences.enterSound, "Sonar")
     XCTAssertEqual(Preferences.leaveSound, "Sonar Return")
     // Any two pair: a sonar ping with another leave sound, another enter sound with a sonar return.
@@ -155,8 +155,8 @@ final class PeakSoundsTests: XCTestCase {
   }
 
   /// One scale for every sound: a step is where it peaks, 6 dB apart, 10 at -9.3 dBFS and 1 at -63.3, each sound's
-  /// gain from its own files' peak and never above them. The sonar at Enter 6 and Leave 2, the defaults, peaks where
-  /// Deep Water at Low did: its ping at -33.3 dBFS and its return at -57.
+  /// gain from its own files' peak and never above them. The sonar at Enter 6 and Leave 3, the defaults: Deep Water's
+  /// ping at -33.3 dBFS, as at Low, and its return at -51.3.
   func testTheVolume() throws {
     for step in 1...10 { XCTAssertEqual(PeakSoundLevel.peak(step), -63.3 + 6 * Double(step - 1), accuracy: 1e-9) }
     for sound in PeakSounds.list.sounds {
@@ -180,7 +180,7 @@ final class PeakSoundsTests: XCTestCase {
     let ping = PeakSounds.peak(of: "Sonar Deep Water") + PeakSounds.gain(of: "Sonar Deep Water", enter: true)
     let back = PeakSounds.peak(of: "Sonar Abyss") + PeakSounds.gain(of: "Sonar Abyss", enter: false)
     XCTAssertEqual(ping, -33.3, accuracy: 0.3, "Enter 6")
-    XCTAssertEqual(back, -57, accuracy: 0.4, "Leave 2")
+    XCTAssertEqual(back, -51.3, accuracy: 0.3, "Leave 3")
     for name in ["Sonar Echo", "Sonar Shallows", "Sonar Undertow", "Sonar Abyss"] {
       XCTAssertEqual(PeakSounds.peak(of: name), -23.3, accuracy: 0.3, "\(name)'s files")
     }
