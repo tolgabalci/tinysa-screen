@@ -15,6 +15,9 @@
 # wideband rows (signals), a report in the file SIGNALS_OUT names. TINYSA_SCREEN_CORPUS=<folder> adds the
 # corpus entries kept on this Mac. Like swift test, it never opens a USB port
 # and never puts a window on the screen.
+# TINYSA_SCREEN_LABELS=<folder> replays the GIFs in it for the peaks' labels (labels), the layout's faults at 10, 15
+# and 20 peaks counted into the file SIGNALS_OUT names, with the pictures where the held line is under the live
+# trace the picture drew (LABELS_COUNTS for other counts, LABELS_ZERO=1 to fail on any).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 
@@ -35,6 +38,7 @@ AREAS=(
   "input;TinySAKitTests.InputStandInTests;Sources/TinySAKit/(InputLevel|InputWatch|SpurCheck|AttenuationHold)\.swift;scripts/standin-analyzer\.py;Tests/TinySAKitTests/InputStandInTests\.swift"
   "markers;TinySAKitTests.MarkerListStandInTests;Sources/TinySAKit/(MarkerPlacement|ListedMarkers)\.swift;Sources/TinySAScreen/HeldMarkers\.swift;Tests/TinySAKitTests/MarkerListStandInTests\.swift"
   "signals;TinySAKitTests.SignalsReplayTests;Sources/TinySAKit/(Plateaus|SideListSignals)\.swift;Tests/TinySAKitTests/(SignalsReplay|SignalsReplayTests|PlateausTests)\.swift"
+  "labels;TinySAKitTests.LabelReplayTests;Sources/TinySAKit/PeakLabels\.swift;Sources/TinySAKit/GIF/PeakPicture\.swift;Tests/TinySAKitTests/LabelReplayTests\.swift"
   "rig;TinySAKitTests.ScenarioTests;TinySAScreenTests.SideListTests/testTheSideListThroughASession;Tests/TinySAKitTests/Scenario;Tests/TinySAScreenTests/SideListScenarioTests\.swift"
 )
 
