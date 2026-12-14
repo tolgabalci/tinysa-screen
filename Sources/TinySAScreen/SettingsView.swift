@@ -347,11 +347,24 @@ struct SettingsView: View {
       enabled: enabled
     ) {
       HStack(spacing: 10) {
+        let preview = enter ? VolumePreview.enter : VolumePreview.leave
+        let play = { PeakSounds.shared.preview(sound, enter: enter) }
         Slider(
-          value: Binding(get: { Double(step.wrappedValue) }, set: { step.wrappedValue = Int($0.rounded()) }),
+          value: Binding(
+            get: { Double(step.wrappedValue) },
+            set: {
+              let level = Int($0.rounded())
+              guard level != step.wrappedValue else { return }
+              step.wrappedValue = level
+              preview.moved(to: level, play: play)
+            }),
           in: Double(PeakSoundLevel.steps.lowerBound)...Double(PeakSoundLevel.steps.upperBound), step: 1
         ) { editing in
-          if !editing { PeakSounds.shared.preview(sound, enter: enter) }
+          if editing {
+            preview.began(at: step.wrappedValue)
+          } else {
+            preview.released(at: step.wrappedValue, play: play)
+          }
         }
         .frame(width: 180)
         .disabled(!enabled)
@@ -759,6 +772,64 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case .appearance: .sidebar
     }
   }
+}
+
+/// A volume slider's sound as it's moved: a level held for a second plays, the button still down, and moving on stops
+/// it and waits again; let go, it plays, unless that level has just played from a pause and still rings. One at a
+/// time, on Settings' own voice.
+@MainActor
+final class VolumePreview {
+  static let enter = VolumePreview()
+  static let leave = VolumePreview()
+  /// How long a level is held before it plays.
+  static let pause: TimeInterval = 1
+
+  private var level: Int?
+  private var timer: Timer?
+  /// The level played from a pause, and till when it rings.
+  private var played: (level: Int, until: TimeInterval)?
+  /// Stops the sound playing (tests note it instead).
+  var stop: () -> Void = { PeakSounds.shared.stopPreview() }
+  var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+
+  /// The slider taken at `level`.
+  func began(at level: Int) {
+    self.level = level
+    played = nil
+  }
+
+  /// Moved to another level: the one playing stops, and a second's wait begins again.
+  func moved(to level: Int, play: @escaping () -> TimeInterval?) {
+    guard level != self.level else { return }
+    self.level = level
+    timer?.invalidate()
+    if let played, now() < played.until { stop() }
+    played = nil
+    timer = Timer.scheduledTimer(withTimeInterval: Self.pause, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated { self?.paused(play: play) }
+    }
+  }
+
+  private func paused(play: () -> TimeInterval?) {
+    timer = nil
+    guard let level else { return }
+    played = (level, now() + (play() ?? 0))
+  }
+
+  /// Let go at `level`: it plays, unless it has just played from a pause and still rings.
+  func released(at level: Int, play: () -> TimeInterval?) {
+    timer?.invalidate()
+    timer = nil
+    defer { (self.level, played) = (nil, nil) }
+    if let played, played.level == level, now() < played.until { return }
+    play()
+  }
+
+  #if DEBUG
+    /// Whether a level waits to play (the tests), and the wait ends now.
+    var waiting: Bool { timer != nil }
+    func pauseEnds() { timer?.fire() }
+  #endif
 }
 
 /// The section Settings shows.

@@ -798,12 +798,20 @@ final class PeakSounds {
   /// A sound played in Settings, as System Settings › Sound plays its choices: one chosen, one highlighted in an open
   /// pop-up, a play button's or its volume's as the slider is let go, a version at random, at the volume chosen for
   /// entering or leaving. The one before stops, and None stops it.
-  func preview(_ name: String, enter: Bool) {
+  /// How long it rings, nil for none.
+  @discardableResult
+  func preview(_ name: String, enter: Bool) -> TimeInterval? {
     let files = Self.files(of: name)
-    guard let file = files.randomElement() else {
-      if voices.indices.contains(PeakSoundQueue.voices) { voices[PeakSoundQueue.voices].player.stop() }
-      return
+    guard let k = files.indices.randomElement() else {
+      stopPreview()
+      return nil
     }
-    play(file, on: PeakSoundQueue.voices, rate: 1, decibels: 0, gain: Self.gain(of: name, enter: enter))
+    play(files[k], on: PeakSoundQueue.voices, rate: 1, decibels: 0, gain: Self.gain(of: name, enter: enter))
+    return Self.queued(name).flatMap { $0.durations.indices.contains(k) ? $0.durations[k] : nil }
+  }
+
+  /// The sound Settings plays stops at once.
+  func stopPreview() {
+    if voices.indices.contains(PeakSoundQueue.voices) { voices[PeakSoundQueue.voices].player.stop() }
   }
 }

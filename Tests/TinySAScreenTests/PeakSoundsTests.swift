@@ -435,6 +435,60 @@ final class PeakSoundsTests: XCTestCase {
     Preferences.defaults.removeObject(forKey: Preferences.Key.peakLeaveSound)
   }
 
+  /// A volume slider plays its sound at a level held for a second, the button still down; moving on stops it and
+  /// waits again; let go, it plays, but not again a level that has just played from a pause and still rings.
+  func testAVolumeHeldASecondPlays() {
+    let preview = VolumePreview()
+    var clock: TimeInterval = 100
+    var played: [Int] = []
+    var stopped = 0
+    var level = 5
+    preview.now = { clock }
+    preview.stop = { stopped += 1 }
+    let play: () -> TimeInterval? = {
+      played.append(level)
+      return 1.5  // rings for 1.5 s
+    }
+    func move(_ to: Int) {
+      level = to
+      preview.moved(to: to, play: play)
+    }
+    XCTAssertEqual(VolumePreview.pause, 1)
+    preview.began(at: 5)
+    // Moves under a second apart: nothing till a pause.
+    move(6)
+    move(7)
+    move(8)
+    XCTAssertEqual(played, [])
+    XCTAssertTrue(preview.waiting)
+    preview.pauseEnds()
+    XCTAssertEqual(played, [8], "held a second: plays once")
+    XCTAssertFalse(preview.waiting)
+    // Moved while it plays: it stops at once, and a pause plays the new level.
+    clock += 0.5
+    move(9)
+    XCTAssertEqual(stopped, 1)
+    XCTAssertEqual(played, [8])
+    preview.pauseEnds()
+    XCTAssertEqual(played, [8, 9])
+    // Let go at the level just played, still ringing: not twice.
+    clock += 0.5
+    preview.released(at: 9, play: play)
+    XCTAssertEqual(played, [8, 9])
+    // Let go once it has rung out, or at a level not yet played: it plays.
+    preview.began(at: 9)
+    move(3)
+    preview.released(at: 3, play: play)
+    XCTAssertEqual(played, [8, 9, 3], "let go before the pause: at once")
+    XCTAssertFalse(preview.waiting, "and nothing more")
+    preview.began(at: 3)
+    move(4)
+    preview.pauseEnds()
+    clock += 2
+    preview.released(at: 4, play: play)
+    XCTAssertEqual(played, [8, 9, 3, 4, 4], "rung out: plays again")
+  }
+
   /// With a leave sound that isn't the sonar's, a label leaving fades from full over a constant 2 s as its sound
   /// starts, however long the sound; a new label's light runs its usual course.
   func testAnotherLeaveSoundFadesInTwoSeconds() {
