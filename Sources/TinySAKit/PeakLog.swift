@@ -353,10 +353,12 @@ public struct PeakLog: Sendable {
       let held: Int? = entries.indices.last { free($0) && !rows[$0].present && again($0) }
       let fallen = open.map { decibels > 0 && level - (rows[$0].reference ?? rows[$0].level) >= decibels } ?? false
       let same = block ?? (fallen ? held : nil) ?? open ?? marked ?? entries.indices.last { free($0) && again($0) }
-      // A second label on one signal (two tips a column or two apart, labelled apart as their levels differ): the
-      // signal's row is the first one's, and it makes none of its own (the bands' 872.7 MHz had two rows).
+      // A second label on one signal (two tips within one RBW, labelled apart as their levels differ): the signal's
+      // row is the first one's, open or closed, and it makes none of its own (the bands' 872.7 MHz had two rows).
+      // Within the sweeps' reach, the RBW's width: an RFID reader's burst at RBW 300 kHz had two tips 0.17 MHz (3
+      // columns) apart in one sweep, and two rows from one second, the second as the first one's row closed (1.8.0).
       if same == nil, let first = entries.indices.first(where: {
-        labelled.contains($0) && rows[$0].present && abs(rows[$0].column - peak.column) <= Self.reach
+        labelled.contains($0) && abs(rows[$0].column - peak.column) <= max(Self.reach, sweepReach)
       }) {
         entries[first].sharedBy.append(peak.number)
         continue

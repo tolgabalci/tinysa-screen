@@ -302,6 +302,20 @@ final class PeakLogTests: XCTestCase {
     XCTAssertTrue(log.entries[0].held)
   }
 
+  /// Two labels on tips within one RBW in one sweep are one signal, one row, open or closed: an RFID reader's burst
+  /// at RBW 300 kHz had tips 3 columns apart labelled apart, and two rows from one second (1.8.0).
+  func testTwoLabelsWithinOneRBWAreOneRow() {
+    var log = PeakLog()
+    let labels = [peak(1, at: 100, 905.00, -1, 0), peak(2, at: 103, 905.17, -4, 0)]
+    for k in 0..<12 {
+      var state = swept(Double(k) / 2, labels: labels, columns: k == 0 ? [100, 103] : [])
+      state.reach = 6  // RBW 300 kHz at 0.06 MHz a column
+      log.update(with: state)
+      XCTAssertEqual(log.entries.count, 1, "sweep \(k): one row")
+    }
+    XCTAssertFalse(log.entries[0].present, "its signal went")
+  }
+
   /// A change of setting splits no row and clears nothing: the RBW from 300 to 30 kHz (the floor 10 dB down, a
   /// carrier where it was, a wideband block down with the floor) and the attenuation from 0 to 10 dB (the floor
   /// 10 dB up, the signals where they were, as the tinySA makes up for it).
