@@ -47,6 +47,28 @@ final class WindowPlaceTests: XCTestCase {
       AppDelegate.narrowsBack(recording: false, itemsWidth: 660, reserve: 59, before: before), "Stop's room not there")
   }
 
+  /// A window narrower than its own narrowest, as a frame the other look saved can be, goes out to that narrowest, on
+  /// its screen, before anything widens it: widened from 480 points, Liquid Glass's window stayed at 805 points.
+  func testAWindowNarrowerThanItsNarrowestGoesOutToIt() {
+    let screen = NSRect(x: 0, y: 0, width: 1440, height: 875)
+    XCTAssertEqual(
+      AppDelegate.outToNarrowest(NSRect(x: 100, y: 40, width: 480, height: 600), least: 672.5, visible: screen),
+      NSRect(x: 100, y: 40, width: 673, height: 600))
+    XCTAssertEqual(
+      AppDelegate.outToNarrowest(NSRect(x: 960, y: 40, width: 480, height: 600), least: 673, visible: screen),
+      NSRect(x: 767, y: 40, width: 673, height: 600), "kept on its screen at the right edge")
+    XCTAssertNil(AppDelegate.outToNarrowest(NSRect(x: 0, y: 0, width: 700, height: 600), least: 673, visible: screen))
+  }
+
+  /// A widening ends once no recording runs: back to the width from before where everything fits there, else letting
+  /// go of its room, so the window can be narrowed again. Its raised narrowest stayed until the app restarted.
+  func testAWideningLetsGoOnceNoRecordingRuns() {
+    let before = NSRect(x: 0, y: 0, width: 700, height: 600)
+    XCTAssertNil(AppDelegate.wideningEnds(recording: true, itemsWidth: 600, reserve: 50, before: before))
+    XCTAssertEqual(AppDelegate.wideningEnds(recording: false, itemsWidth: 600, reserve: 50, before: before), .narrowBack)
+    XCTAssertEqual(AppDelegate.wideningEnds(recording: false, itemsWidth: 576, reserve: 229, before: before), .letGo)
+  }
+
   /// Saved while widened for a recording, a quit or a crash among them, the window's place keeps the frame it narrows
   /// back to, where the person put it if they moved it: it opened wide after a quit mid-recording.
   func testAWidenedWindowsPlaceKeepsItsWidthFromBefore() {

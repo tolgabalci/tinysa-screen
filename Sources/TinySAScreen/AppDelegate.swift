@@ -1116,6 +1116,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     window.contentMinSize = NSSize(
       width: width + listSpace, height: width * picture.height / picture.width + window.barOverContent)
     window.contentResizeIncrements = NSSize(width: 1, height: 1)
+    // A shown window narrower than that, as a frame restored from the other look can be (480 points, where Liquid
+    // Glass needs 673), goes out to it at once, rather than through a widening whose room stays as its narrowest.
+    let least = window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).width
+    if window.isVisible, !Self.neverShown, !window.styleMask.contains(.fullScreen),
+      let frame = Self.outToNarrowest(window.frame, least: least, visible: window.screen?.visibleFrame)
+    {
+      Self.log.notice("window: out to its narrowest, \(Int(frame.width)) points, from \(Int(self.window.frame.width))")
+      toolbarSetWidth = frame.width
+      window.setFrame(frame, display: true, animate: false)
+    }
   }
 
   /// The narrowest the title bar's items fit, beside the window's buttons: every button its picture alone, the gaps
@@ -3260,11 +3270,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       // found the toolbar needs: back to it (a GIF's words while it was saved took more room than its picture, a
       // moment). Against the title bar's starting room it narrowed back mid-recording and widened again, over and over.
       if let before = widenedFrom,
-        Self.narrowsBack(
+        let end = Self.wideningEnds(
           recording: gifs.isRecording, itemsWidth: itemsWidth(ToolbarFit.allCases[ToolbarFit.allCases.count - 1]),
           reserve: widenedReserve, before: before)
       {
-        DispatchQueue.main.async { [weak self] in self?.narrowBackAfterWidening() }
+        if end == .narrowBack {
+          DispatchQueue.main.async { [weak self] in self?.narrowBackAfterWidening() }
+        } else {
+          // Not going back, and no recording to keep the room for: the window keeps its width, but no longer as its
+          // narrowest. Left raised, it couldn't be narrowed until the app restarted. Narrowed past what the buttons
+          // need, they give way step by step again, and widen it only at the last.
+          Self.log.notice("toolbar: the widening's room let go at \(Int(self.window.frame.width)) points")
+          widenedFrom = nil
+          widenedTo = nil
+          titleBarReserve = reserveBeforeWidening
+          fitToolbarSoon()
+        }
       }
       return
     }
@@ -3298,6 +3319,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// keeps comes back down once everything is in with room to spare (`checkToolbarFit`).
   private func widenForLeftOut(_ visible: [NSToolbarItem]) {
     guard let toolbar = window.toolbar, !window.styleMask.contains(.fullScreen) else { return }
+    // Narrower than its own narrowest, as a frame the other look saved can be (480 points, where Liquid Glass needs
+    // 673): out to that narrowest first, which is no widening. Widened from there, the whole room it added was taken
+    // for the title bar's, and the window couldn't be narrowed again until the app restarted (805 points).
+    let least = window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).width
+    if let frame = Self.outToNarrowest(window.frame, least: least, visible: window.screen?.visibleFrame) {
+      Self.log.notice(
+        "toolbar: the window out to its narrowest, \(Int(frame.width)) points, from \(Int(self.window.frame.width))")
+      toolbarSetWidth = frame.width
+      window.setFrame(frame, display: true, animate: false)
+      fitToolbarSoon()
+      return
+    }
     let between = ToolbarLook.glass ? Self.glassSpacing : 0
     let out = toolbar.items.filter { $0.itemIdentifier != .flexibleSpace && !visible.contains($0) }
     let more =
@@ -3309,6 +3342,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       frame.size.width = min(frame.width, screen.width)
       frame.origin.x = min(frame.minX, screen.maxX - frame.width)
     }
+    if widenedFrom == nil { reserveBeforeWidening = titleBarReserve }
     titleBarReserve = min(frame.width - itemsWidth(toolbarFit), 300)
     widenedReserve = titleBarReserve
     let before = widenedFrom ?? window.frame
@@ -3331,6 +3365,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var placeSave: DispatchWorkItem?
   /// The room the title bar needed beside the items when the widening measured it (about 50 points, 59 with Stop).
   private var widenedReserve: CGFloat = 0
+  /// The title bar's room before the widening, which it goes back to once the widening lets go of its own.
+  private var reserveBeforeWidening = startingReserve
   /// The width the toolbar last gave the window itself (`widenForLeftOut`, `narrowBackAfterWidening`): a resize to
   /// any other is the person's.
   private var toolbarSetWidth: CGFloat?
@@ -3367,10 +3403,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     return narrowedFrame(now: now, before: before, widenedTo: widenedTo)
   }
 
+  /// How a widening ends once everything fits: nil while a recording runs, which keeps it; back to the width from
+  /// before where everything fits there (`narrowsBack`); else the window keeps its width and lets go of the widening's
+  /// room, so it isn't its narrowest any more.
+  enum WideningEnd { case narrowBack, letGo }
+  nonisolated static func wideningEnds(recording: Bool, itemsWidth: CGFloat, reserve: CGFloat, before: NSRect)
+    -> WideningEnd?
+  {
+    guard !recording else { return nil }
+    return narrowsBack(recording: false, itemsWidth: itemsWidth, reserve: reserve, before: before) ? .narrowBack : .letGo
+  }
+
   /// Whether a window widened for a recording goes back: not while a recording runs (it would widen again at once),
   /// and only when the narrowest step's items and the room the widening found fit the width it had.
   nonisolated static func narrowsBack(recording: Bool, itemsWidth: CGFloat, reserve: CGFloat, before: NSRect) -> Bool {
     !recording && itemsWidth + reserve <= before.width
+  }
+
+  /// The frame of a window narrower than its narrowest (`least`), out to that narrowest on its screen; nil where it's
+  /// as wide already.
+  nonisolated static func outToNarrowest(_ frame: NSRect, least: CGFloat, visible: NSRect?) -> NSRect? {
+    guard frame.width < least - 0.5 else { return nil }
+    var out = frame
+    out.size.width = least.rounded(.up)
+    if let visible {
+      out.size.width = min(out.width, visible.width)
+      out.origin.x = max(visible.minX, min(out.minX, visible.maxX - out.width))
+    }
+    return out
   }
 
   /// The frame a widened window goes back to: its width from before, and its left edge from before too unless the
