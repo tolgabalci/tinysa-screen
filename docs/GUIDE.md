@@ -185,14 +185,15 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   None has its labels light or fade at once. Its new row in the side list lights with it. A label you add or take away
   by hand sounds at once, ahead of the others, which carry on after it, the sound playing turned down under it. Settings
   › Peaks has them: **Peak sounds** turns them on and off (on to begin with, and Peaks › Peak Sounds does too),
-  **Volume** sets them High, in full, Medium, 18 dB lower and to begin with, or Low, 30 dB lower, under your Mac's own
-  volume, and **Sounds** chooses Sonar, to begin with, or Other. **Sonar** chooses its type, Standard, Deep Water or
-  Short Pulse, each a ping and the return made for it, and ▶ plays the pair. With Other, **Peak enter sound** and **Peak
-  leave sound** choose a sound for each part from the app's own, in groups, Bells and Chimes, Glass, Drops, Tones, and
-  Clicks and Taps, and your Mac's, or None. The rows of the choice not made are greyed. An open list plays each sound as
-  you move over it, and the play button beside it plays the one chosen. Peaks › Edit Sounds… opens Settings there. They
-  never play in Replay or in recordings, which light every new label at once. The app's own sounds are in the public
-  domain (CC0), and [Resources/Sounds](../Resources/Sounds/README.md) credits their authors.
+  **Volume** sets them High, 7 dB lower than they were made, Medium, 18 dB lower and to begin with, or Low, 30 dB lower,
+  a sonar return 24 dB so it's still heard, under your Mac's own volume, and **Sounds** chooses Sonar, to begin with, or
+  Other. **Sonar** chooses its type, Standard, Deep Water or Short Pulse, each a ping and the return made for it, and ▶
+  plays the pair. With Other, **Peak enter sound** and **Peak leave sound** choose a sound for each part from the app's
+  own, in groups, Bells and Chimes, Glass, Drops, Tones, and Clicks and Taps, and your Mac's, or None. The rows of the
+  choice not made are greyed. An open list plays each sound as you move over it, and the play button beside it plays the
+  one chosen. Peaks › Edit Sounds… opens Settings there. They never play in Replay or in recordings, which light every
+  new label at once. The app's own sounds are in the public domain (CC0), and
+  [Resources/Sounds](../Resources/Sounds/README.md) credits their authors.
 - **Box**: a box over the graph, which finds itself an empty spot: the hold's period, then each peak by its number, in
   the order they came in. On the screen each number sits right above its peak, as a label would:
 

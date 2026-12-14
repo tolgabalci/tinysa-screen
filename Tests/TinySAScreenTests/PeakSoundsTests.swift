@@ -116,13 +116,20 @@ final class PeakSoundsTests: XCTestCase {
     Preferences.defaults.removeObject(forKey: Preferences.Key.sonarType)
   }
 
-  /// High at the player's full volume, Medium 18 dB under it and Low 30, the Mac's own volume over all.
+  /// High 7 dB under a sound's file, Medium 18 and Low 30, a sonar return 24 at Low, the Mac's own volume over all.
   func testTheVolume() throws {
-    XCTAssertEqual(PeakSoundVolume.high.level, 1)
-    XCTAssertEqual(20 * log10(Double(PeakSoundVolume.medium.level)), -18, accuracy: 0.01)
-    XCTAssertEqual(20 * log10(Double(PeakSoundVolume.low.level)), -30, accuracy: 0.01)
-    XCTAssertEqual(Double(PeakSoundVolume.medium.level), 0.1259, accuracy: 0.0001)
-    XCTAssertEqual(Double(PeakSoundVolume.low.level), 0.0316, accuracy: 0.0001)
+    func decibels(_ volume: PeakSoundVolume, _ sonar: PeakSoundList.Sonar?) -> Double {
+      20 * log10(Double(volume.level(for: sonar)))
+    }
+    // The table: a ping's (and every other sound's), and a sonar return's, on top of their files.
+    for (volume, ping, back) in [(PeakSoundVolume.high, -7.0, -7.0), (.medium, -18, -18), (.low, -30, -24)] {
+      XCTAssertEqual(decibels(volume, .ping), ping, accuracy: 0.01, volume.name)
+      XCTAssertEqual(decibels(volume, nil), ping, accuracy: 0.01, "\(volume.name): the others as the ping")
+      XCTAssertEqual(decibels(volume, .return), back, accuracy: 0.01, volume.name)
+    }
+    // A return 30 dB under its ping in its files: 30 under at High and Medium, 24 at Low.
+    XCTAssertEqual(PeakSoundVolume.medium.decibels.ping - PeakSoundVolume.medium.decibels.return, 0)
+    XCTAssertEqual(PeakSoundVolume.low.decibels.return - PeakSoundVolume.low.decibels.ping, 6)
     XCTAssertNil(PeakSounds.queued(""), "None")
   }
 

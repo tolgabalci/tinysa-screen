@@ -415,7 +415,9 @@ final class PeakSounds {
   }
 
   /// Plays `url` on voice `k`, stopping what played there, at `rate` and `decibels` under the chosen volume.
-  private func play(_ url: URL, on k: Int, rate: Double, decibels: Double, buffer form: AVAudioPCMBuffer? = nil) {
+  private func play(
+    _ url: URL, on k: Int, rate: Double, decibels: Double, sonar: PeakSoundList.Sonar?, buffer form: AVAudioPCMBuffer? = nil
+  ) {
     guard let buffer = form ?? Self.buffer(url) else { return }
     let voice = voice(k)
     if !engine.isRunning {
@@ -423,7 +425,7 @@ final class PeakSounds {
     }
     voice.player.stop()
     voice.rate.rate = Float(rate)
-    voice.player.volume = Preferences.peakSoundVolume.level * Float(pow(10, decibels / 20))
+    voice.player.volume = Preferences.peakSoundVolume.level(for: sonar) * Float(pow(10, decibels / 20))
     voice.player.scheduleBuffer(buffer, at: nil, options: [])
     voice.player.play()
     idle?.invalidate()
@@ -437,7 +439,9 @@ final class PeakSounds {
     let files = Self.files(of: start.sound)
     guard files.indices.contains(start.version) else { return }
     let quickForm = start.quick && Self.quickTailsShorten ? Self.shortened(files[start.version]) : nil
-    play(files[start.version], on: start.voice, rate: start.rate, decibels: start.decibels, buffer: quickForm)
+    play(
+      files[start.version], on: start.voice, rate: start.rate, decibels: start.decibels,
+      sonar: Self.list.sound(named: start.sound)?.sonar, buffer: quickForm)
   }
 
   /// A ping cut short: the rest of it replaced, with no gap, by its ending made from its own sound where it is
@@ -499,7 +503,7 @@ final class PeakSounds {
       }
       return
     }
-    play(file, on: PeakSoundQueue.voices, rate: 1, decibels: 0)
+    play(file, on: PeakSoundQueue.voices, rate: 1, decibels: 0, sonar: Self.list.sound(named: name)?.sonar)
   }
 
   /// A sonar type played in Settings: its ping, then its return about a second later (`pairGap`), the ping
@@ -510,7 +514,7 @@ final class PeakSounds {
     pairReturn = Timer.scheduledTimer(withTimeInterval: Self.pairGap, repeats: false) { [weak self] _ in
       MainActor.assumeIsolated {
         guard let self, let file = returns.randomElement() else { return }
-        self.play(file, on: PeakSoundQueue.voices + 1, rate: 1, decibels: 0)
+        self.play(file, on: PeakSoundQueue.voices + 1, rate: 1, decibels: 0, sonar: .return)
         self.pairReturn = nil
       }
     }

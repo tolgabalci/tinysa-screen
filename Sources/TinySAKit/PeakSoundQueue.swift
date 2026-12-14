@@ -422,12 +422,19 @@ public enum PeakSoundVolume: String, CaseIterable, Sendable {
     }
   }
 
-  /// The player's volume, from 0 to 1: High in full, Medium 18 dB under it, and Low 30 dB under it.
-  public var level: Float {
+  /// How many decibels down the player plays a sound at this volume, on top of its file: a sonar return's apart,
+  /// as its files sit 30 dB under their pings and at Low would be all but lost. A return is 30 dB under its ping at
+  /// High and Medium, and 24 dB under it at Low. Every other sound, the Mac's and the app's own, goes by the ping's.
+  public var decibels: (ping: Double, return: Double) {
     switch self {
-    case .low: Float(pow(10, -30.0 / 20))
-    case .medium: Float(pow(10, -18.0 / 20))
-    case .high: 1
+    case .high: (-7, -7)
+    case .medium: (-18, -18)
+    case .low: (-30, -24)
     }
+  }
+
+  /// The player's volume, from 0 to 1, for a sound (`decibels`): a sonar return's own, else the ping's.
+  public func level(for sonar: PeakSoundList.Sonar?) -> Float {
+    Float(pow(10, (sonar == .return ? decibels.return : decibels.ping) / 20))
   }
 }
