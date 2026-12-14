@@ -197,6 +197,8 @@ final class PeakSoundsTests: XCTestCase {
     let item = AppDelegate.soundItems()[1]
     XCTAssertEqual(item.title, "Peak Sounds")
     XCTAssertEqual(item.action, #selector(AppDelegate.togglePeakSounds(_:)))
+    XCTAssertEqual(item.keyEquivalent, "s")
+    XCTAssertEqual(item.keyEquivalentModifierMask, [.option], "⌥S")
     XCTAssertEqual(AppDelegate.soundItems()[2].action, #selector(AppDelegate.editPeakSounds(_:)))
   }
 

@@ -2427,9 +2427,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// The menu's keys that edit text in a text field: ⌘⌫ deletes back to the line's start, ⌥W types ∑, and the Peaks
-  /// menu's ⌥ keys type º, ¬, ∫, ç and µ.
+  /// menu's ⌥ keys type º, ¬, ∫, ç, µ, π and ß.
   static let keysThatEditText: [Shortcut] = [
-    .clearPeaks, .waterfall, .noPeaks, .labelsPeaks, .boxPeaks, .customLabels, .tinySAMarkers, .pausePeaks,
+    .clearPeaks, .waterfall, .noPeaks, .labelsPeaks, .boxPeaks, .customLabels, .tinySAMarkers, .pausePeaks, .peakSounds,
   ]
 
   /// One of `keysThatEditText` pressed while a text field is being typed in (a band's name, the editor's folder, Custom
@@ -3608,10 +3608,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The Peaks menus' last items: Peak Sounds, on or off, and Edit Sounds…, after a separator.
   static func soundItems() -> [NSMenuItem] {
     let toggle = NSMenuItem(title: "Peak Sounds", action: #selector(togglePeakSounds(_:)), keyEquivalent: "")
+    Shortcut.peakSounds.apply(to: toggle)
     toggle.toolTip = SettingsView.peakSoundsTip
     let edit = NSMenuItem(title: "Edit Sounds…", action: #selector(editPeakSounds(_:)), keyEquivalent: "")
     edit.toolTip = "Opens Settings › Peaks at the peak sounds"
-    for item in [toggle, edit] { item.keyEquivalentModifierMask = [] }
+    edit.keyEquivalentModifierMask = []
     return [.separator(), toggle, edit]
   }
 

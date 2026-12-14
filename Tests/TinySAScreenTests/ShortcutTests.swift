@@ -144,6 +144,7 @@ final class ShortcutTests: XCTestCase {
     XCTAssertEqual(menuBar["tinySA Markers"]?.text, "⌥M")
     XCTAssertEqual(menuBar["Side List"]?.text, "⌘B")
     XCTAssertEqual(menuBar["Pause Peaks"]?.text, "⌥P")
+    XCTAssertEqual(menuBar["Peak Sounds"]?.text, "⌥S")
     XCTAssertEqual(menuBar["Larger Text"]?.text, "⌘+")
     XCTAssertEqual(menuBar["Smaller Text"]?.text, "⌘-")
   }
@@ -264,11 +265,11 @@ final class ShortcutTests: XCTestCase {
     // The Peaks menu's ⌥ keys type their characters there too: º, ¬, ∫, ç and µ.
     for (shortcut, character, code) in [
       (Shortcut.noPeaks, "º", UInt16(29)), (.labelsPeaks, "¬", 37), (.boxPeaks, "∫", 11), (.customLabels, "ç", 8),
-      (.tinySAMarkers, "µ", 46), (.pausePeaks, "π", 35),
+      (.tinySAMarkers, "µ", 46), (.pausePeaks, "π", 35), (.peakSounds, "ß", 1),
     ] {
       XCTAssertTrue(AppDelegate.giveToText(try key(shortcut, character, code: code), in: editor), shortcut.text)
     }
-    XCTAssertEqual(editor.string, "∑º¬∫çµπ", "typed, not the menu's")
+    XCTAssertEqual(editor.string, "∑º¬∫çµπß", "typed, not the menu's")
     editor.string = "∑"
     XCTAssertFalse(AppDelegate.giveToText(try key(.clearPeaks, "\u{7f}", code: 51), in: NSView()), "no text field")
     XCTAssertFalse(AppDelegate.giveToText(try key(.maxDecay, "d", code: 2), in: editor), "⌘D is the menu's")
