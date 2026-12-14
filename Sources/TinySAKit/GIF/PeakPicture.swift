@@ -300,13 +300,21 @@ struct PeakPicture {
     func spot(_ label: Leaving) -> PeakLabels.Taken {
       PeakLabels.Taken(
         rect: label.drawn.rect, arrow: label.drawn.arrow,
-        line: label.drawn.line.map { $0.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) } })
+        line: label.drawn.line.map { kept in
+          // Its piece of the line as it's drawn, standing out of the line as it is now (`dissolve`).
+          PeakHold.standing(kept, over: state.lineRows).map { run in
+            run.map { p in
+              let at = center(state.graph.left + p.i, p.row)
+              return CGPoint(x: CGFloat(at.x), y: CGFloat(at.y))
+            }
+          }
+        } ?? [])
     }
     let leaving =
       look.readouts == .labels
       ? leaving.filter { !spot($0).covers(tops, gap: CGFloat(PeakLabels.labelGap * scale)) } : leaving
     // The leaving labels' pieces of the held line beneath it, so a new signal there stays on top.
-    for label in leaving { dissolve(label, line: true, into: &pixels) }
+    for label in leaving { dissolve(label, line: state, into: &pixels) }
     drawLine(state, into: &pixels)
     switch look.readouts {
     case .box, .numbers:
@@ -333,13 +341,14 @@ struct PeakPicture {
     var byHand: Bool
     /// A number's tag (Box), not a label.
     var tag = false
-    /// The held line's piece under its peak, valley to valley, as drawn: its points in the picture's pixels.
-    var line: [[(x: Int, y: Int)]] = []
+    /// The held line's piece under its peak, valley to valley, as drawn (`PeakHold.kept`), drawn where it stands above
+    /// the line drawn now (`PeakHold.standing`).
+    var line: PeakHold.LineKept?
 
     static func == (a: Drawn, b: Drawn) -> Bool {
       a.lines == b.lines && a.rect == b.rect && a.byHand == b.byHand && a.tag == b.tag && a.arrow?.from == b.arrow?.from
         && a.arrow?.to == b.arrow?.to
-        && a.line.map { $0.map { [$0.x, $0.y] } } == b.line.map { $0.map { [$0.x, $0.y] } }
+        && a.line == b.line
     }
   }
 
@@ -361,11 +370,15 @@ struct PeakPicture {
 
   /// A label leaving, dissolved into `pixels` as much as it shows: its own pixels kept by the ordered dither. Its piece
   /// of the held line (`line`), or the rest of it.
-  private func dissolve(_ label: Leaving, line: Bool = false, into pixels: inout [UInt32]) {
+  private func dissolve(_ label: Leaving, line state: PeakHold.State? = nil, into pixels: inout [UInt32]) {
     guard label.shown > 0 else { return }
     var own = [UInt32](repeating: 0, count: width * height)
-    if line {
-      drawPiece(label.drawn.line, into: &own)
+    if let state {
+      guard let kept = label.drawn.line else { return }
+      let runs = PeakHold.standing(kept, over: state.lineRows).map { run in
+        run.map { center(state.graph.left + $0.i, $0.row) }
+      }
+      drawPiece(runs, into: &own)
       keep(own, label.shown, into: &pixels)
       return
     }
@@ -409,21 +422,6 @@ struct PeakPicture {
     for i in pixels.indices where edge[i] { pixels[i] = line[i] ? color : Self.black }
   }
 
-  /// The held line's piece under `peak` in the picture's pixels, valley to valley (`PeakHold.linePiece`), in runs
-  /// where it's drawn.
-  func linePiece(_ peak: PeakHold.Peak, _ state: PeakHold.State) -> [[(x: Int, y: Int)]] {
-    let rows = state.lineRows
-    guard let piece = PeakHold.linePiece(rows, around: peak.column - state.graph.left) else { return [] }
-    var runs: [[(x: Int, y: Int)]] = [[]]
-    for i in piece {
-      guard let row = rows[i] else {
-        if !(runs.last?.isEmpty ?? true) { runs.append([]) }
-        continue
-      }
-      runs[runs.count - 1].append(center(state.graph.left + i, row))
-    }
-    return runs.filter { !$0.isEmpty }
-  }
 
   /// The middle of one of the screen's pixels, in the picture's.
   private func center(_ column: Int, _ row: Int) -> (x: Int, y: Int) {
@@ -520,7 +518,7 @@ struct PeakPicture {
         let place = layout.places[k]
         drawn.byNumber[peak.number] = Drawn(
           lines: layout.lines[k], rect: place.rect, arrow: place.arrowStart.map { ($0, layout.tops[k]) },
-          byHand: peak.byHand, line: linePiece(peak, state))
+          byHand: peak.byHand, line: PeakHold.kept(state.lineRows, under: peak, in: state.graph))
       }
     }
     for (place, top) in zip(layout.places, layout.tops) {
@@ -550,7 +548,7 @@ struct PeakPicture {
       drawTag(number, rect: place.rect, byHand: peak.byHand, into: &pixels)
       drawn?.byNumber[peak.number] = Drawn(
         lines: [number], rect: place.rect, arrow: place.arrowStart.map { ($0, layout.tops[k]) }, byHand: peak.byHand,
-        tag: true, line: linePiece(peak, state))
+        tag: true, line: PeakHold.kept(state.lineRows, under: peak, in: state.graph))
     }
   }
 

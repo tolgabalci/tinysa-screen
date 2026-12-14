@@ -39,9 +39,15 @@ final class LabelStatesPictureTests: XCTestCase {
       return peak
     }
     let peaks = zip(1...4, columns).map { peak($0, $1) }
+    // The leaving one as a reader's channel often is: a flat top two columns wide, its right edge one vertical drop.
+    // On a shoulder of the line (a wider signal beside it, let go with it), so its old valleys are above the line once
+    // it's gone, as on a real screen.
+    for d in -12...12 {
+      rows[columns[1] - graph.left + d] = abs(d) > 5 || d > 1 ? graph.bottom - 90 + abs(d) * 2 : graph.top + 70 + max(0, -d) * 12
+    }
     // The leaving peak's hold ends as its label leaves: its bump gone from the line after.
     let withIt = rows
-    for d in -5...5 { rows[columns[1] - graph.left + d] = graph.bottom - 30 }
+    for d in -12...12 { rows[columns[1] - graph.left + d] = graph.bottom - 30 }
     let without = rows
     func state(_ shown: [PeakHold.Peak]) -> PeakHold.State {
       var state = PeakHold.State(

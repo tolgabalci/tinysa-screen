@@ -378,7 +378,12 @@ public enum GIF {
               peakPicture.pixels(for: $0, memory: labels, washes: washes, leaving: leaving, drawn: drawnLabels)
             }, peaks.drawing + 1, washes, leaving
           )
-          for (number, drawn) in drawnLabels.byNumber { if let id = ids[number] { drawnByID[id] = drawn } }
+          for (number, drawn) in drawnLabels.byNumber {
+            guard let id = ids[number] else { continue }
+            var drawn = drawn
+            if drawn.line == nil, let before = drawnByID[id] { drawn.line = before.line }  // as it last held its peak
+            drawnByID[id] = drawn
+          }
         }
         // None over a keypad, and only the graph left of a menu, as the window draws it.
         if event.frame != covered.frame,

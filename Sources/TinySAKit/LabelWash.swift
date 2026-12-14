@@ -331,15 +331,109 @@ public struct NewLabels: Sendable {
 }
 
 extension PeakHold {
-  /// The held line's piece under a peak at index `i` of `rows` (the line as drawn, `State.lineRows`): from the valley
-  /// on its left to the valley on its right, where the line stops falling either way. A label leaving keeps it, so
-  /// it never points at a line that's gone.
+  /// The held line's piece under a peak at index `i` of `rows` (the line as drawn, `State.lineRows`): the whole peak,
+  /// from the valley on its left over its top to the valley on its right. From the peak's column up to the line's top
+  /// (a column or two off it at most), across a flat top, then down each side as long as the line falls, over a
+  /// level stretch where it falls again after it; a vertical edge is one step. A label leaving keeps it, so it never
+  /// points at a line that's gone.
+  ///
+  /// It stopped wherever the line didn't fall, so at a flat top or a peak's column short of its top it kept the
+  /// rising side alone, a broken stroke (1.8.0).
+  /// `peak`'s piece (`linePiece(_:around:)`) while the line still holds its top: nil once the line under it has let go
+  /// of it, a column at a time as each column's level is let go, though its label still shows. A label keeps the
+  /// piece it last had then.
+  public static func linePiece(_ rows: [Int?], under peak: PeakHold.Peak, in graph: Graph) -> ClosedRange<Int>? {
+    guard let piece = linePiece(rows, around: peak.column - graph.left),
+      let top = piece.compactMap({ rows[$0] }).min(), top <= peak.row + 2
+    else { return nil }
+    return piece
+  }
+
+  /// The held line's rows a label leaving keeps of its peak (`linePiece(_:under:in:)`), from `start` (an index of
+  /// `State.lineRows`).
+  public struct LineKept: Equatable, Sendable {
+    public var start: Int
+    public var rows: [Int?]
+
+    public init(start: Int, rows: [Int?]) {
+      self.start = start
+      self.rows = rows
+    }
+  }
+
+  public static func kept(_ rows: [Int?], under peak: PeakHold.Peak, in graph: Graph) -> LineKept? {
+    linePiece(rows, under: peak, in: graph).map { LineKept(start: $0.lowerBound, rows: Array(rows[$0])) }
+  }
+
+  /// What a label leaving draws of its peak over the line drawn now (`current`): the part of the kept line standing
+  /// above it, from where it leaves the current line, over the top, to where it joins it again, each column the higher
+  /// of the two between. Its ends are on the current line, so it grows out of the line as it is and never hangs in
+  /// the air, however the line has changed since, its old valleys above the line now included. Points as (index of
+  /// `current`, row), in runs where the line is drawn; none where the kept line stands nowhere above it.
+  public static func standing(_ kept: LineKept, over current: [Int?]) -> [[(i: Int, row: Int)]] {
+    func now(_ i: Int) -> Int? { current.indices.contains(i) ? current[i] : nil }
+    let above = kept.rows.indices.filter { k in
+      guard let old = kept.rows[k] else { return false }
+      return now(kept.start + k).map { old < $0 } ?? true
+    }
+    guard let first = above.first, let last = above.last else { return [] }
+    var runs: [[(i: Int, row: Int)]] = [[]]
+    func add(_ i: Int, _ row: Int?) {
+      guard let row else {
+        if !(runs.last?.isEmpty ?? true) { runs.append([]) }
+        return
+      }
+      runs[runs.count - 1].append((i, row))
+    }
+    // Out of the current line, the column before it rises above it; at the graph's edge, straight up from it there.
+    let before = kept.start + first - 1
+    if current.indices.contains(before) { add(before, now(before)) } else { add(before + 1, now(before + 1)) }
+    for k in first...last {
+      let i = kept.start + k
+      switch (kept.rows[k], now(i)) {
+      case let (old?, line?): add(i, min(old, line))
+      case let (old, line): add(i, old ?? line)
+      }
+    }
+    // Into it again, the column after; at the graph's edge, straight down to it there.
+    let after = kept.start + last + 1
+    if current.indices.contains(after) { add(after, now(after)) } else { add(after - 1, now(after - 1)) }
+    return runs.filter { !$0.isEmpty }
+  }
+
   public static func linePiece(_ rows: [Int?], around i: Int) -> ClosedRange<Int>? {
-    guard rows.indices.contains(i), rows[i] != nil else { return nil }
-    var (left, right) = (i, i)
-    // Rows count down from the top: falling is a row growing.
-    while left > 0, let here = rows[left], let next = rows[left - 1], next > here { left -= 1 }
-    while right < rows.count - 1, let here = rows[right], let next = rows[right + 1], next > here { right += 1 }
-    return left...right
+    guard rows.indices.contains(i), var top = rows[i] else { return nil }
+    // Rows count down from the top: higher is a smaller row, falling a row growing.
+    func row(_ k: Int) -> Int? { rows.indices.contains(k) ? rows[k] : nil }
+    var at = i
+    for _ in 0..<3 {
+      if let l = row(at - 1), l < top, l <= row(at + 1) ?? .max {
+        (at, top) = (at - 1, l)
+      } else if let r = row(at + 1), r < top {
+        (at, top) = (at + 1, r)
+      } else {
+        break
+      }
+    }
+    var (left, right) = (at, at)
+    while row(left - 1) == top { left -= 1 }
+    while row(right + 1) == top { right += 1 }
+    func down(from start: Int, by step: Int) -> Int {
+      var end = start
+      while let here = row(end), let next = row(end + step) {
+        if next > here {
+          end += step
+          continue
+        }
+        guard next == here else { break }
+        // A level stretch: crossed only where the line falls again after it.
+        var j = end + step
+        while row(j + step) == here { j += step }
+        guard let after = row(j + step), after > here else { break }
+        end = j + step
+      }
+      return end
+    }
+    return down(from: left, by: -1)...down(from: right, by: 1)
   }
 }

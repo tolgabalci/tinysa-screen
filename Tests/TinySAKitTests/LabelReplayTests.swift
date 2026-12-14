@@ -313,7 +313,20 @@ final class LabelReplayTests: XCTestCase {
       shownBefore = [:]
       for (k, peak) in state.peaks.enumerated() {
         // With its piece of the held line, as the window keeps it while the label leaves.
-        let line = picture.linePiece(peak, state).map { $0.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) } }
+        // Its whole peak in the line, broken where the line is (`PeakHold.kept`), in the picture's points.
+        let line: [[CGPoint]] = PeakHold.kept(state.lineRows, under: peak, in: state.graph).map { kept -> [[CGPoint]] in
+          var runs: [[CGPoint]] = [[]]
+          for (k, row) in kept.rows.enumerated() {
+            guard let row else {
+              if !(runs.last?.isEmpty ?? true) { runs.append([]) }
+              continue
+            }
+            let (x, y) = (state.graph.left + kept.start + k, row)
+            runs[runs.count - 1].append(
+              CGPoint(x: CGFloat(x * picture.scale + picture.scale / 2), y: CGFloat(y * picture.scale + picture.scale / 2)))
+          }
+          return runs.filter { !$0.isEmpty }
+        } ?? []
         shownBefore[peak.number] = (
           PeakLabels.Taken(rect: places[k].rect, arrow: places[k].arrowStart.map { ($0, tops[k]) }, line: line),
           peak.column, peak.time

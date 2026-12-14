@@ -132,6 +132,65 @@ final class LabelWashTests: XCTestCase {
     XCTAssertEqual(PeakHold.linePiece(rows, around: 4), 1...7, "valley to valley, not across the flat")
     XCTAssertEqual(PeakHold.linePiece(rows, around: 8), 7...9, "down to the gap")
     XCTAssertNil(PeakHold.linePiece(rows, around: 10))
+    // The whole peak, however it's drawn: one column wide, a flat top (from either of its columns, or one short of
+    // it), a vertical edge on either side, a shoulder on the way down, a wide peak, and Line at peak minimum's flat
+    // floor, which it never runs along.
+    XCTAssertEqual(PeakHold.linePiece([100, 100, 50, 100, 100], around: 2), 1...3, "one column")
+    XCTAssertEqual(PeakHold.linePiece([100, 80, 50, 80, 100], around: 2), 0...4)
+    let flat: [Int?] = [200, 150, 100, 100, 100, 150, 200]
+    for i in 1...5 { XCTAssertEqual(PeakHold.linePiece(flat, around: i), 0...6, "a flat top, from column \(i)") }
+    XCTAssertEqual(PeakHold.linePiece([200, 200, 60, 60, 200, 200], around: 2), 1...4, "vertical edges")
+    XCTAssertEqual(PeakHold.linePiece([200, 200, 60, 90, 120, 200], around: 2), 1...5, "one vertical")
+    XCTAssertEqual(PeakHold.linePiece([200, 150, 150, 120, 150, 200], around: 3), 0...5, "a shoulder")
+    XCTAssertEqual(PeakHold.linePiece([250, 250, 250, 200, 250, 250, 250], around: 3), 2...4, "not the floor")
+    let wide = (0..<41).map { Optional(250 - Int(150 * exp(-pow(Double($0 - 20) / 6, 2)))) }
+    XCTAssertEqual(PeakHold.linePiece(wide, around: 20), 6...34, "a wide peak, down to where its tails meet the floor")
+    XCTAssertEqual(PeakHold.linePiece(wide, around: 19), 6...34)
+  }
+
+  /// A label leaving draws its kept peak where it stands above the line drawn now, its ends on that line: out of it
+  /// and into it again, wherever the line is now, the kept valleys above it included, at its start and as the line
+  /// changes while it fades. Where the kept peak stands nowhere above the line, nothing.
+  func testALeavingPeakGrowsOutOfTheLineAsItIsNow() {
+    let kept = PeakHold.LineKept(start: 10, rows: [180, 150, 100, 60, 100, 150, 180])
+    func check(_ current: [Int?], _ message: String, file: StaticString = #filePath, line: UInt = #line) {
+      let runs = PeakHold.standing(kept, over: current)
+      guard let first = runs.first?.first, let last = runs.last?.last else {
+        return XCTFail("\(message): nothing drawn", file: file, line: line)
+      }
+      XCTAssertEqual(first.row, current[first.i], "\(message): out of the line", file: file, line: line)
+      XCTAssertEqual(last.row, current[last.i], "\(message): into it again", file: file, line: line)
+      XCTAssertEqual(runs.flatMap { $0 }.map(\.row).min(), 60, "\(message): its top", file: file, line: line)
+      for p in runs.flatMap({ $0 }) {
+        XCTAssertLessThanOrEqual(p.row, current[p.i] ?? .max, "\(message): never under the line", file: file, line: line)
+      }
+    }
+    // The floor gone lower since: the kept valleys (180) above it, joined down to it either side.
+    let lower = [Int?](repeating: 250, count: 30)
+    check(lower, "valleys above the line")
+    XCTAssertEqual(PeakHold.standing(kept, over: lower).first?.first?.i, 9, "the column before the kept rows")
+    XCTAssertEqual(PeakHold.standing(kept, over: lower).last?.last?.i, 17, "the column after")
+    // The floor higher than the kept valleys: out of it where the kept line rises above it.
+    let higher = [Int?](repeating: 140, count: 30)
+    check(higher, "a higher floor")
+    XCTAssertEqual(PeakHold.standing(kept, over: higher).first?.first?.i, 11)
+    XCTAssertEqual(PeakHold.standing(kept, over: higher).last?.last?.i, 15)
+    // As the line changes while it fades: a slope under it, then a signal beside it.
+    check((0..<30).map { Optional(260 - 4 * $0) }, "a sloping line")
+    var beside = lower
+    for i in 15...18 { beside[i] = 120 }
+    check(beside, "a new signal on its right side")
+    // At the graph's edges: straight up out of the line at its first column, and down into it at its last.
+    let edge = PeakHold.LineKept(start: 0, rows: [130, 112, 107, 131, 151])
+    let low = [Int?](repeating: 200, count: 5)
+    let runs = PeakHold.standing(edge, over: low).flatMap { $0 }
+    XCTAssertEqual(runs.first.map { [$0.i, $0.row] }, [0, 200], "out of the line at the left edge")
+    XCTAssertEqual(runs.last.map { [$0.i, $0.row] }, [4, 200], "into it at the right edge")
+    XCTAssertEqual(runs.dropFirst().first.map { [$0.i, $0.row] }, [0, 130])
+    // The peak itself back on the line: nothing of its own.
+    var back = lower
+    for (k, row) in kept.rows.enumerated() { back[10 + k] = row }
+    XCTAssertTrue(PeakHold.standing(kept, over: back).isEmpty)
   }
 
   /// A GIF's label leaving keeps its piece of the held line, dissolving with it beneath the line drawn now.
@@ -140,7 +199,7 @@ final class LabelWashTests: XCTestCase {
     let scale = GraphScale(level0: 10, perRow: -10.0 / 29, start: 902_000_000, stop: 928_000_000)
     let flat = [Int?](repeating: 250, count: 450)
     var bump = flat
-    for d in -6...6 { bump[300 - 30 + d] = 200 + abs(d) * 8 }
+    for d in -6...6 { bump[300 - 30 + d] = 200 + max(0, abs(d) - 1) * 8 }  // a flat top, three columns
     var peak = PeakHold.Peak(column: 300, row: 200, time: t0)
     peak.number = 1
     peak.frequency = scale.frequency(column: 300, of: graph)
@@ -157,7 +216,15 @@ final class LabelWashTests: XCTestCase {
       let drawn = PeakPicture.DrawnLabels()
       _ = picture.pixels(for: state(bump, [peak]), drawn: drawn)
       let label = try XCTUnwrap(drawn.byNumber[1])
-      XCTAssertFalse(label.line.isEmpty)
+      // The whole peak, both sides of its flat top, drawn out of the flat line now and into it again.
+      let line = try XCTUnwrap(label.line)
+      let runs = PeakHold.standing(line, over: flat)
+      let points = runs.flatMap { $0 }
+      XCTAssertEqual(points.map(\.row).min(), 200, "its top")
+      XCTAssertEqual(points.first?.row, 250, "out of the line now")
+      XCTAssertEqual(points.last?.row, 250, "into it again")
+      XCTAssertLessThan(points.first?.i ?? 999, 270 - 6, "left of its peak")
+      XCTAssertGreaterThan(points.last?.i ?? 0, 270 + 6, "right of it")
       // Its peak gone from the held line too: the line is flat there now.
       let gone = state(flat, [])
       let none = picture.pixels(for: gone)
