@@ -303,7 +303,8 @@ final class BandListWindow: NSObject, NSWindowDelegate {
 }
 
 /// A button of a band's row that's an icon alone: filled under the pointer and darker while pressed, as the app's own
-/// buttons are.
+/// buttons are. The pointer is followed by AppKit's tracking (`PointerTracking`): in a list's rows SwiftUI's
+/// `onHover` never fires.
 private struct RowIconStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View { Styled(configuration: configuration) }
 
@@ -320,8 +321,37 @@ private struct RowIconStyle: ButtonStyle {
           RoundedRectangle(cornerRadius: 6)
             .fill(
               Color(nsColor: configuration.isPressed ? Look.pressed : hovering && enabled ? Look.hover : .clear)))
-        .onHover { hovering = $0 }
+        .background(PointerTracking(over: $hovering))
     }
+  }
+}
+
+/// Says when the pointer comes over a view and leaves it, by a tracking area as AppKit's own controls and tooltips
+/// have. It takes no clicks.
+private struct PointerTracking: NSViewRepresentable {
+  @Binding var over: Bool
+
+  func makeNSView(context: Context) -> Tracker {
+    let tracker = Tracker()
+    tracker.changed = { over = $0 }
+    return tracker
+  }
+
+  func updateNSView(_ tracker: Tracker, context: Context) { tracker.changed = { over = $0 } }
+
+  final class Tracker: NSView {
+    var changed: (Bool) -> Void = { _ in }
+
+    override func updateTrackingAreas() {
+      super.updateTrackingAreas()
+      trackingAreas.forEach(removeTrackingArea)
+      addTrackingArea(
+        NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { changed(true) }
+    override func mouseExited(with event: NSEvent) { changed(false) }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
   }
 }
 
