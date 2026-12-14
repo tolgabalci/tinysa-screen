@@ -318,6 +318,8 @@ final class ScreenView: NSView {
     drawPeaks()
   }
   func labelShowsAgain(_ gone: NewLabels.Gone) -> Bool { peaks.showsAgain(gone) }
+  /// Whether label `id`, leaving, gave way to a new peak under it (`PeakOverlay.gaveWay`).
+  func labelGaveWay(_ id: Int) -> Bool { peaks.gaveWay(id) }
 
   #if DEBUG
     /// The peaks' clock, and their labels leaving: whether each fades, and how many pieces of the line they keep, at

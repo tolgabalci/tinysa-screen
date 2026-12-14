@@ -295,7 +295,8 @@
       }
       let labels = Labels()
       let hold = PeakHold(readsLabels: false)
-      hold.window = 300
+      // Peak hold time 300 s, or TINYSA_SCREEN_SHOWCASE_HOLD's seconds (10: labels leave every few seconds).
+      hold.window = environment["TINYSA_SCREEN_SHOWCASE_HOLD"].flatMap(Double.init) ?? 300
       hold.peakCount = count
       func step(_ i: Int) {
         guard i < frames.count else { return typing() }

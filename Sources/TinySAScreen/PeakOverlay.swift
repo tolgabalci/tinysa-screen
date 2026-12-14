@@ -106,7 +106,8 @@ final class PeakOverlay {
       ghosts = [:]
       return LabelChanges()
     }
-    let peaks = state.peaks
+    // With Labels, a signal's tips are one label, and one for its sounds (`PeakHold.forLabels`).
+    let peaks = (readouts == .labels ? PeakHold.forLabels(state) : state).peaks
     nearby = PeakLog.nearby(state.graph)
     let picture = newLabels.next(
       peaks, nearby: nearby, continuing: continuing, now: moment, clock: now, lasting: wash.total,
@@ -116,6 +117,7 @@ final class PeakOverlay {
     // One back is itself again, and one gone with its hold (another span, Clear Peaks) goes at once.
     let shownIDs = Set(picture.ids.values)
     ghosts = ghosts.filter { !shownIDs.contains($0.key) && !$0.value.over(at: now) }
+    gaveWay.formIntersection(ghosts.keys)
     if continuing {
       for label in picture.leftLabels {
         guard let look = drawn[label.id] else { continue }
@@ -238,6 +240,26 @@ final class PeakOverlay {
 
   /// The time washes and fades go by: Core Animation's (tests move their own on).
   var clock: () -> CFTimeInterval = CACurrentMediaTime
+
+  /// Labels leaving that gave way to a new peak under them, fading out over `givingWay`, their leave sounds left out.
+  private var gaveWay = Set<Int>()
+  nonisolated static let givingWay: TimeInterval = 0.3
+
+  /// Whether label `id`, leaving, gave way to a new peak under it: its leave sound is left out (`PeakSounds`).
+  func gaveWay(_ id: Int) -> Bool { gaveWay.contains(id) }
+
+  /// A path's runs of points, in order (a piece of the line: a run from each move, through its lines).
+  static func runs(of path: CGPath) -> [[CGPoint]] {
+    var runs: [[CGPoint]] = []
+    path.applyWithBlock { element in
+      switch element.pointee.type {
+      case .moveToPoint: runs.append([element.pointee.points[0]])
+      case .addLineToPoint: if runs.isEmpty { runs.append([]) }; runs[runs.count - 1].append(element.pointee.points[0])
+      default: break
+      }
+    }
+    return runs
+  }
 
   /// The labels leaving, by their own numbers, and every label's look as last drawn.
   private var ghosts: [Int: Ghost] = [:]
@@ -392,6 +414,8 @@ final class PeakOverlay {
   /// The hold over the picture in `rect`, `scale` points to the screen's pixel, drawn only over the screen's first
   /// `across` pixels from its left (all of it when nil): none over the analyzer's keypad, the graph left of its menu.
   func show(_ state: PeakHold.State?, in rect: CGRect, scale: CGFloat, contentsScale: CGFloat, across: Int? = nil) {
+    // With Labels, a signal's tips are one label (`PeakHold.forLabels`).
+    let state = readouts == .labels ? state.map(PeakHold.forLabels) : state
     self.state = state
     CATransaction.begin()
     CATransaction.setDisableActions(true)
@@ -472,26 +496,59 @@ final class PeakOverlay {
       let padding = 2 * scale + (Self.labelEdge - 1)
       // A label added by hand: filled in the labels' colour, its words black, or white where that reads better.
       let onFill = PeakColor.words(on: labelColor)
-      let texts = state.peaks.map {
-        text(
-          $0.label(hours24: hours24, unit: state.unit).joined(separator: "\n"), font: font,
-          color: $0.byHand ? onFill : .white, contentsScale: contentsScale, centred: true)
+      // Each in every form it may take: whole, and smaller where it doesn't fit whole near its peak.
+      let forms = PeakLabels.forms
+      let wholes = state.peaks.map { $0.label(hours24: hours24, unit: state.unit) }
+      let formTexts = state.peaks.indices.map { k in
+        forms.map { form in
+          text(
+            PeakLabels.lines(wholes[k], in: form).joined(separator: "\n"), font: font,
+            color: state.peaks[k].byHand ? onFill : .white, contentsScale: contentsScale, centred: true)
+        }
       }
-      let sizes = texts.map { text in
-        let size = text.preferredFrameSize()
-        return CGSize(width: size.width + 2 * padding, height: size.height + 2 * padding)
+      let sizes = formTexts.indices.map { k in
+        zip(forms, formTexts[k]).map { form, text in
+          let size = text.preferredFrameSize()
+          return CGSize(width: size.width + 2 * padding, height: size.height + 2 * padding)
+        }
       }
-      let (tops, places) = place(sizes, for: state, scale: scale, gap: PeakLabels.labelGap, memory: labelMemory)
+      // New labels keep clear of those leaving, waiting for their sound or fading (`PeakLabels.Taken`), in the
+      // picture's top-down points.
+      // One over a peak's top now gives way: no label of that peak could keep clear of it. It fades out quickly with
+      // its piece of the line, its leave sound left out (`gaveWay`), and is gone for the labels from its fade's start.
+      let now = clock()
+      func inPicture(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x - rect.minX, y: rect.maxY - point.y) }
+      let peakTops = state.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
+      var taken: [PeakLabels.Taken] = []
+      for (id, ghost) in ghosts where !ghost.over(at: now) && !gaveWay.contains(id) {
+        let f = ghost.look.frame
+        let spot = PeakLabels.Taken(
+          rect: CGRect(x: f.minX - rect.minX, y: rect.maxY - f.maxY, width: f.width, height: f.height),
+          arrow: ghost.look.arrow.map { (inPicture($0.0), inPicture($0.1)) },
+          line: ghost.look.line.map { Self.runs(of: $0).map { $0.map(inPicture) } } ?? [])
+        if spot.covers(peakTops, gap: CGFloat(PeakLabels.labelGap) * scale) {
+          gaveWay.insert(id)
+          startFade(id, Self.fade(lasting: Self.givingWay))
+        } else {
+          taken.append(spot)
+        }
+      }
+      let (tops, places, chosen) = place(
+        sizes, forms, for: state, scale: scale, gap: PeakLabels.labelGap, memory: labelMemory, taken: taken)
+      // Each label in the form it takes.
+      let texts = zip(formTexts, chosen).map { texts, form in texts[forms.firstIndex(of: form) ?? 0] }
+      let words = state.peaks.indices.map { k in
+        PeakLabels.lines(wholes[k], in: chosen[k]).joined(separator: "\n")
+      }
       // Labels leaving, beneath the others, the layout not counting them (`Ghost`).
       drawGhosts(font: font, padding: padding, scale: scale, contentsScale: contentsScale)
       drawn = [:]
-      for (peak, (place, top)) in zip(state.peaks, zip(places, tops)) {
+      for (k, (peak, (place, top))) in zip(state.peaks, zip(places, tops)).enumerated() {
         guard let id = ids[peak.number] else { continue }
         let r = place.rect
         drawn[id] = Ghost.Look(
           frame: CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height),
-          words: peak.label(hours24: hours24, unit: state.unit).joined(separator: "\n"), byHand: peak.byHand,
-          arrow: place.arrowStart.map { (inLayer($0), inLayer(top)) },
+          words: words[k], byHand: peak.byHand, arrow: place.arrowStart.map { (inLayer($0), inLayer(top)) },
           dim: newLabels.waitingNumbers.contains(peak.number), line: linePiece(peak, state, point))
       }
       // A label new and waiting for its sound: its box solid, its edge, arrow and words faint till the sound.
@@ -531,7 +588,8 @@ final class PeakOverlay {
       let size = tag.preferredFrameSize()
       return CGSize(width: size.width + 4 * scale, height: size.height)
     }
-    let (tops, places) = place(sizes, for: state, scale: scale, gap: PeakLabels.tagGap, memory: tagMemory)
+    let (tops, places, _) = place(
+      sizes.map { [$0] }, [.full], for: state, scale: scale, gap: PeakLabels.tagGap, memory: tagMemory)
     // Tags leaving, beneath the others, as labels leave (`Ghost`).
     drawGhosts(font: font, padding: 0, scale: scale, contentsScale: contentsScale)
     drawn = [:]
@@ -596,8 +654,9 @@ final class PeakOverlay {
   /// peak's first, inside the graph, off the held line and the other tops where they can, each where it was last frame
   /// unless it must move (`memory`).
   private func place(
-    _ sizes: [CGSize], for state: PeakHold.State, scale: CGFloat, gap: Int, memory: LabelMemory
-  ) -> (tops: [CGPoint], places: [PeakLabels.Place]) {
+    _ sizes: [[CGSize]], _ forms: [PeakLabels.Form], for state: PeakHold.State, scale: CGFloat, gap: Int,
+    memory: LabelMemory, taken: [PeakLabels.Taken] = []
+  ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form]) {
     let tops = state.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
     // Inside the graph, a few pixels clear of the left panel's words, whose lines run up to the graph.
     let inset = CGFloat(PeakLabels.panelClearance)
@@ -621,11 +680,13 @@ final class PeakOverlay {
     let others = PeakHold.unlabelled(in: state).map {
       CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale)
     }
-    let places = PeakLabels.place(
-      sizes, at: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
-      previous: memory.previous(for: state), others: others, words: words)
-    memory.remember(places, for: state)
-    return (tops, places)
+    let formed = PeakLabels.place(
+      forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
+      previous: memory.previous(for: state), previousForms: memory.previousForms(for: state), others: others,
+      words: words, around: taken)
+    let places = formed.map(\.place)
+    memory.remember(places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
+    return (tops, places, formed.map(\.form))
   }
 
   /// A ring in the Mac's accent colour around a peak's top, for a row of the list (highlighted, or under the pointer).

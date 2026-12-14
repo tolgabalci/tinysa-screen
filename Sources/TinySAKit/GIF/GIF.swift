@@ -345,8 +345,10 @@ public enum GIF {
         // Labels leaving fade in every way the peaks show, as tags too; new ones wash as labels.
         if let fadeOut {
           if state != peaks.state {
+            // With Labels, a signal's tips are one label (`PeakHold.forLabels`), as the picture draws them.
+            let labelled = state.map { peakPicture.look.readouts == .labels ? PeakHold.forLabels($0) : $0 }
             let picture = newLabels.next(
-              state?.peaks ?? [], nearby: state.map { PeakLog.nearby($0.graph) } ?? 0, continuing: k > 0,
+              labelled?.peaks ?? [], nearby: state.map { PeakLog.nearby($0.graph) } ?? 0, continuing: k > 0,
               now: event.caption.clock, clock: event.time, lasting: wash?.total ?? 0)
             washStarts = picture.washes
             for label in picture.leftLabels {

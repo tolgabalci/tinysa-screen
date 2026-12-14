@@ -12,14 +12,15 @@ final class PeakAccentTests: XCTestCase {
   private let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
 
   /// A hold with peaks at these columns, numbered from 1.
-  private func state(columns: [Int] = [120, 220, 320, 420]) -> PeakHold.State {
+  /// Peaks at `columns`, each `apart` seconds after the one before.
+  private func state(columns: [Int] = [120, 220, 320, 420], apart: Double = 1) -> PeakHold.State {
     let graph = Graph(left: 30, right: 480, top: 0, bottom: 290, gridRows: Array(stride(from: 0, through: 290, by: 29)))
     let scale = GraphScale(level0: 10, perRow: -10.0 / 29, start: 902_000_000, stop: 928_000_000)
     var rows = [Int?](repeating: 250, count: 450)
     var peaks: [PeakHold.Peak] = []
     for (i, column) in columns.enumerated() {
       for d in -6...6 { rows[column - 30 + d] = 150 + abs(d) * 8 }
-      var peak = PeakHold.Peak(column: column, row: 150, time: start.addingTimeInterval(Double(i)))
+      var peak = PeakHold.Peak(column: column, row: 150, time: start.addingTimeInterval(Double(i) * apart))
       peak.number = i + 1
       peak.frequency = scale.frequency(column: column, of: graph)
       peak.level = scale.level(atRow: 150)
@@ -283,8 +284,9 @@ final class PeakAccentTests: XCTestCase {
     overlay.readouts = .labels
     overlay.labelColor = PeakColor.orange.color
     XCTAssertEqual(overlay.markAlpha, 0.8, accuracy: 0.001)
-    // Peaks so close that labels must move aside, with arrows to their peaks.
-    let all = drawn(overlay, state(columns: [200, 214, 228, 242, 256]))
+    // Peaks so close that labels must move aside, with arrows to their peaks: five signals, begun seconds apart (two
+    // that read the same megahertz within a second would be one label).
+    let all = drawn(overlay, state(columns: [200, 214, 228, 242, 256], apart: 2))
     let labels = all.filter { $0.borderWidth == 2 }
     XCTAssertEqual(labels.count, 5)
     for label in labels {

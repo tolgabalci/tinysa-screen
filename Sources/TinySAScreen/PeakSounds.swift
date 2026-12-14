@@ -263,6 +263,8 @@ final class PeakSounds {
   private func holds(_ event: PeakSoundQueue.Event) -> Bool {
     guard let view else { return true }
     if event.enter { return view.labelShows(event.label) }
+    // One that gave way to a new peak under it has gone already, seen: its leave sound is left out.
+    guard !view.labelGaveWay(event.label) else { return false }
     guard let label = gone[event.label] else { return true }
     return !view.labelOnGraph(event.label) && !view.labelShowsAgain(label)
   }

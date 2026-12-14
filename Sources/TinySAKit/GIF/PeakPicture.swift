@@ -247,6 +247,21 @@ struct PeakPicture {
     drawn: DrawnLabels? = nil
   ) -> [UInt32] {
     var pixels = [UInt32](repeating: 0, count: width * height)
+    // With Labels, a signal's tips are one label (`PeakHold.forLabels`), and a label leaving over a peak's top now
+    // goes at once, its piece of the line with it, as no label of that peak could keep clear of it.
+    let labelled = PeakHold.forLabels(state)
+    let tops = labelled.peaks.map { peak -> CGPoint in
+      let top = center(peak.column, peak.row)
+      return CGPoint(x: top.x, y: top.y)
+    }
+    func spot(_ label: Leaving) -> PeakLabels.Taken {
+      PeakLabels.Taken(
+        rect: label.drawn.rect, arrow: label.drawn.arrow,
+        line: label.drawn.line.map { $0.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) } })
+    }
+    let leaving =
+      look.readouts == .labels
+      ? leaving.filter { !spot($0).covers(tops, gap: CGFloat(PeakLabels.labelGap * scale)) } : leaving
     // The leaving labels' pieces of the held line beneath it, so a new signal there stays on top.
     for label in leaving { dissolve(label, line: true, into: &pixels) }
     drawLine(state, into: &pixels)
@@ -256,8 +271,13 @@ struct PeakPicture {
       drawTags(state, memory: memory, drawn: drawn, into: &pixels)
       if look.readouts == .box { drawReadouts(state, into: &pixels) }
     case .labels:
-      for label in leaving { dissolve(label, into: &pixels) }
-      drawLabels(state, memory: memory, washes: washes, drawn: drawn, into: &pixels)
+      // New labels keep clear of those leaving (`PeakLabels.Taken`).
+      var taken: [PeakLabels.Taken] = []
+      for label in leaving {
+        dissolve(label, into: &pixels)
+        if label.shown > 0 { taken.append(spot(label)) }
+      }
+      drawLabels(labelled, memory: memory, washes: washes, drawn: drawn, taken: taken, into: &pixels)
     }
     return pixels
   }
@@ -448,9 +468,9 @@ struct PeakPicture {
   /// Each peak's label by it (above it, where there's room), inside the graph.
   private func drawLabels(
     _ state: PeakHold.State, memory: LabelMemory?, washes: [Int: Double] = [:], drawn: DrawnLabels? = nil,
-    into pixels: inout [UInt32]
+    taken: [PeakLabels.Taken] = [], into pixels: inout [UInt32]
   ) {
-    let layout = labelLayout(state, memory: memory)
+    let layout = labelLayout(state, memory: memory, taken: taken)
     if let drawn {
       drawn.byNumber = [:]
       for (k, peak) in state.peaks.enumerated() {
@@ -505,26 +525,33 @@ struct PeakPicture {
     _ state: PeakHold.State, memory: LabelMemory? = nil
   ) -> (numbers: [String], tops: [CGPoint], places: [PeakLabels.Place]) {
     let numbers = state.peaks.map { "\($0.number)" }
-    let sizes = numbers.map { CGSize(width: measure($0) + 4 * scale, height: lineHeight) }
-    let (tops, places) = place(sizes, for: state, gap: PeakLabels.tagGap, memory: memory)
+    let sizes = numbers.map { [CGSize(width: measure($0) + 4 * scale, height: lineHeight)] }
+    let (tops, places, _) = place(sizes, [.full], for: state, gap: PeakLabels.tagGap, memory: memory)
     return (numbers, tops, places)
   }
 
   /// The peaks' labels, their words, their peaks' tops and where they go, in the picture's pixels.
   func labelLayout(
-    _ state: PeakHold.State, memory: LabelMemory? = nil
+    _ state: PeakHold.State, memory: LabelMemory? = nil, taken: [PeakLabels.Taken] = []
   ) -> (lines: [[String]], tops: [CGPoint], places: [PeakLabels.Place], padding: Int) {
     // The words as far from the edge's inside as they were from a one-pixel edge.
     let padding = 2 * scale + (labelEdge - 1)
     let labels = state.peaks.map {
       $0.label(locale: locale, timeZone: timeZone, hours24: look.hours24, unit: state.unit)
     }
-    let sizes = labels.map { lines in
-      CGSize(
-        width: (lines.map(measure).max() ?? 0) + 2 * padding, height: lines.count * lineHeight + 2 * padding)
+    // Each in every form it may take: whole, and smaller where it doesn't fit whole near its peak.
+    let forms = PeakLabels.forms
+    let sizes = labels.indices.map { k in
+      forms.map { form in
+        let lines = PeakLabels.lines(labels[k], in: form)
+        return CGSize(
+          width: (lines.map(measure).max() ?? 0) + 2 * padding, height: lines.count * lineHeight + 2 * padding)
+      }
     }
-    let (tops, places) = place(sizes, for: state, gap: PeakLabels.labelGap, memory: memory)
-    return (labels, tops, places, padding)
+    let (tops, places, chosen) = place(
+      sizes, forms, for: state, gap: PeakLabels.labelGap, memory: memory, taken: taken)
+    let lines = labels.indices.map { PeakLabels.lines(labels[$0], in: chosen[$0]) }
+    return (lines, tops, places, padding)
   }
 
   /// Where boxes of `sizes` go, one for each of `state`'s peaks, in the picture's pixels, and the peaks' tops: as
@@ -532,8 +559,9 @@ struct PeakPicture {
   /// graph, off the held line and the other tops where they can, each where it went in the picture before unless it
   /// must move (`memory`).
   private func place(
-    _ sizes: [CGSize], for state: PeakHold.State, gap: Int, memory: LabelMemory?
-  ) -> (tops: [CGPoint], places: [PeakLabels.Place]) {
+    _ sizes: [[CGSize]], _ forms: [PeakLabels.Form], for state: PeakHold.State, gap: Int, memory: LabelMemory?,
+    taken: [PeakLabels.Taken] = []
+  ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form]) {
     let tops = state.peaks.map { peak in
       let top = center(peak.column, peak.row)
       return CGPoint(x: top.x, y: top.y)
@@ -561,11 +589,13 @@ struct PeakPicture {
       let top = center(peak.column, peak.row)
       return CGPoint(x: top.x, y: top.y)
     }
-    let places = PeakLabels.place(
-      sizes, at: tops, order: order, within: graph, gap: CGFloat(gap * scale), trace: trace,
-      previous: memory?.previous(for: state) ?? [], others: others, words: words)
-    memory?.remember(places, for: state)
-    return (tops, places)
+    let formed = PeakLabels.place(
+      forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap * scale), trace: trace,
+      previous: memory?.previous(for: state) ?? [], previousForms: memory?.previousForms(for: state) ?? [],
+      others: others, words: words, around: taken)
+    let places = formed.map(\.place)
+    memory?.remember(places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
+    return (tops, places, formed.map(\.form))
   }
 
   /// A line in the labels' colour from a label to its peak's top, its head there.
