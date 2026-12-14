@@ -1626,8 +1626,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       guard let self else { return }
       self.overLimitAlert = nil
       guard settable, response == .alertFirstButtonReturn else { return }
+      // Asked again as it's clicked: the hold may have begun while the message showed (it opened at launch, before the
+      // hold acted), and set more than the button's. Set by hand under it, the button's level was the user's to the
+      // hold, which left it there, lower than its own, after the app quit.
+      let holding = self.attenuationHold.held != nil
+      guard
+        Self.setsOnClick(
+          settable: self.status.settable && self.programLock == nil && self.status.feeder == nil, lna: message.lna,
+          holding: holding)
+      else {
+        return self.view.flash(
+          holding
+            ? "The attenuation was left to the Attenuation hold, which raised it while the message showed."
+            : "The attenuation wasn't set, as the app can't set the tinySA now.",
+          for: 6)
+      }
       self.setAttenuation(message.sets)
     }
+  }
+
+  /// Whether a click on the message's attenuation button sets it: asked as it's clicked, as when the message opened
+  /// (`offersAttenuation`), so the button never sets less under the attenuation hold that began meanwhile.
+  nonisolated static func setsOnClick(settable: Bool, lna: Bool, holding: Bool) -> Bool {
+    offersAttenuation(settable: settable, lna: lna, holding: holding)
   }
 
   /// Whether the message over the input's limit offers its attenuation button: where the app may set the analyzer,
