@@ -164,9 +164,11 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   sight. Peaks that would read alike, at the same MHz and dBm, get one label, with the time the signal began.
 - **Labels leaving** stay where they were and fade out whole, box, words and arrow, beneath the labels shown, so you
   have a moment to see what left. The graph can show a few more labels than Number of peaks while they fade. A label
-  that comes back as it fades is itself again. With the sounds off, in Replay and in recordings it fades from the moment
-  it leaves, over as long as a new label's light takes (4 s, and less in Replay and GIFs played faster, down to 2 s at
-  20×). A GIF dissolves it, its pixels thinning out, which keeps its colours.
+  missing from the graph for two sweeps or less, and never less than a second and a half, hasn't left: it's itself as it
+  comes back, with no sound, so a slow sweep's blink is never a leave. A label that comes back as it fades is itself
+  again. With the sounds off, in Replay and in recordings it fades from the moment it leaves, over as long as a new
+  label's light takes (4 s, and less in Replay and GIFs played faster, down to 2 s at 20×). A GIF dissolves it, its
+  pixels thinning out, which keeps its colours.
 - **Sounds**: with Peak sounds on, a sound for each label that comes on the graph and another for each that leaves, one
   at a time, so you hear and see each together. They follow the labels, never the side list. A sweep's new labels come
   first, then arrivals and departures take turns, each in the order it happened: three new labels replacing three old

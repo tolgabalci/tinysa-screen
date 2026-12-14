@@ -204,6 +204,41 @@ final class PeakSoundQueueTests: XCTestCase {
   }
 
   /// Labels that come in one picture are one sound: the picture's `new`, however many.
+  /// A label may be gone two sweeps and come back as itself, never less than 1.5 s: at half-second sweeps 1.5 s, at
+  /// 5 s sweeps 10 s, so a label missing from one slow sweep stays itself, with no sound.
+  func testALabelsGraceFollowsTheSweeps() {
+    func run(sweep: TimeInterval) -> (back: TimeInterval, gone: Int, new: Set<Int>) {
+      var labels = NewLabels()
+      let a = peak(1, column: 100, time: 0)
+      let b = peak(2, column: 300, time: 0)
+      _ = labels.next([a, b], nearby: 7, continuing: false, now: t0, since: t0, sweep: t0)
+      for k in 1...4 {
+        _ = labels.next([a, b], nearby: 7, now: t0 + Double(k) * sweep, since: t0, sweep: t0 + Double(k) * sweep)
+      }
+      // One sweep without label 2, then back.
+      var gone = 0
+      _ = labels.next([a], nearby: 7, now: t0 + 5 * sweep, since: t0, sweep: t0 + 5 * sweep)
+      gone += labels.gone(now: t0 + 5.9 * sweep)
+      let back = labels.next([a, b], nearby: 7, now: t0 + 6 * sweep, since: t0, sweep: t0 + 6 * sweep)
+      gone += back.gone + labels.gone(now: t0 + 20 * sweep)
+      return (labels.back, gone, back.new)
+    }
+    let quick = run(sweep: 0.54)
+    XCTAssertEqual(quick.back, 1.5, "half-second sweeps: unchanged")
+    XCTAssertEqual(quick.gone, 0)
+    let slow = run(sweep: 5)
+    XCTAssertEqual(slow.back, 10, accuracy: 1e-9, "two 5 s sweeps")
+    XCTAssertEqual(slow.gone, 0, "a slow sweep's blink isn't a leave")
+    XCTAssertEqual(slow.new, [], "nor a new label")
+    // Gone longer than two slow sweeps: it went.
+    var labels = NewLabels()
+    let a = peak(1, column: 100, time: 0)
+    for k in 0...4 { _ = labels.next([a], nearby: 7, continuing: k > 0, now: t0 + Double(k) * 5, since: t0, sweep: t0 + Double(k) * 5) }
+    _ = labels.next([], nearby: 7, now: t0 + 25, since: t0, sweep: t0 + 25)
+    XCTAssertEqual(labels.gone(now: t0 + 34.9), 0)
+    XCTAssertEqual(labels.gone(now: t0 + 35), 1)
+  }
+
   func testLabelsThatComeAndGoTogetherAreOnePicture() {
     var labels = NewLabels()
     let old = [peak(1, column: 40, time: -100), peak(2, column: 200, time: -50)]
@@ -217,7 +252,8 @@ final class PeakSoundQueueTests: XCTestCase {
     XCTAssertEqual(leaving.leftLabels.map(\.column).sorted(), [200, 300, 400], "told as they leave, for a ping's cut")
     XCTAssertTrue(leaving.leftLabels.allSatisfy { $0.at == t0 + 2 })
     XCTAssertEqual(leaving.gone, 0)
-    XCTAssertEqual(labels.leaving, t0 + 2 + NewLabels.back)
+    XCTAssertEqual(labels.leaving, t0 + 2 + labels.back)
+    XCTAssertEqual(labels.back, 1.5, "no sweeps known: the least")
     XCTAssertEqual(labels.gone(now: t0 + 3), 0, "may come back")
     XCTAssertEqual(labels.gone(now: t0 + 3.5), 3, "one old and two of the three, together")
     XCTAssertNil(labels.leaving)

@@ -344,6 +344,7 @@ public enum GIF {
         var leaving: [PeakPicture.Leaving] = []
         // Labels leaving fade in every way the peaks show, as tags too; new ones wash as labels.
         if let fadeOut {
+          newLabels.noteSweep(state?.sweep)  // every picture's, though most change no label
           if state != peaks.state {
             // With Labels, a signal's tips are one label (`PeakHold.forLabels`), as the picture draws them.
             let labelled = state.map { peakPicture.look.readouts == .labels ? PeakHold.forLabels($0) : $0 }

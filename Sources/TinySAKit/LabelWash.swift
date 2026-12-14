@@ -84,9 +84,33 @@ public struct LabelWash: Hashable, Sendable {
 /// reader's channels, five labels always on the screen, a new label's wash passed to an older label within a picture or
 /// two, and a signal whose label came back on its row went unwashed (1.8.0).
 public struct NewLabels: Sendable {
-  /// How long a label may be gone and come back as itself, its wash going on: a sweep without it. One gone longer is
-  /// seen to go, and is new when it comes back.
-  public static let back: TimeInterval = 1.5
+  /// How long a label may be gone and come back as itself, its wash going on: two sweeps, so a sweep without it is
+  /// always covered, however slow the sweeps (`sweepTime`), and never less than `leastBack`. One gone longer is seen
+  /// to go, its leave sound playing, and is new when it comes back.
+  public var back: TimeInterval { max(Self.leastBack, 2 * (sweepTime ?? 0)) }
+  /// The least `back`: at the sweeps of half a second or so most spans take, a sweep without it and some.
+  public static let leastBack: TimeInterval = 1.5
+  /// A sweep's length now, from the pictures' own sweeps (`noteSweep`): the middle of the latest few, nil before two.
+  public var sweepTime: TimeInterval? {
+    guard !sweepLengths.isEmpty else { return nil }
+    return sweepLengths.sorted()[sweepLengths.count / 2]
+  }
+  private var lastSweep: Date?
+  private var sweepLengths: [TimeInterval] = []
+
+  /// A picture's sweep (`PeakHold.State.sweep`), when the analyzer drew it: in the window's time, or a replay's or a
+  /// GIF's recording's, as `now` is.
+  public mutating func noteSweep(_ sweep: Date?) {
+    guard let sweep, sweep != lastSweep else { return }
+    if let lastSweep {
+      let length = sweep.timeIntervalSince(lastSweep)
+      if length > 0, length < 60 {
+        sweepLengths.append(length)
+        if sweepLengths.count > 7 { sweepLengths.removeFirst() }
+      }
+    }
+    lastSweep = sweep
+  }
   /// The last picture's labels.
   private var last: [Seen] = []
   /// The labels that left in the last `back` seconds: when each left, and when its wash began.
@@ -143,13 +167,14 @@ public struct NewLabels: Sendable {
 
   /// When the next label that left will be gone for good, unless it comes back first (`gone`); nil while none is
   /// away.
-  public var leaving: Date? { left.map { $0.at.addingTimeInterval(Self.back) }.min() }
+  public var leaving: Date? { left.map { $0.at.addingTimeInterval(back) }.min() }
 
   /// The labels that went away for good by `now`: gone `back` seconds or longer, not come back. Labels added by hand
   /// aren't counted.
   public mutating func goneLabels(now: Date) -> [Gone] {
-    let going = left.filter { now.timeIntervalSince($0.at) >= Self.back }
-    left = left.filter { now.timeIntervalSince($0.at) < Self.back }
+    let back = back
+    let going = left.filter { now.timeIntervalSince($0.at) >= back }
+    left = left.filter { now.timeIntervalSince($0.at) < back }
     return going.filter { !$0.label.byHand }.map {
       Gone(id: $0.label.id, column: $0.label.column, time: $0.label.time, at: $0.at)
     }
@@ -214,11 +239,13 @@ public struct NewLabels: Sendable {
   /// length, `startWash`). `continuing` false: none new, what shows taken as seen (a replay's first picture, a GIF's).
   /// `nearby`: how many columns a label moves and stays itself (`PeakLog.nearby`). `now`: when the picture is, for
   /// `back`. `since`: when the hold began (`PeakHold.State.since`). `waits`: a new label's wash waits for its sound
-  /// (`startWash`). The labels gone for good by now come with it (`goneLabels(now:)`).
+  /// (`startWash`). `sweep`: the picture's (`noteSweep`). The labels gone for good by now come with it
+  /// (`goneLabels(now:)`).
   public mutating func next(
     _ peaks: [PeakHold.Peak], nearby: Int, continuing: Bool = true, now: Date = Date(), clock: Double = 0,
-    lasting: TimeInterval = 0, since start: Date? = nil, waits: Bool = false
+    lasting: TimeInterval = 0, since start: Date? = nil, waits: Bool = false, sweep: Date? = nil
   ) -> Picture {
+    noteSweep(sweep)
     var picture = Picture()
     if let start, start != since {
       if since != nil {

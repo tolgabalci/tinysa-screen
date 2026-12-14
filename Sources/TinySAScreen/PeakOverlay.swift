@@ -111,7 +111,7 @@ final class PeakOverlay {
     nearby = PeakLog.nearby(state.graph)
     let picture = newLabels.next(
       peaks, nearby: nearby, continuing: continuing, now: moment, clock: now, lasting: wash.total,
-      since: state.since, waits: waits)
+      since: state.since, waits: waits, sweep: state.sweep)
     ids = picture.ids
     // A label leaving stays where it was and fades out whole: at once (`fade`), or with its leave sound (`startFade`).
     // One back is itself again, and one gone with its hold (another span, Clear Peaks) goes at once.
