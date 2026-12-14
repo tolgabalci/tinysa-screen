@@ -382,17 +382,33 @@ extension PeakHold {
   public struct LineKept: Equatable, Sendable {
     public var start: Int
     public var rows: [Int?]
+    /// The line's rows just beyond each valley, nearest first (`beside` of them), drawn only to join it to a peak beside
+    /// it (`line(_:keeping:)`).
+    public var left: [Int?] = []
+    public var right: [Int?] = []
 
-    public init(start: Int, rows: [Int?]) {
+    public init(start: Int, rows: [Int?], left: [Int?] = [], right: [Int?] = []) {
       self.start = start
       self.rows = rows
+      self.left = left
+      self.right = right
     }
+
+    /// How many columns beyond a valley a piece keeps: a gap of up to one fewer is joined, the last telling whether a
+    /// peak stands there.
+    public static let beside = 4
   }
 
   public static func kept(_ rows: [Int?], under peak: PeakHold.Peak, in graph: Graph, scale: GraphScale? = nil)
     -> LineKept?
   {
-    linePiece(rows, under: peak, in: graph, scale: scale).map { LineKept(start: $0.lowerBound, rows: Array(rows[$0])) }
+    linePiece(rows, under: peak, in: graph, scale: scale).map { piece in
+      func row(_ i: Int) -> Int? { rows.indices.contains(i) ? rows[i] : nil }
+      return LineKept(
+        start: piece.lowerBound, rows: Array(rows[piece]),
+        left: (1...LineKept.beside).map { row(piece.lowerBound - $0) },
+        right: (1...LineKept.beside).map { row(piece.upperBound + $0) })
+    }
   }
 
   /// What a label leaving draws of its peak over the line drawn now (`current`): the part of the kept line standing
@@ -437,19 +453,49 @@ extension PeakHold {
   /// running out does. Only the drawing keeps it: the hold, the side list and what programs read have let it go. No
   /// column the line leaves out now is drawn for it.
   ///
+  /// Between a kept peak and a peak beside it, kept too or still held, a gap of up to three columns that neither
+  /// piece has (a ripple between their valleys) is drawn where the line was, if it stood above the line now: the
+  /// line runs from one peak to the next as it did. Only rows the line drew before, and nothing beside a peak alone.
+  ///
   /// A label leaving drew its peak as a stroke of its own that faded with it, a line apart from the held line (1.8.0).
+  /// Two kept side by side, valley to valley, left the ripple between them to the line now, which dived to the noise
+  /// there and back, a V the analyzer's own traces never had (1.8.0).
   public static func line(_ rows: [Int?], keeping kept: [LineKept]) -> [Int?] {
     guard !kept.isEmpty else { return rows }
-    var rows = rows
+    var drawn = rows
     for piece in kept {
       for (k, old) in piece.rows.enumerated() {
         let i = piece.start + k
-        guard let old, rows.indices.contains(i), let now = rows[i] else { continue }
-        rows[i] = min(now, old)
+        guard let old, drawn.indices.contains(i), let now = drawn[i] else { continue }
+        drawn[i] = min(now, old)
       }
     }
-    return rows
+    // Each kept peak's gap to a peak beside it, filled where the line was. A column ends it where the line drawn
+    // stands at or above where it was (the other peak); one where the line was no higher than now, a few rows of noise
+    // apart, ends it unfilled.
+    var joined = drawn
+    for piece in kept where !piece.rows.isEmpty {
+      for (side, beyond) in [(-1, piece.left), (1, piece.right)] {
+        let edge = side < 0 ? piece.start : piece.start + piece.rows.count - 1
+        var gap: [(i: Int, row: Int)] = []
+        for (k, old) in beyond.enumerated() {
+          let i = edge + side * (k + 1)
+          guard let old, drawn.indices.contains(i), let now = drawn[i] else { break }
+          if now <= old + 1 {
+            for (j, row) in gap { joined[j] = min(joined[j] ?? row, row) }
+            break
+          }
+          guard k + 1 < beyond.count, old < now - Self.gapDepth else { break }
+          gap.append((i, old))
+        }
+      }
+    }
+    return joined
   }
+
+  /// How far above the line now the old line must have stood in a gap between peaks for the gap to be joined: more
+  /// than the noise's own jitter.
+  static let gapDepth = 3
 
   public static func linePiece(_ rows: [Int?], around i: Int) -> ClosedRange<Int>? {
     guard rows.indices.contains(i), var top = rows[i] else { return nil }

@@ -222,6 +222,36 @@ final class LabelWashTests: XCTestCase {
     XCTAssertTrue(PeakHold.standing(kept, over: back).isEmpty)
   }
 
+  /// Two signals side by side, as a tinySA Ultra+ showed them at 907 and 908 MHz: a ripple top between their valleys
+  /// is in neither label's piece. Kept as both labels leave, or one kept beside one still held, the line runs from one
+  /// peak to the next as it was, with no V down to the noise between them. A peak alone keeps its sides as they are.
+  func testTheLineJoinsAKeptPeakToThePeakBesideIt() throws {
+    let graph = Graph(left: 30, right: 480, top: 0, bottom: 290, gridRows: Array(stride(from: 0, through: 290, by: 24)))
+    var old = [Int?](repeating: 206, count: 450)
+    let seen: [Int] = [
+      203, 207, 204, 202, 197, 201, 196, 196, 203, 195, 183, 174, 167, 162, 166, 170, 174, 170, 177, 170, 166, 161, 159,
+      153, 128, 87, 68, 53, 45, 42, 41, 41, 41, 45, 50, 54, 70, 98, 131, 162, 167,
+    ]
+    for (k, row) in seen.enumerated() { old[96 - 30 + k] = row }
+    let a = try XCTUnwrap(PeakHold.kept(old, under: PeakHold.Peak(column: 109, row: 162), in: graph))
+    let b = try XCTUnwrap(PeakHold.kept(old, under: PeakHold.Peak(column: 126, row: 41), in: graph))
+    XCTAssertEqual(a.start + a.rows.count - 1, 112 - 30, "907's piece ends at its valley")
+    XCTAssertEqual(b.start, 114 - 30, "908's begins at its own")
+    let noise = [Int?](repeating: 206, count: 450)
+    // Both kept: one line from 907 to 908, as it was.
+    let both = PeakHold.line(noise, keeping: [a, b])
+    XCTAssertEqual(both[113 - 30], 170, "the ripple between them")
+    XCTAssertEqual(Array(both[(109 - 30)...(126 - 30)]), Array(old[(109 - 30)...(126 - 30)]))
+    // 907 kept beside 908 still held, the ripple's column let go: joined to it the same.
+    var held = noise
+    for i in (114 - 30)...(136 - 30) { held[i] = old[i] }
+    XCTAssertEqual(PeakHold.line(held, keeping: [a])[113 - 30], 170, "kept beside held")
+    // A peak alone: its sides as they are, the line now beyond its valleys.
+    let alone = PeakHold.line(noise, keeping: [a])
+    XCTAssertEqual(Array(alone[(113 - 30)...(118 - 30)]), Array(noise[(113 - 30)...(118 - 30)]))
+    XCTAssertEqual(alone[a.start - 1], 206)
+  }
+
   /// A GIF's label leaving keeps its peak in the held line, whole and at full strength, as it was, part of the one
   /// line, all the while it dissolves, and the line lets go of it as the label has gone.
   func testALabelLeavingKeepsItsPeakInTheLine() throws {
