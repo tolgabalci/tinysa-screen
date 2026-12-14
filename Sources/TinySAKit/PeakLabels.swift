@@ -116,6 +116,20 @@ public enum PeakLabels {
     trace: [CGPoint?] = [], previous: [CGRect?] = [], others: [CGPoint] = [], words: [CGRect] = [],
     below deepest: CGFloat = .infinity, settles: Bool = true, settleAtMost: Int = .max, around taken: [Taken] = []
   ) -> [Place] {
+    place(
+      sizes, at: tops, order: order, within: bounds, gap: gap, trace: trace, previous: previous, others: others,
+      words: words, below: deepest, settles: settles, settleAtMost: settleAtMost, around: taken, until: nil,
+      settleUntil: nil, spotsOf: nil)
+  }
+
+  /// `place`, stopping its refinements at `deadline` (the layout as it stands then) and its moves to find room at
+  /// `settleUntil`, and with each label's spots from `spotsOf` where it gives them.
+  static func place(
+    _ sizes: [CGSize], at tops: [CGPoint], order: [Int]? = nil, within bounds: CGRect, gap: CGFloat,
+    trace: [CGPoint?] = [], previous: [CGRect?] = [], others: [CGPoint] = [], words: [CGRect] = [],
+    below deepest: CGFloat = .infinity, settles: Bool = true, settleAtMost: Int = .max, around taken: [Taken] = [],
+    until deadline: Date?, settleUntil: Date?, spotsOf: ((Int) -> (all: [Spot], kept: Spot?))?
+  ) -> [Place] {
     let count = min(sizes.count, tops.count)
     var labels: [Int] = []
     var listed = [Bool](repeating: false, count: count)
@@ -128,9 +142,11 @@ public enum PeakLabels {
     var kept = [Spot?](repeating: nil, count: count)
     for i in labels {
       let was = i < previous.count ? previous[i] : nil
-      (spots[i], kept[i]) = Self.spots(
-        i, size: sizes[i], tops: tops, within: bounds, gap: gap, line: line, was: was, others: others,
-        deepest: deepest)
+      (spots[i], kept[i]) =
+        spotsOf?(i)
+        ?? Self.spots(
+          i, size: sizes[i], tops: tops, within: bounds, gap: gap, line: line, was: was, others: others,
+          deepest: deepest)
     }
     var layout = Layout(tops: tops, gap: gap, count: count)
     layout.taken = taken
@@ -151,7 +167,9 @@ public enum PeakLabels {
         }
         best = (cost, trial.chosen)
       }
-      for order in orders(group, tops: tops) {
+      for (n, order) in orders(group, tops: tops).enumerated() {
+        // Past its time, the orders tried so far.
+        if n > 0, best != nil, let deadline, Date() >= deadline { break }
         var trial = layout
         var cost: CGFloat = 0
         for (k, i) in order.enumerated() {
@@ -163,11 +181,11 @@ public enum PeakLabels {
       }
       if let best { layout.chosen = best.chosen }
     }
-    layout.improve(labels, spots: spots, sizes: sizes)
+    layout.improve(labels, spots: spots, sizes: sizes, until: deadline)
     let unplaced = labels.filter { (layout.chosen[$0]?.cost ?? 0) >= Price.unplaced }.count
     if settles, unplaced > 0, unplaced <= settleAtMost {
-      layout.settle(labels, spots: spots)
-      layout.improve(labels, spots: spots, sizes: sizes)
+      layout.settle(labels, spots: spots, until: settleUntil)
+      layout.improve(labels, spots: spots, sizes: sizes, until: deadline)
     }
     // A crowd still not clear: its labels in a row, in the order of their peaks across, so that no two arrows cross.
     for group in groups(labels, tops: tops, sizes: sizes)
@@ -203,6 +221,10 @@ public enum PeakLabels {
   static let settleAtMost = 3
   /// The most times a call lays the labels out again to make room for one drawn smaller to be whole.
   static let relayoutsAtMost = 2
+  /// How long one call may take to lay its labels out, in seconds (nil, as in tests: no limit). Past it, a crowd's
+  /// smaller labels grow back over the next pictures instead of at once, so the picture never waits on them. The
+  /// program sets it as it starts.
+  nonisolated(unsafe) public static var budget: TimeInterval?
   /// The most labels side by side in a row a label drawn smaller takes its whole form back in.
   static let rowAtMost = 12
   /// Says why each label took its form (a replay's measure): the label's number in the call, and what happened.
@@ -235,7 +257,8 @@ public enum PeakLabels {
   public static func place(
     forms sizes: [[CGSize]], _ forms: [Form], at tops: [CGPoint], order: [Int]? = nil, within bounds: CGRect,
     gap: CGFloat, trace: [CGPoint?] = [], previous: [CGRect?] = [], previousForms: [Form?] = [],
-    others: [CGPoint] = [], words: [CGRect] = [], around taken: [Taken] = []
+    others: [CGPoint] = [], words: [CGRect] = [], around taken: [Taken] = [],
+    givingWay: ((Set<Int>) -> Void)? = nil, outOfTime: (() -> Void)? = nil
   ) -> [(place: Place, form: Form)] {
     let count = min(sizes.count, tops.count)
     // Every label shows, in its smallest form at least.
@@ -263,16 +286,43 @@ public enum PeakLabels {
     }
     // The labels at `level`, and those in a fault (the newer of two, or one with no clean spot).
     var tries = 0
-    func layout(_ level: [Int], settles: Bool = false) -> (places: [Place?], bad: Set<Int>) {
+    // The time it has (`budget`): most of it for the layout and the smaller forms, the rest for the bigger ones
+    // back. Past it, what's left goes on at the next picture, from the forms it remembers.
+    let began = Date()
+    let shrinkBy = budget.map { began.addingTimeInterval($0 * 0.3) }
+    let growBy = budget.map { began.addingTimeInterval($0) }
+    // Past this, the labels still in a fault take their smallest form at once, whatever the rounds would do.
+    let stopBy = budget.map { began.addingTimeInterval($0 * 1.5) }
+    // The last moves to find room for those, after it.
+    let lastBy = budget.map { began.addingTimeInterval($0 * 2) }
+    func late(_ deadline: Date?) -> Bool { deadline.map { Date() >= $0 } ?? false }
+    // Each label's spots in each form, worked out once for every layout of this call.
+    var spotsMade: [Int: (all: [Spot], kept: Spot?)] = [:]
+    func spots(_ i: Int, _ k: Int) -> (all: [Spot], kept: Spot?) {
+      if let made = spotsMade[i * 8 + k] { return made }
+      let made = Self.spots(
+        i, size: sizes[i][k], tops: tops, within: bounds, gap: gap, line: line,
+        was: i < previous.count ? previous[i] : nil, others: others)
+      spotsMade[i * 8 + k] = made
+      return made
+    }
+    func layout(
+      _ level: [Int], settles: Bool = false, settleAll: Bool = false, until deadline: Date? = nil,
+      settleBy: Date? = nil
+    ) -> (places: [Place?], bad: Set<Int>) {
       tries += 1
+      let started = Date()
+      defer {
+        explain?(-1, String(format: "layout %d: %.0f ms", tries, 1000 * Date().timeIntervalSince(started)))
+      }
       let shown = order.filter { level[$0] < placeable }
       var places = [Place?](repeating: nil, count: count)
       guard !shown.isEmpty else { return (places, []) }
-      // Only the depth of the label furthest down counts: one call, each label's own limit checked after.
       let placed = place(
         shown.map { sizes[$0][level[$0]] }, at: shown.map { tops[$0] }, within: bounds, gap: gap, trace: trace,
         previous: shown.map { $0 < previous.count ? previous[$0] : nil }, others: others, words: words,
-        settles: settles || tries == 1, settleAtMost: settleAtMost, around: taken)
+        settles: settles || tries == 1, settleAtMost: settleAll ? .max : settleAtMost, around: taken, until: deadline,
+        settleUntil: settleBy ?? stopBy, spotsOf: { spots(shown[$0], level[shown[$0]]) })
       for (k, i) in shown.enumerated() { places[i] = placed[k] }
       var bad = Set<Int>()
       for (k, i) in shown.enumerated() {
@@ -307,13 +357,25 @@ public enum PeakLabels {
     // last time: from there, bigger ones back below where they're clean.
     let whole = [Int](repeating: 0, count: count)
     if let explain { for i in 0..<count where level[i] > 0 { explain(i, "starts as \(forms[level[i]]), its form of last time") } }
-    var result = layout(level)
+    var result = layout(level, until: shrinkBy)
     var rounds = 0
     while !result.bad.isEmpty, rounds < count * forms.count + 4 {
+      // Well out of time: every label in a fault at its smallest at once, laid out once more, those with no clean
+      // spot moved about till they have one (`Layout.settle`).
+      if late(stopBy) {
+        for i in result.bad where level[i] < last {
+          level[i] = last
+          explain?(i, "out of time: smallest, to \(forms[last])")
+        }
+        result = layout(level, settles: true, settleAll: true, until: shrinkBy, settleBy: lastBy)
+        break
+      }
       rounds += 1
+      let formsBefore = level
       // The newest of those in a fault first, a form smaller: half of them a round, at least one, all after a few.
+      // Out of time, all of them a round, the layouts' refinements left out.
       let newest = result.bad.filter { level[$0] < last }.sorted { rank[$0] > rank[$1] }
-      for i in newest.prefix(rounds > 3 ? newest.count : max(1, (newest.count + 1) / 2)) {
+      for i in newest.prefix(rounds > 3 || late(shrinkBy) ? newest.count : max(1, (newest.count + 1) / 2)) {
         level[i] += 1
         explain?(i, "round \(rounds): smaller, to \(forms[level[i]])")
       }
@@ -333,12 +395,20 @@ public enum PeakLabels {
           explain?(j, "round \(rounds): smaller, to \(forms[level[j]]), making room for \(i)")
         }
       }
-      result = layout(level)
+      // No form smaller this round: the rounds can do no more.
+      if level == formsBefore { break }
+      result = layout(level, until: shrinkBy)
+    }
+    // Still in a fault with time left: laid out once more with what refines a layout, up to the last of the time.
+    if !result.bad.isEmpty, budget != nil, !late(stopBy) {
+      let again = layout(level, settles: true, settleAll: true, until: stopBy)
+      if again.bad.count < result.bad.count { result = again }
     }
     // Every label drawn smaller, the oldest first, in the biggest form with a clean spot: the others where they are
     // first, anywhere in the graph; else whole, the others laid out again around it, where a whole spot is clear of
     // all but the other labels (a few a call: a layout costs). Again while one grows, since the room one leaves or a
     // new arrangement can let another grow. Those still in a fault stay as they are.
+    explain?(-1, String(format: "first layout and %d rounds: %.0f ms", rounds, 1000 * Date().timeIntervalSince(began)))
     var relayouts = 0
     let across = order.sorted { (tops[$0].x, $0) < (tops[$1].x, $1) }
     // Label `i` whole in a row with its nearest neighbours across, whole too, each run of up to `rowAtMost` labels
@@ -365,6 +435,7 @@ public enum PeakLabels {
     for _ in 0..<(count + 1) where level != whole {
       var grew = false
       for i in order where level[i] > 0 && !result.bad.contains(i) {
+        if late(growBy) { break }
         let was = i < previous.count ? previous[i] : nil
         func clean(_ k: Int, among placed: [Place?]) -> Spot? {
           Self.spot(
@@ -398,7 +469,7 @@ public enum PeakLabels {
         relayouts += 1
         var bigger = level
         bigger[i] = 0
-        let tried = layout(bigger, settles: true)
+        let tried = layout(bigger, settles: true, until: growBy)
         let better = tried.bad.isSubset(of: result.bad)
         explain?(i, "whole, the others laid out again: \(better ? "clean" : "not clean, bad \(tried.bad.sorted())")")
         if better {
@@ -407,8 +478,32 @@ public enum PeakLabels {
           grew = true
         }
       }
-      if !grew { break }
+      if !grew || late(growBy) { break }
     }
+    // A label at its smallest still without a clean spot only because of labels leaving: those go at once, as one
+    // over a peak's top does (`Taken.covers`), and it takes the spot they leave.
+    var gone = Set<Int>()
+    if !taken.isEmpty {
+      let margin = max(1, gap / 2)
+      for i in order where result.bad.contains(i) && level[i] == last {
+        guard
+          let spot = Self.spot(
+            for: i, size: sizes[i][last], tops: tops, among: result.places, within: bounds, gap: gap, line: line,
+            was: nil, others: others, around: [])
+        else { continue }
+        let blocking = taken.indices.filter {
+          !gone.contains($0) && !taken[$0].clear(of: spot.rect, start: spot.start, top: tops[i], margin: margin)
+        }
+        gone.formUnion(blocking)
+        result.places[i] = Place(rect: spot.rect, arrowStart: spot.start)
+        result.bad.remove(i)
+        explain?(i, "\(forms[last]), the labels leaving in its way going at once (\(blocking.sorted()))")
+      }
+    }
+    if !gone.isEmpty { givingWay?(gone) }
+    // Labels still smaller when the time ran out: the next layout may give them their bigger forms back.
+    if level != whole, late(growBy) { outOfTime?() }
+    explain?(-1, String(format: "all: %.0f ms", 1000 * Date().timeIntervalSince(began)))
     return (0..<count).map { i in (result.places[i] ?? Place(rect: .zero), forms[level[i]]) }
   }
 
@@ -566,8 +661,10 @@ public enum PeakLabels {
 
     /// Better spots, once all are placed: each label alone at its best spot clear of the others, then neighbours
     /// together, a pair at a time, where that costs less (twin peaks: side by side, each with a short arrow).
-    mutating func improve(_ labels: [Int], spots: [[Spot]], sizes: [CGSize]) {
+    mutating func improve(_ labels: [Int], spots: [[Spot]], sizes: [CGSize], until deadline: Date? = nil) {
+      func late() -> Bool { deadline.map { Date() >= $0 } ?? false }
       for _ in 0..<3 {
+        if late() { return }
         var better = false
         for i in labels {
           guard let current = chosen[i] else { continue }
@@ -580,6 +677,7 @@ public enum PeakLabels {
           }
         }
         for (k, i) in labels.enumerated() {
+          if late() { return }
           for j in labels[(k + 1)...] {
             guard let a = chosen[i], let b = chosen[j], a.cost + b.cost >= Price.centredHigher else { continue }
             guard abs(tops[i].x - tops[j].x) < sizes[i].width + sizes[j].width else { continue }
@@ -601,9 +699,10 @@ public enum PeakLabels {
 
     /// Labels left with no spot clear of the others (a crowd): each moved in turn to the spot that blocks the fewest
     /// others, the cheapest of those, and the ones it blocks moved next, until none is left or the moves run out.
-    mutating func settle(_ labels: [Int], spots: [[Spot]]) {
+    mutating func settle(_ labels: [Int], spots: [[Spot]], until deadline: Date? = nil) {
       var moved = [Int](repeating: -10, count: chosen.count)
       for step in 0..<(labels.count * 8) {
+        if let deadline, Date() >= deadline { return }
         guard let i = labels.first(where: { (chosen[$0]?.cost ?? 0) >= Price.unplaced }) else { return }
         var best: (blocked: [Int], spot: Spot)?
         for spot in spots[i].prefix(600) where clearOfTaken(spot, for: i) {

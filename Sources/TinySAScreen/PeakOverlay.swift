@@ -244,11 +244,16 @@ final class PeakOverlay {
 
   /// When the drawn line next lets go of a leaving label's peak: as its fade ends, or it has waited its longest for
   /// its sound. The line is drawn again then, as nothing else may draw it.
+  /// Or, after a layout that ran out of time with labels still smaller, a moment later, for the next layout.
   var nextPeakLetGo: CFTimeInterval? {
     let now = clock()
-    return ghosts.filter { !gaveWay.contains($0.key) && $0.value.look.line != nil && !$0.value.over(at: now) }.values
-      .map { $0.fade.map { $0.start + $0.shape.total } ?? $0.since + Self.waitsAtMost }.min()
+    let letGo = ghosts.filter { !gaveWay.contains($0.key) && $0.value.look.line != nil && !$0.value.over(at: now) }
+      .values.map { $0.fade.map { $0.start + $0.shape.total } ?? $0.since + Self.waitsAtMost }.min()
+    // A layout that ran out of time goes on a moment later.
+    guard layOutAgain else { return letGo }
+    return min(letGo ?? .infinity, now + Self.layOutAgainAfter)
   }
+  nonisolated static let layOutAgainAfter: TimeInterval = 0.1
 
   /// The time washes and fades go by: Core Animation's (tests move their own on).
   var clock: () -> CFTimeInterval = CACurrentMediaTime
@@ -433,6 +438,7 @@ final class PeakOverlay {
     layer.frame = layer.superlayer?.bounds ?? rect
     marks.sublayers = nil
     keptLast = 0
+    layOutAgain = false
     boxes = []
     ringsDrawn = 0
     if let across {
@@ -464,6 +470,7 @@ final class PeakOverlay {
     // peak gone from the line at once, its leave sound left out (`gaveWay`), and is gone for the labels.
     let now = clock()
     var taken: [PeakLabels.Taken] = []
+    var takenIDs: [Int] = []
     if readouts == .labels {
       func inPicture(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x - rect.minX, y: rect.maxY - point.y) }
       let peakTops = state.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
@@ -483,48 +490,53 @@ final class PeakOverlay {
           gaveWay.insert(id)
         } else {
           taken.append(spot)
+          takenIDs.append(id)
         }
       }
     }
-    line.strokeColor = color.cgColor
     // The line as it's drawn (`lineRows`), each leaving label's peak kept in it whole till the label has gone
-    // (`PeakHold.line(_:keeping:)`). With Line at peak minimum, all of it faint, and over that, at full strength, each
-    // segment that rises above the flat part (`PeakHold.risen`).
-    let keeping = ghosts.filter { !$0.value.over(at: now) && !gaveWay.contains($0.key) }.values.compactMap(\.look.line)
-    keptLast = keeping.count
-    let lineRows = PeakHold.line(state.lineRows, keeping: keeping)
-    #if DEBUG
-      lineRowsDrawn = lineRows
-    #endif
-    let risen = PeakHold.risen(state, rows: lineRows)
-    func path(_ wanted: (Int) -> Bool) -> CGMutablePath {
-      let path = CGMutablePath()
-      var drawing = false
-      for (i, row) in lineRows.enumerated() {
-        guard let row else {
-          drawing = false
-          continue
+    // (`PeakHold.line(_:keeping:)`). With Line at peak minimum, all of it faint, and over that, at full strength,
+    // each segment that rises above the flat part (`PeakHold.risen`). Drawn again after the labels where a label
+    // leaving gives way to them.
+    func drawLine() {
+      line.strokeColor = color.cgColor
+      let keeping = ghosts.filter { !$0.value.over(at: now) && !gaveWay.contains($0.key) }.values.compactMap(\.look.line)
+      keptLast = keeping.count
+      let lineRows = PeakHold.line(state.lineRows, keeping: keeping)
+      #if DEBUG
+        lineRowsDrawn = lineRows
+      #endif
+      let risen = PeakHold.risen(state, rows: lineRows)
+      func path(_ wanted: (Int) -> Bool) -> CGMutablePath {
+        let path = CGMutablePath()
+        var drawing = false
+        for (i, row) in lineRows.enumerated() {
+          guard let row else {
+            drawing = false
+            continue
+          }
+          let p = point(state.graph.left + i, row)
+          if drawing, wanted(i) {
+            path.addLine(to: p)
+          } else {
+            path.move(to: p)
+          }
+          drawing = true
         }
-        let p = point(state.graph.left + i, row)
-        if drawing, wanted(i) {
-          path.addLine(to: p)
-        } else {
-          path.move(to: p)
-        }
-        drawing = true
+        return path
       }
-      return path
+      if let risen {
+        faint.path = path { _ in true }
+        faint.strokeColor = color.withAlphaComponent(color.alphaComponent * PeakHold.flatOpacity).cgColor
+        faint.lineWidth = max(1, scale * 0.75)
+        line.path = path { risen[$0] }
+      } else {
+        faint.path = nil
+        line.path = path { _ in true }
+      }
+      line.lineWidth = max(1, scale * 0.75)
     }
-    if let risen {
-      faint.path = path { _ in true }
-      faint.strokeColor = color.withAlphaComponent(color.alphaComponent * PeakHold.flatOpacity).cgColor
-      faint.lineWidth = max(1, scale * 0.75)
-      line.path = path { risen[$0] }
-    } else {
-      faint.path = nil
-      line.path = path { _ in true }
-    }
-    line.lineWidth = max(1, scale * 0.75)
+    drawLine()
 
     let font = NSFont.monospacedDigitSystemFont(ofSize: max(8, 5.5 * scale), weight: .semibold)
     // A ring for each peak a wanted row names: one a peak, however many rows name it, none for a row whose peak
@@ -557,8 +569,17 @@ final class PeakOverlay {
           return CGSize(width: size.width + 2 * padding, height: size.height + 2 * padding)
         }
       }
-      let (tops, places, chosen) = place(
+      let (tops, places, chosen, gone) = place(
         sizes, forms, for: state, scale: scale, gap: PeakLabels.labelGap, memory: labelMemory, taken: taken)
+      // A label leaving that left a new label no spot even at its smallest gives way, as one over a top does: it
+      // fades out quickly, its peak gone from the line at once.
+      if !gone.isEmpty {
+        for k in gone where k < takenIDs.count {
+          startFade(takenIDs[k], Self.fade(lasting: Self.givingWay))
+          gaveWay.insert(takenIDs[k])
+        }
+        drawLine()
+      }
       // Each label in the form it takes.
       let texts = zip(formTexts, chosen).map { texts, form in texts[forms.firstIndex(of: form) ?? 0] }
       let words = state.peaks.indices.map { k in
@@ -615,7 +636,7 @@ final class PeakOverlay {
       let size = tag.preferredFrameSize()
       return CGSize(width: size.width + 4 * scale, height: size.height)
     }
-    let (tops, places, _) = place(
+    let (tops, places, _, _) = place(
       sizes.map { [$0] }, [.full], for: state, scale: scale, gap: PeakLabels.tagGap, memory: tagMemory)
     // Tags leaving, beneath the others, as labels leave (`Ghost`).
     drawGhosts(font: font, padding: 0, scale: scale, contentsScale: contentsScale)
@@ -684,16 +705,25 @@ final class PeakOverlay {
   private func place(
     _ sizes: [[CGSize]], _ forms: [PeakLabels.Form], for state: PeakHold.State, scale: CGFloat, gap: Int,
     memory: LabelMemory, taken: [PeakLabels.Taken] = []
-  ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form]) {
+  ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>) {
     // The same as last time (a wash or a fade begun, the pointer over a row): the layout as it was, not worked out again.
     let key = PlaceKey(
       state: state, sizes: sizes, forms: forms, scale: scale, gap: gap, flatLine: PeakHold.flatLine,
       taken: taken.map { PlaceKey.Spot(rect: $0.rect, from: $0.arrow?.from, to: $0.arrow?.to, line: $0.line) })
     let id = ObjectIdentifier(memory)
     if let last = laidOut[id], last.key == key { return last.result }
-    let result = layOut(sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken)
-    laidOut[id] = (key, result)
+    var outOfTime = false
+    let result = layOut(
+      sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken, outOfTime: { outOfTime = true })
     layouts += 1
+    // Out of time with labels still smaller (`PeakLabels.budget`): laid out again soon, from where these went, a few
+    // times for what it goes by, so labels in a crowd grow back over the next moments.
+    if outOfTime, retriesLeft(for: key) {
+      laidOut[id] = nil
+      layOutAgain = true
+    } else {
+      laidOut[id] = (key, result)
+    }
     return result
   }
 
@@ -715,12 +745,23 @@ final class PeakOverlay {
   }
   /// How many times labels were laid out (the tests).
   private(set) var layouts = 0
-  private var laidOut: [ObjectIdentifier: (key: PlaceKey, result: (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form]))] = [:]
+  /// A layout ran out of time with labels still smaller: the peaks are drawn again soon (`nextPeakLetGo`).
+  private var layOutAgain = false
+  /// The times a layout ran out of time for the same things to go by, and those things.
+  private var retries: (key: PlaceKey, count: Int)?
+  private static let retriesAtMost = 20
+
+  private func retriesLeft(for key: PlaceKey) -> Bool {
+    let count = retries.map { $0.key == key ? $0.count + 1 : 1 } ?? 1
+    retries = (key, count)
+    return count <= Self.retriesAtMost
+  }
+  private var laidOut: [ObjectIdentifier: (key: PlaceKey, result: (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>))] = [:]
 
   private func layOut(
     _ sizes: [[CGSize]], _ forms: [PeakLabels.Form], for state: PeakHold.State, scale: CGFloat, gap: Int,
-    memory: LabelMemory, taken: [PeakLabels.Taken]
-  ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form]) {
+    memory: LabelMemory, taken: [PeakLabels.Taken], outOfTime: (() -> Void)? = nil
+  ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>) {
     let tops = state.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
     // Inside the graph, a few pixels clear of the left panel's words, whose lines run up to the graph.
     let inset = CGFloat(PeakLabels.panelClearance)
@@ -744,13 +785,14 @@ final class PeakOverlay {
     let others = PeakHold.unlabelled(in: state).map {
       CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale)
     }
+    var gone = Set<Int>()
     let formed = PeakLabels.place(
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
       previous: memory.previous(for: state), previousForms: memory.previousForms(for: state), others: others,
-      words: words, around: taken)
+      words: words, around: taken, givingWay: { gone = $0 }, outOfTime: outOfTime)
     let places = formed.map(\.place)
     memory.remember(places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
-    return (tops, places, formed.map(\.form))
+    return (tops, places, formed.map(\.form), gone)
   }
 
   /// A ring in the Mac's accent colour around a peak's top, for a row of the list (highlighted, or under the pointer).

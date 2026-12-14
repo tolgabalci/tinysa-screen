@@ -310,9 +310,20 @@ struct PeakPicture {
           }
         } ?? [])
     }
-    let leaving =
+    var leaving =
       look.readouts == .labels
       ? leaving.filter { !spot($0).covers(tops, gap: CGFloat(PeakLabels.labelGap * scale)) } : leaving
+    // With Labels, the labels laid out first: new ones keep clear of those leaving (`PeakLabels.Taken`), and one
+    // leaving that leaves a new label no spot even at its smallest goes at once, as one over a top does.
+    var layout: (lines: [[String]], tops: [CGPoint], places: [PeakLabels.Place], padding: Int)?
+    if look.readouts == .labels {
+      let fading = leaving.indices.filter { leaving[$0].shown > 0 }
+      var gone = Set<Int>()
+      layout = labelLayout(
+        labelled, memory: memory, taken: fading.map { spot(leaving[$0]) },
+        givingWay: { gone = Set($0.map { fading[$0] }) })
+      leaving = leaving.indices.filter { !gone.contains($0) }.map { leaving[$0] }
+    }
     // The leaving labels' peaks kept in the held line, whole and at full strength, till their labels have gone
     // (`PeakHold.line(_:keeping:)`), as the window draws it.
     drawLine(state, rows: PeakHold.line(state.lineRows, keeping: leaving.filter { $0.shown > 0 }.compactMap(\.drawn.line)),
@@ -323,13 +334,8 @@ struct PeakPicture {
       drawTags(state, memory: memory, drawn: drawn, into: &pixels)
       if look.readouts == .box { drawReadouts(state, into: &pixels) }
     case .labels:
-      // New labels keep clear of those leaving (`PeakLabels.Taken`).
-      var taken: [PeakLabels.Taken] = []
-      for label in leaving {
-        dissolve(label, into: &pixels)
-        if label.shown > 0 { taken.append(spot(label)) }
-      }
-      drawLabels(labelled, memory: memory, washes: washes, drawn: drawn, taken: taken, into: &pixels)
+      for label in leaving { dissolve(label, into: &pixels) }
+      if let layout { drawLabels(labelled, layout: layout, washes: washes, drawn: drawn, into: &pixels) }
     }
     return pixels
   }
@@ -484,10 +490,9 @@ struct PeakPicture {
 
   /// Each peak's label by it (above it, where there's room), inside the graph.
   private func drawLabels(
-    _ state: PeakHold.State, memory: LabelMemory?, washes: [Int: Double] = [:], drawn: DrawnLabels? = nil,
-    taken: [PeakLabels.Taken] = [], into pixels: inout [UInt32]
+    _ state: PeakHold.State, layout: (lines: [[String]], tops: [CGPoint], places: [PeakLabels.Place], padding: Int),
+    washes: [Int: Double] = [:], drawn: DrawnLabels? = nil, into pixels: inout [UInt32]
   ) {
-    let layout = labelLayout(state, memory: memory, taken: taken)
     if let drawn {
       drawn.byNumber = [:]
       for (k, peak) in state.peaks.enumerated() {
@@ -549,7 +554,8 @@ struct PeakPicture {
 
   /// The peaks' labels, their words, their peaks' tops and where they go, in the picture's pixels.
   func labelLayout(
-    _ state: PeakHold.State, memory: LabelMemory? = nil, taken: [PeakLabels.Taken] = []
+    _ state: PeakHold.State, memory: LabelMemory? = nil, taken: [PeakLabels.Taken] = [],
+    givingWay: ((Set<Int>) -> Void)? = nil
   ) -> (lines: [[String]], tops: [CGPoint], places: [PeakLabels.Place], padding: Int) {
     // The words as far from the edge's inside as they were from a one-pixel edge.
     let padding = 2 * scale + (labelEdge - 1)
@@ -559,7 +565,7 @@ struct PeakPicture {
     let forms = PeakLabels.forms
     let sizes = labelSizes(labels, forms: forms)
     let (tops, places, chosen) = place(
-      sizes, forms, for: state, gap: PeakLabels.labelGap, memory: memory, taken: taken)
+      sizes, forms, for: state, gap: PeakLabels.labelGap, memory: memory, taken: taken, givingWay: givingWay)
     let lines = labels.indices.map { PeakLabels.lines(labels[$0], in: chosen[$0]) }
     return (lines, tops, places, padding)
   }
@@ -582,7 +588,7 @@ struct PeakPicture {
   /// must move (`memory`).
   private func place(
     _ sizes: [[CGSize]], _ forms: [PeakLabels.Form], for state: PeakHold.State, gap: Int, memory: LabelMemory?,
-    taken: [PeakLabels.Taken] = []
+    taken: [PeakLabels.Taken] = [], givingWay: ((Set<Int>) -> Void)? = nil
   ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form]) {
     let (tops, graph, words, trace, others) = labelSurroundings(state)
     let order = state.peaks.indices.sorted {
@@ -592,7 +598,7 @@ struct PeakPicture {
     let formed = PeakLabels.place(
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap * scale), trace: trace,
       previous: memory?.previous(for: state) ?? [], previousForms: memory?.previousForms(for: state) ?? [],
-      others: others, words: words, around: taken)
+      others: others, words: words, around: taken, givingWay: givingWay)
     let places = formed.map(\.place)
     memory?.remember(places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
     return (tops, places, formed.map(\.form))

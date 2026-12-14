@@ -194,8 +194,10 @@ final class LabelReplayTests: XCTestCase {
       .filter { $0.hasSuffix(".gif") && (filter.map($0.contains) ?? true) }
       .map { URL(fileURLWithPath: folder).appendingPathComponent($0) }
     let parts = try urls.map { ($0.lastPathComponent, try SignalsReplay.parts(of: $0)) }
-    let saved = (PeakLabels.smaller, PeakLabels.heightsBelow)
-    defer { (PeakLabels.smaller, PeakLabels.heightsBelow) = saved }
+    let saved = (PeakLabels.smaller, PeakLabels.heightsBelow, PeakLabels.budget)
+    defer { (PeakLabels.smaller, PeakLabels.heightsBelow, PeakLabels.budget) = saved }
+    // LABELS_BUDGET: the time one layout may take, in milliseconds, or "none".
+    if let budget = env["LABELS_BUDGET"] { PeakLabels.budget = Double(budget).map { $0 / 1000 } }
     if let below = env["LABELS_BELOW"].flatMap(Double.init) { PeakLabels.heightsBelow = CGFloat(below) }
     for variant in variants {
       for count in counts {
@@ -428,6 +430,8 @@ final class LabelReplayTests: XCTestCase {
     let dumpAt = (ProcessInfo.processInfo.environment["LABELS_AT"] ?? "").split(separator: ",").compactMap { Double($0) }
     var dumped = Set<Double>()
     let checking = ProcessInfo.processInfo.environment["LABELS_CHECK"] != nil
+    // LABELS_SLOW: where a layout over 200 ms spent its time.
+    let slowShown = ProcessInfo.processInfo.environment["LABELS_SLOW"] != nil
     var lastChecked = ""
     var lastFound: [Int: Bool] = [:]
     var whys: [Int: [String]] = [:]
@@ -496,7 +500,8 @@ final class LabelReplayTests: XCTestCase {
       // One over a peak's top now goes at once, as the window drops it (`PeakLabels.Taken.covers`).
       let peakTops = state.peaks.map { CGPoint(x: CGFloat($0.column * scale + scale / 2), y: CGFloat($0.row * scale + scale / 2)) }
       leaving = leaving.filter { !$0.value.taken.covers(peakTops, gap: CGFloat(PeakLabels.labelGap * scale)) }
-      let taken = leaving.values.map(\.taken)
+      let leavingNumbers = Array(leaving.keys)
+      var taken = leavingNumbers.map { leaving[$0]!.taken }
       let pairsNow = Self.onOneSignal(state)
       tally.pairs += pairsNow.subtracting(pairsBefore).count
       pairsBefore = pairsNow
@@ -527,9 +532,13 @@ final class LabelReplayTests: XCTestCase {
       let at = frame.time.timeIntervalSince(part.frames[0].time)
       let dumping = dumpAt.contains { $0 <= at && !dumped.contains($0) }
       whys = [:]
-      if dumping || checking { PeakLabels.explain = { whys[$0, default: []].append($1) } }
+      if dumping || checking || slowShown { PeakLabels.explain = { whys[$0, default: []].append($1) } }
       let started = Date()
-      let (lines, tops, places, _) = picture.labelLayout(state, memory: memory, taken: taken)
+      // One leaving that leaves a new label no spot even at its smallest goes at once (`givingWay`).
+      let (lines, tops, places, _) = picture.labelLayout(
+        state, memory: memory, taken: taken,
+        givingWay: { gone in for k in gone { leaving[leavingNumbers[k]] = nil } })
+      taken = leaving.values.map(\.taken)
       PeakLabels.explain = nil
       for said in whys.values.joined() where said.hasPrefix("whole") || said.hasPrefix("bigger") {
         let key = "(growing) " + (said.hasPrefix("bigger") ? "a clean spot, the others where they are"
@@ -561,6 +570,10 @@ final class LabelReplayTests: XCTestCase {
         )
       }
       let took = Date().timeIntervalSince(started)
+      if slowShown, took > 0.1 {
+        SignalsReplay.report(String(format: "  SLOW %@ %@ %d peaks at %.1f s: %.0f ms, %d labels, %d leaving", variant, name, count, at, 1000 * took, places.count, taken.count))
+        for line in whys[-1] ?? [] { SignalsReplay.report("    \(line)") }
+      }
       tally.layouts += 1
       tally.spent += took
       tally.slowest = max(tally.slowest, took)

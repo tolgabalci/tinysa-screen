@@ -217,6 +217,39 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertEqual(placed.map(\.form), [.tag, .full, .full])
   }
 
+  /// With no time at all (`PeakLabels.budget`), a crowd is still laid out with no label over another and no arrow
+  /// across another or behind a label: what would make it better waits for the next picture.
+  func testACrowdOutOfTimeIsStillClean() {
+    let saved = PeakLabels.budget
+    defer { PeakLabels.budget = saved }
+    PeakLabels.budget = 0
+    let bounds = CGRect(x: 0, y: 0, width: 480, height: 320)
+    let tops = (0..<8).map { CGPoint(x: 120 + CGFloat($0) * 18, y: 40 + CGFloat($0 % 3) * 4) }
+    let placed = PeakLabels.place(
+      forms: Array(repeating: Self.formSizes, count: tops.count), [.full, .compact, .unit, .tag], at: tops,
+      within: bounds, gap: 4)
+    XCTAssertEqual(Self.faults(placed.map(\.place), tops, within: bounds), [])
+  }
+
+  /// A label leaving that leaves a new label no spot even as its figures goes at once, as one over a peak's top does,
+  /// and the new label takes the room.
+  func testALabelLeavingGivesWayToANewOneWithNoSpot() {
+    let bounds = CGRect(x: 0, y: 0, width: 480, height: 320)
+    let tops = [CGPoint(x: 240, y: 100)]
+    // Labels leaving above and below its peak, the band between them lower than its figures.
+    let taken = [
+      PeakLabels.Taken(rect: CGRect(x: 0, y: 0, width: 480, height: 95)),
+      PeakLabels.Taken(rect: CGRect(x: 0, y: 105, width: 480, height: 215)),
+    ]
+    var gone = Set<Int>()
+    let placed = PeakLabels.place(
+      forms: [Self.formSizes], [.full, .compact, .unit, .tag], at: tops, within: bounds, gap: 4, around: taken,
+      givingWay: { gone = $0 })
+    XCTAssertEqual(gone, [0], "the one above, where its figures go")
+    XCTAssertTrue(taken[1].clear(of: placed[0].place.rect, start: placed[0].place.arrowStart, top: tops[0], margin: 2))
+    XCTAssertLessThanOrEqual(placed[0].place.rect.maxY, tops[0].y)
+  }
+
   /// A label goes as far under its peak as it must to be whole, its arrow up to it, rather than smaller near it.
   func testALabelGoesFurtherRatherThanSmaller() {
     let bounds = CGRect(x: 0, y: 0, width: 480, height: 320)
