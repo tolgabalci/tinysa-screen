@@ -311,7 +311,7 @@ struct RecordingEditor: View {
         model.takeKeys()
         model.togglePlay()
       } label: {
-        Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+        Image(model.isPlaying ? .pause : .play, or: model.isPlaying ? "pause.fill" : "play.fill", size: 22)
           .frame(width: 30)
       }
       .buttonStyle(.borderless)
@@ -938,7 +938,7 @@ struct TrimStrip: View {
     return VStack(spacing: 0) {
       Text("Record")
         .font(.caption2.weight(.medium))
-      Image(systemName: "arrowtriangle.down.fill")
+      Image(.marker, or: "arrowtriangle.down.fill", size: 9, weight: 1)
         .font(.system(size: 7))
     }
     .foregroundStyle(Color(nsColor: .systemRed))
@@ -1050,7 +1050,8 @@ struct TrimStrip: View {
     return HandleShape(leading: isStart)
       .fill(Self.yellow)
       .overlay {
-        Image(systemName: isStart ? "chevron.compact.left" : "chevron.compact.right")
+        Image(isStart ? .chevronLeft : .chevronRight, or: isStart ? "chevron.compact.left" : "chevron.compact.right",
+          size: 22, weight: 2.25)
           .font(.system(size: 15, weight: .bold))
           .foregroundStyle(.black.opacity(0.75))
       }

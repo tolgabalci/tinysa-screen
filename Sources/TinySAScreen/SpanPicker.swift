@@ -527,7 +527,7 @@ struct SpanPicker: View {
           if shown { model.hidden.insert(use) } else { model.hidden.remove(use) }
         } label: {
           HStack(spacing: 4) {
-            Image(systemName: SpanColors.symbol(use))
+            Image(SpanColors.icon(use), or: SpanColors.symbol(use), size: 13, weight: 1.25)
               .foregroundStyle(SpanColors.color(use))
               .frame(width: 14)
             Text(use.shortName).lineLimit(1)
@@ -556,7 +556,7 @@ struct SpanPicker: View {
         Text("· \(Frequency.format(model.stop - model.start)) wide").foregroundStyle(.secondary).monospacedDigit()
         if let note = model.note {
           Spacer(minLength: 12)
-          Label(note, systemImage: "checkmark.circle.fill")
+          Label { Text(note) } icon: { Image(.check, or: "checkmark.circle.fill", size: 14) }
             .foregroundStyle(Color(nsColor: .systemGreen))
         }
       }
@@ -692,7 +692,7 @@ struct SpanPicker: View {
         .help("Adds this span to the Band menu under a name you choose. The window stays open.")
       }
       if let cantSet = model.cantSet {
-        Label(cantSet, systemImage: "exclamationmark.triangle.fill")
+        Label { Text(cantSet) } icon: { Image(.warning, or: "exclamationmark.triangle.fill", size: 14) }
           .font(.callout)
           .foregroundStyle(Color(nsColor: .systemOrange))
           .lineLimit(2)
@@ -877,6 +877,30 @@ enum SpanColors {
     case .science: return "cloud.sun"
     case .other: return "circle"
     }
+  }
+
+  /// The kind of use's line icon, for the app's own look.
+  static func icon(_ use: BandUse) -> LineIcon {
+    switch use {
+    case .broadcast: return .broadcast
+    case .aviation: return .airplane
+    case .marine: return .ship
+    case .amateur: return .band
+    case .ism: return .tag
+    case .cellular: return .cellular
+    case .navigation: return .location
+    case .wifi: return .wifi
+    case .landMobile: return .handheld
+    case .science: return .dish
+    case .other: return .circle
+    }
+  }
+
+  /// The kind of use's icon among words: the system's symbol, or the line icon set on the words' middle.
+  @MainActor static func inText(_ use: BandUse) -> Text {
+    ToolbarLook.glass
+      ? Text(Image(systemName: symbol(use)))
+      : Text(Image(icon(use), size: 11, weight: 1.25)).baselineOffset(-2)
   }
 
   /// Black words on the light colours, white on the dark.
@@ -1068,10 +1092,11 @@ struct SpanChart: View {
       let ink = SpanColors.ink(band.use)
       let fitting = band.names.lazy.map { name in
         context.resolve(
-          (Text(Image(systemName: SpanColors.symbol(band.use))) + Text(" " + name))
+          (SpanColors.inText(band.use) + Text(" " + name))
             .font(.caption.weight(.medium)).foregroundColor(ink))
       }.first { $0.measure(in: CGSize(width: 1000, height: 30)).width + 8 <= rect.width }
-      let symbol = context.resolve(Text(Image(systemName: SpanColors.symbol(band.use))).font(.caption).foregroundColor(ink))
+      let symbol = context.resolve(
+        SpanColors.inText(band.use).font(.caption).foregroundColor(ink))
       if let fitting {
         context.draw(fitting, at: CGPoint(x: rect.midX, y: rect.midY), anchor: .center)
       } else if symbol.measure(in: CGSize(width: 100, height: 30)).width + 6 <= rect.width {
@@ -1141,7 +1166,8 @@ struct SpanChart: View {
     HandleShape(leading: leading)
       .fill(TrimStrip.yellow)
       .overlay {
-        Image(systemName: leading ? "chevron.compact.left" : "chevron.compact.right")
+        Image(leading ? .chevronLeft : .chevronRight, or: leading ? "chevron.compact.left" : "chevron.compact.right",
+          size: 22, weight: 2.25)
           .font(.system(size: 15, weight: .bold))
           .foregroundStyle(.black.opacity(0.75))
       }

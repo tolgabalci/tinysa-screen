@@ -8,6 +8,9 @@ enum LineIcon: String, CaseIterable {
   case pointer, pen, reset, decay, waterfall, traces, peaks, eraser, band, replay, record, stop, sidebar
   case chevronDown, chevronUp, chevronRight, check, pause, play, save, clock, warning, arrowUp, arrowDown
   case film, sliders, cursor, minus, plus, analyzer
+  case chevronLeft, trash, chart, marker
+  // The kinds of a band's use (`SpanColors.icon`).
+  case broadcast, airplane, ship, tag, cellular, location, wifi, handheld, dish, circle
 
   /// The line icon that stands for what was an SF Symbol's name, where there is one.
   static func named(_ symbol: String) -> LineIcon? {
@@ -17,7 +20,9 @@ enum LineIcon: String, CaseIterable {
       "eraser": .eraser, "sidebar.right": .sidebar, "antenna.radiowaves.left.and.right": .band, "film": .film,
       "pause.fill": .pause, "play.fill": .play, "square.and.arrow.down": .save, "clock": .clock,
       "chevron.down": .chevronDown, "chevron.up": .chevronUp, "chevron.right": .chevronRight, "checkmark": .check,
-      "arrow.up": .arrowUp, "arrow.down": .arrowDown,
+      "arrow.up": .arrowUp, "arrow.down": .arrowDown, "chevron.left": .chevronLeft, "trash": .trash,
+      "chart.bar.xaxis": .chart, "arrowtriangle.down.fill": .marker, "plus": .plus, "minus": .minus,
+      "exclamationmark.triangle.fill": .warning, "checkmark.circle.fill": .check,
     ][symbol]
   }
 
@@ -205,6 +210,77 @@ enum LineIcon: String, CaseIterable {
     case .plus:
       line([(5.25, 10), (14.75, 10)])
       line([(10, 5.25), (10, 14.75)])
+    case .chevronLeft:
+      line([(12.25, 5.5), (7.75, 10), (12.25, 14.5)])
+    case .trash:
+      // A bin, its lid and its handle.
+      line([(3.75, 5.75), (16.25, 5.75)])
+      line([(7.75, 5.75), (7.75, 3.75), (12.25, 3.75), (12.25, 5.75)])
+      line([(5.25, 5.75), (6.25, 16.25), (13.75, 16.25), (14.75, 5.75)])
+      line([(8.5, 8.75), (8.5, 13.25)])
+      line([(11.5, 8.75), (11.5, 13.25)])
+    case .chart:
+      // Bars on an axis.
+      line([(3.25, 16.25), (16.75, 16.25)])
+      line([(6.25, 13.25), (6.25, 9.25)])
+      line([(10, 13.25), (10, 4.25)])
+      line([(13.75, 13.25), (13.75, 7.75)])
+    case .marker:
+      // A point down, filled.
+      line([(5.25, 6.25), (14.75, 6.25), (10, 14.25)], closed: true)
+      context.move(to: CGPoint(x: 5.25, y: 6.25))
+      context.addLine(to: CGPoint(x: 14.75, y: 6.25))
+      context.addLine(to: CGPoint(x: 10, y: 14.25))
+      context.closePath()
+      context.fillPath()
+    case .broadcast:
+      // A source, and the waves either side of it.
+      circle((10, 10), 1.5, filled: true)
+      for radius in [3.9, 7] as [CGFloat] {
+        arc((10, 10), radius, from: 135, to: 225)
+        arc((10, 10), radius, from: -45, to: 45)
+      }
+    case .airplane:
+      // From above, its nose up.
+      line([(10, 2.75), (10, 17.25)])
+      line([(2.75, 12), (10, 7.75), (17.25, 12)])
+      line([(6.75, 17.25), (10, 15), (13.25, 17.25)])
+    case .ship:
+      line([(2.75, 11), (17.25, 11), (14.75, 15.75), (5.25, 15.75)], closed: true)
+      line([(6, 11), (6, 7.25), (14, 7.25), (14, 11)])
+      line([(10, 7.25), (10, 3.75)])
+    case .tag:
+      line([(3.25, 3.25), (10, 3.25), (16.75, 10), (10, 16.75), (3.25, 10)], closed: true)
+      circle((7, 7), 1.25)
+    case .cellular:
+      // Four bars, each taller.
+      line([(4.25, 16.25), (4.25, 13.5)])
+      line([(8.08, 16.25), (8.08, 10.5)])
+      line([(11.92, 16.25), (11.92, 7.5)])
+      line([(15.75, 16.25), (15.75, 4.25)])
+    case .location:
+      // An arrow pointing the way, up and to the right.
+      line([(16.5, 3.5), (10.75, 16.5), (9, 11), (3.5, 9.25)], closed: true)
+    case .wifi:
+      circle((10, 15.5), 1.3, filled: true)
+      for radius in [4.25, 8, 11.75] as [CGFloat] {
+        arc((10, 15.5), radius, from: -135, to: -45)
+      }
+    case .handheld:
+      // A hand-held radio, its antenna and its speaker.
+      box(CGRect(x: 6, y: 7.25, width: 8, height: 10), corner: 2)
+      line([(8.25, 7.25), (8.25, 2.75)])
+      line([(8.5, 11), (11.5, 11)])
+      line([(8.5, 13.75), (11.5, 13.75)])
+    case .dish:
+      // A dish aerial on its stand, its feed above it.
+      arc((10, 5.75), 7, from: 25, to: 155)
+      line([(3.66, 8.71), (16.34, 8.71)])
+      line([(10, 8.71), (10, 4.25)])
+      line([(10, 12.75), (10, 17)])
+      line([(6.75, 17), (13.25, 17)])
+    case .circle:
+      circle((10, 10), 5.25)
     }
   }
 }
@@ -213,5 +289,10 @@ extension Image {
   /// A line icon `size` points across, in the ink around it.
   init(_ icon: LineIcon, size: CGFloat = Look.iconSize, weight: CGFloat = Look.stroke) {
     self = Image(nsImage: icon.image(size, weight: weight)).renderingMode(.template)
+  }
+
+  /// The line icon in the app's own look, and the system's symbol in macOS 26's (`ToolbarLook.glass`).
+  @MainActor init(_ icon: LineIcon, or symbol: String, size: CGFloat = Look.iconSize, weight: CGFloat = Look.stroke) {
+    self = ToolbarLook.glass ? Image(systemName: symbol) : Image(icon, size: size, weight: weight)
   }
 }

@@ -119,26 +119,26 @@ struct BandListEditor: View {
         Button {
           store.addBand(BandPreset(name: "New band", start: 902_000_000, stop: 928_000_000))
         } label: {
-          Label("Add Band", systemImage: "plus")
+          Label { Text("Add Band") } icon: { Image(.plus, or: "plus", size: 16) }
         }
         .help("Adds a band after the selection. Type its name and frequencies, or pick them on the chart.")
         Button {
           store.addSeparator()
         } label: {
-          Label("Add Separator", systemImage: "minus")
+          Label { Text("Add Separator") } icon: { Image(.minus, or: "minus", size: 16) }
         }
         .help("Adds a separator after the selection, between groups of bands")
         Button {
           store.removeSelected()
         } label: {
-          Label("Remove", systemImage: "trash")
+          Label { Text("Remove") } icon: { Image(.trash, or: "trash", size: 16) }
         }
         .disabled(store.selection.isEmpty)
         .help(Shortcut.tip(.delete, "Removes the selected bands and separators"))
         Button {
           store.moveSelected(up: true)
         } label: {
-          Image(systemName: "arrow.up")
+          Image(.arrowUp, or: "arrow.up", size: 16)
         }
         .disabled(store.selection.isEmpty)
         .help("Moves the selection up")
@@ -146,7 +146,7 @@ struct BandListEditor: View {
         Button {
           store.moveSelected(up: false)
         } label: {
-          Image(systemName: "arrow.down")
+          Image(.arrowDown, or: "arrow.down", size: 16)
         }
         .disabled(store.selection.isEmpty)
         .help("Moves the selection down")
@@ -209,15 +209,13 @@ private struct BandRow: View {
           change { $0.range = SweepRange(start: chosen.start, stop: chosen.stop) }
         }
       } label: {
-        Image(systemName: "chart.bar.xaxis")
+        Image(.chart, or: "chart.bar.xaxis", size: 16)
       }
-      .buttonStyle(.borderless)
+      .buttonStyle(RowIconStyle())
       .help("Opens the chart to pick this band's frequencies")
       .accessibilityLabel("Pick on the chart")
       if problem {
-        Image(systemName: "exclamationmark.triangle.fill")
-          .foregroundStyle(Color(nsColor: .systemOrange))
-          .help("Type frequencies like 902 MHz, 2.4 GHz or 433.92 MHz, with the start below the stop. A number alone is GHz under 10 and MHz from 10.")
+        ProblemMark()
       }
     }
     .onAppear {
@@ -301,5 +299,61 @@ final class BandListWindow: NSObject, NSWindowDelegate {
   func windowWillClose(_ notification: Notification) {
     window = nil
     store = nil
+  }
+}
+
+/// A button of a band's row that's an icon alone: filled under the pointer and darker while pressed, as the app's own
+/// buttons are.
+private struct RowIconStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View { Styled(configuration: configuration) }
+
+  private struct Styled: View {
+    let configuration: ButtonStyleConfiguration
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+      configuration.label
+        .frame(width: 24, height: 22)
+        .contentShape(Rectangle())
+        .background(
+          RoundedRectangle(cornerRadius: 6)
+            .fill(
+              Color(nsColor: configuration.isPressed ? Look.pressed : hovering && enabled ? Look.hover : .clear)))
+        .onHover { hovering = $0 }
+    }
+  }
+}
+
+/// The orange triangle by frequencies that can't be read. A click shows how to type them, as its tooltip says.
+private struct ProblemMark: View {
+  static let advice =
+    "Type frequencies like 902 MHz, 2.4 GHz or 433.92 MHz, with the start below the stop. A number alone is GHz under 10 and MHz from 10."
+  /// The orange the window's other warnings take, on light and dark.
+  static let orange = Color(nsColor: NSColor(srgbRed: 0.93, green: 0.53, blue: 0.16, alpha: 1))
+  @State private var advising = false
+
+  var body: some View {
+    Button {
+      advising.toggle()
+    } label: {
+      Group {
+        if ToolbarLook.glass {
+          Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color(nsColor: .systemOrange))
+        } else {
+          Image(.warning, size: 16).foregroundStyle(Self.orange)
+        }
+      }
+    }
+    .buttonStyle(RowIconStyle())
+    .help(Self.advice)
+    .accessibilityLabel("Frequencies can't be read")
+    .accessibilityHint(Self.advice)
+    .popover(isPresented: $advising, arrowEdge: .bottom) {
+      Text(Self.advice)
+        .frame(width: 260, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(12)
+    }
   }
 }
