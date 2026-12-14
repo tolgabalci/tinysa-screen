@@ -480,6 +480,7 @@ final class ScreenView: NSView {
       CFRunLoopObserverInvalidate(observer)
       peaksDue = nil
     }
+    guard !drawingPaused else { return }  // drawn once as the window is seen again
     peakDraws += 1
     let (rect, scale) = pictureRect
     let width = Int(pictureSize.width)
@@ -635,14 +636,65 @@ final class ScreenView: NSView {
 
   func show(_ image: CGImage) {
     shown = image
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    picture.contents = blackIsClear ? clearingBlack(image) ?? image : image
-    CATransaction.commit()
     let size = CGSize(width: image.width, height: image.height)
     if size != pictureSize {
       pictureSize = size
       window?.invalidateCursorRects(for: self)
+    }
+    guard !drawingPaused else { return }  // the latest kept, shown as the window is seen again
+    let clear = blackIsClear
+    let floor = blackFloor
+    shownCount &+= 1
+    let count = shownCount
+    // The window's colour space, which Core Animation matches the picture to as it shows it.
+    let space = window?.colorSpace?.cgColorSpace ?? window?.screen?.colorSpace?.cgColorSpace
+    func set(_ contents: CGImage?) {
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      picture.contents = contents
+      CATransaction.commit()
+    }
+    guard let space else {
+      set(clear ? clearingBlack(image) ?? image : image)
+      return
+    }
+    let converter = windowPicture
+    // A window on the screen: made ready off the main thread, shown as it's done unless a later one came meanwhile. One
+    // that isn't (the showcase's, the tests'): at once, so it's there when it's pictured.
+    guard window?.isVisible == true else {
+      set(Self.converting.sync { converter.picture(image, in: space, clear: clear, floor: floor) } ?? fallback(image))
+      return
+    }
+    Self.converting.async { [weak self] in
+      let ready = converter.picture(image, in: space, clear: clear, floor: floor)
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          guard let self, self.shownCount == count else { return }
+          set(ready ?? self.fallback(image))
+        }
+      }
+    }
+  }
+
+  /// The picture as before, for one `WindowPicture` can't make ready: Core Animation matches its colours.
+  private func fallback(_ image: CGImage) -> CGImage { blackIsClear ? clearingBlack(image) ?? image : image }
+
+  /// The pictures made ready for the window (`WindowPicture`), one after another, off the main thread.
+  private static let converting = DispatchQueue(label: "io.github.tolgabalci.tinysa-screen.window-picture", qos: .userInteractive)
+  private let windowPicture = WindowPicture()
+  private var shownCount = 0
+  #if DEBUG
+    /// What the picture's layer shows (the tests).
+    var pictureContents: Any? { picture.contents }
+  #endif
+
+  /// The window can't be seen (covered, the display asleep, the screen locked): frames and the peaks aren't drawn,
+  /// the latest frame and the peaks' state kept. Seen again, both are drawn once, as they are then.
+  var drawingPaused = false {
+    didSet {
+      guard drawingPaused != oldValue, !drawingPaused else { return }
+      if let shown { show(shown) }
+      drawPeaks()
     }
   }
 

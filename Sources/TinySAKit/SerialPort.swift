@@ -248,13 +248,58 @@ public enum PortUsers {
   /// closed until it is. A program that opened the port without exclusive access (TIOCEXCL) doesn't refuse another open, so only
   /// lsof's answer says the port is free.
   public static func of(_ path: String, limit: TimeInterval = Self.limit) -> [String]? {
+    // While another program holds the port, a session asks every 2 s, and each lsof took 0.17 s of CPU, about 8% of a
+    // core all the while (1.8.0). After lsof names them, the programs it named are asked themselves whether they still
+    // have the port open, which takes next to nothing: lsof runs again once they all let go, or after `recheck`
+    // seconds to name a program that came since.
+    if let last = known.locked({ known.value[path] }), Date().timeIntervalSince(last.at) < recheck,
+      last.pids.contains(where: { holds($0, path) })
+    {
+      return last.names
+    }
+    guard let (names, pids) = lsof(path, limit: limit) else { return nil }
+    known.locked { known.value[path] = pids.isEmpty ? nil : (pids, names, Date()) }
+    return names
+  }
+
+  /// How long lsof's answer stands while the programs it named still hold the port.
+  static let recheck: TimeInterval = 30
+  /// lsof's last answer for each port held: the programs' ids, their names, and when.
+  private static let known = LockedValue<[String: (pids: [Int32], names: [String], at: Date)]>([:])
+
+  /// Whether program `pid` has `path` open, from its own list of open files. A program gone has nothing open.
+  static func holds(_ pid: Int32, _ path: String) -> Bool {
+    let size = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+    guard size > 0 else { return false }
+    let count = Int(size) / MemoryLayout<proc_fdinfo>.stride
+    var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: count + 16)
+    let got = fds.withUnsafeMutableBytes {
+      proc_pidinfo(pid, PROC_PIDLISTFDS, 0, $0.baseAddress, Int32($0.count))
+    }
+    guard got > 0 else { return false }
+    for fd in fds.prefix(Int(got) / MemoryLayout<proc_fdinfo>.stride)
+    where fd.proc_fdtype == UInt32(PROX_FDTYPE_VNODE) {
+      var info = vnode_fdinfowithpath()
+      let read = proc_pidfdinfo(
+        pid, fd.proc_fd, PROC_PIDFDVNODEPATHINFO, &info, Int32(MemoryLayout<vnode_fdinfowithpath>.size))
+      guard read == Int32(MemoryLayout<vnode_fdinfowithpath>.size) else { continue }
+      let open = withUnsafeBytes(of: info.pvip.vip_path) { raw in
+        String(decoding: raw.prefix(while: { $0 != 0 }), as: UTF8.self)
+      }
+      if open == path { return true }
+    }
+    return false
+  }
+
+  /// lsof's answer: who has `path` open, by name, and their ids. Nil when it didn't answer within `limit` seconds.
+  private static func lsof(_ path: String, limit: TimeInterval) -> (names: [String], pids: [Int32])? {
     let lsof = Process()
     lsof.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
     lsof.arguments = ["-F", "pc", "--", path]
     let output = Pipe()
     lsof.standardOutput = output
     lsof.standardError = FileHandle.nullDevice
-    do { try lsof.run() } catch { return [] }
+    do { try lsof.run() } catch { return ([], []) }
     let read = LockedValue(Data())
     let done = DispatchSemaphore(value: 0)
     DispatchQueue.global(qos: .userInitiated).async {
@@ -271,6 +316,7 @@ public enum PortUsers {
     lsof.waitUntilExit()
     let data = read.locked { read.value }
     var names: [String] = []
+    var pids: [Int32] = []
     var pid: Int32 = 0
     for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
       if line.hasPrefix("p") { pid = Int32(line.dropFirst()) ?? 0 }
@@ -279,8 +325,9 @@ public enum PortUsers {
       let arguments = command == "tinysa-screen" ? Programs.arguments(of: pid) : nil
       let parent = { Programs.parent(of: pid).flatMap { Programs.name($0) } }
       names.append(arguments.flatMap { commandLine(arguments: $0, parent: parent()) } ?? command)
+      pids.append(pid)
     }
-    return names
+    return (names, pids)
   }
 
   /// tinySA Screen's command line as a port's user, by its arguments: the program it works for, as its session names

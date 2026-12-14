@@ -173,6 +173,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     Self.log.notice(
       "the window \(seen ? "can be seen" : "is covered or off", privacy: .public), the app \(shown ? "shown" : "hidden", privacy: .public), \(NSApp.isActive ? "active" : "not active", privacy: .public); the display \(asleep ? "asleep" : "awake", privacy: .public), the screen \(locked ? "locked" : "unlocked", privacy: .public)"
     )
+    // Nothing drawn that can't be seen: the picture, the peaks' labels and the side list wait, everything else (the
+    // peak hold, the sounds, recording, programs) going on. Seen again, each is drawn once as it is then.
+    var paused = !Self.neverShown && (window.isMiniaturized || (window.isVisible && !seen) || asleep || locked)
+    #if DEBUG
+      // The showcase's measure of what drawing costs (TINYSA_SCREEN_SHOWCASE_CPU), with the window as if covered.
+      if ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE_HIDDEN"] != nil { paused = true }
+    #endif
+    if paused != view.drawingPaused {
+      Self.log.notice("drawing \(paused ? "paused while the window can't be seen" : "again", privacy: .public)")
+    }
+    view.drawingPaused = paused
+    peakList.drawingPaused = paused
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {

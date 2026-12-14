@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import os
 import SwiftUI
 import TinySAKit
@@ -9,6 +10,45 @@ import TinySAKit
 final class PeakList: ObservableObject {
   /// Where the rows come from: the app's peak hold, or the tinySA's markers the app places.
   enum Source { case peaks, markers }
+
+  // MARK: Drawing while the window can't be seen
+
+  /// What the side list's view watches in place of the list: each change of the list passed on as it comes, except
+  /// while the window can't be seen (`drawingPaused`), when the changes are held back and passed on as one as it's
+  /// seen again. The list itself, its rows, arrivals and marks, carries on all along: the labels' times, the input's
+  /// warnings and the sounds read it.
+  final class Gate: ObservableObject {
+    let objectWillChange = ObservableObjectPublisher()
+  }
+  let gate = Gate()
+  private var gateLink: AnyCancellable?
+  private var heldBack = false
+
+  init() {
+    gateLink = objectWillChange.sink { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        if self.drawingPaused { self.heldBack = true } else { self.gate.objectWillChange.send() }
+      }
+    }
+  }
+
+  /// The window can't be seen (covered, the display asleep, the screen locked): the list isn't drawn, and its marks'
+  /// clock stops. Seen again, it's drawn once as it is now, and the marks go on from their ages.
+  var drawingPaused = false {
+    didSet {
+      guard drawingPaused != oldValue else { return }
+      if drawingPaused {
+        markTimer?.invalidate()
+        markTimer = nil
+      } else {
+        heldBack = false
+        markClock = now()  // which tells the view, through the gate, once for everything held back
+        scheduleMarks()
+        updateNewOutOfView()
+      }
+    }
+  }
 
   @Published private(set) var log = PeakLog() {
     didSet {
@@ -414,6 +454,7 @@ final class PeakList: ObservableObject {
   private func scheduleMarks() {
     markTimer?.invalidate()
     markTimer = nil
+    guard !drawingPaused else { return }  // from their ages once the window is seen again
     let time = now()
     arrivals = arrivals.filter { time.timeIntervalSince($0.value.at) < NewMark.barEnds + 1 }
     let next = arrivals.values.compactMap { arrival -> TimeInterval? in
@@ -575,7 +616,14 @@ final class PeakList: ObservableObject {
 /// stay where they are (`scroll`). A list at its bottom stays there as the window or the text changes size. The pointer over a held peak's
 /// row rings the peak on the screen. Every part scales with the text size (`SideListTextSize`).
 struct PeakListView: View {
-  @ObservedObject var list: PeakList
+  let list: PeakList
+  /// Watched in place of the list, so the list isn't drawn while the window can't be seen (`PeakList.Gate`).
+  @ObservedObject private var gate: PeakList.Gate
+
+  init(list: PeakList) {
+    self.list = list
+    _gate = ObservedObject(wrappedValue: list.gate)
+  }
   @State private var pointerOver = false
   @State private var hovered: Int?
   @AppStorage(Preferences.Key.peakWindow, store: Preferences.defaults) private var peakWindow = 60
