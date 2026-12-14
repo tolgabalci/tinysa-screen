@@ -131,7 +131,10 @@ final class InputStandInTests: XCTestCase {
     XCTAssertEqual(autoSent, ["attenuate \(a + 1)", "attenuate \(a)", "attenuate \(a + 10)", "attenuate auto"])
     XCTAssertEqual(autoReport.lines.map(\.origin), [.real, .real], "\(autoReport.lines)")
     XCTAssertEqual(auto.setting()?.auto, true, "AUTO back on")
-    XCTAssertEqual(auto.attenuations().suffix(4), ["attenuate \(a + 1)", "attenuate \(a)", "attenuate \(a + 10)", "attenuate auto"])
+    // AUTO's own moves after a sweep ("auto") left out: on AUTO again, one can come before this reads the log.
+    XCTAssertEqual(
+      auto.attenuations().filter { $0 != "auto" }.suffix(4),
+      ["attenuate \(a + 1)", "attenuate \(a)", "attenuate \(a + 10)", "attenuate auto"])
   }
 
   /// The attenuation hold on the stand-in: AUTO taken over by hand at what the signals need, raised within a few sweeps
