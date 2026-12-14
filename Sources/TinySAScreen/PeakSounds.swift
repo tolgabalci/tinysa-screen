@@ -282,7 +282,7 @@ final class PeakSounds {
   private var leaveHolds: TimeInterval?
   private var leaveWaiting = false
   private var holdTimer: Timer?
-  /// When a leave sound that isn't a sonar return plays, its labels fading already (`leaveInFade`).
+  /// When a group's leave sound plays, its labels fading already (`leaveInFade`).
   private var leaveSoundAt: TimeInterval?
   private var soundTimer: Timer?
 
@@ -301,7 +301,7 @@ final class PeakSounds {
     var leavesWaitingCount: Int { leavesWaiting.count }
     /// When the group's leave sound has finished, or waits till (the tests).
     var leaveFinishesAt: TimeInterval? { leaveFinish }
-    /// When a group's leave sound that isn't a sonar return is to play (the tests), and it plays now.
+    /// When a group's leave sound is to play (the tests), and it plays now.
     var leaveSoundStartsAt: TimeInterval? { leaveSoundAt }
     func leaveSoundPlays() { soundTimer?.fire() }
   #endif
@@ -348,17 +348,17 @@ final class PeakSounds {
     if let leave, !going.isEmpty { self.leave(going, sound: leave, now: now) }
   }
 
-  /// Labels gone together leave with one leave sound, at once, beside the pings, cutting none: each fades as it
-  /// plays (a return's fade gone as it rings down, another sound's over 2 s). Gone while a leave sound plays, they
-  /// wait, shown as they were, till it has finished, then leave together with one sound of their own, those back by
-  /// then staying.
+  /// Labels gone together leave with one leave sound beside the pings, cutting none: they begin to fade at once and
+  /// the sound comes into the fade (`leaveInFade`; a return's fade gone as it rings down, another sound's over 2 s).
+  /// Gone while a leave sound plays, they wait, shown as they were, till it has finished, then leave together with one
+  /// sound of their own, those back by then staying.
   private func leave(_ labels: [NewLabels.Gone], sound: PeakSoundQueue.Sound, now: TimeInterval, waited: Bool = false) {
     if let finish = leaveFinish, now < finish {
       for label in labels where !leavesWaiting.contains(where: { $0.id == label.id }) { leavesWaiting.append(label) }
       return
     }
     if sound.sonar != .return {
-      leaveInFade(labels, sound: sound, now: now)
+      leaveInFade(labels, sound: sound, now: now, into: Self.soundInFade)
       return
     }
     // But for sonar with sonar: once the enter sound playing has passed its loud part, its labels as they are till then.
@@ -376,38 +376,27 @@ final class PeakSounds {
       }
       return
     }
-    let (start, finish) = queue.startAside(
-      sound, event: PeakSoundQueue.Event(label: labels[0].id, enter: false), voice: Self.leaveVoice, at: now)
-    if let play { play(start) } else { output(start) }
-    for label in labels { fades?(label.id, shape(for: start)) }
-    leaveFinish = finish
-    leaveWaiting = false
-    if !Self.overlaps {
-      // The enter sounds waiting start once its loud part has passed.
-      let passed = now + Self.strike(of: start.sound) / start.rate
-      leaveHolds = passed
-      holdTimer?.invalidate()
-      holdTimer = Timer.scheduledTimer(withTimeInterval: max(0.01, passed - now), repeats: false) { [weak self] _ in
-        MainActor.assumeIsolated { self?.playDue() }
-      }
-    }
-    leaveTimer?.invalidate()
-    leaveTimer = Timer.scheduledTimer(withTimeInterval: max(0.01, finish - now), repeats: false) { [weak self] _ in
-      MainActor.assumeIsolated { self?.leaveDone() }
-    }
+    leaveInFade(labels, sound: sound, now: now, into: Self.returnInFade)
   }
 
-  /// A group's leave sound that isn't a sonar return: its labels begin their 2 s fade at once, and the sound comes as
-  /// they're seen to fade, its loudest moment `soundInFade` into it (about 30% faded), never before the enter sound
-  /// playing has passed its loud part. Struck as the fade began, a short sound was over before a label looked any
-  /// different. Enter sounds wait from now till its own loud part has passed.
-  private func leaveInFade(_ labels: [NewLabels.Gone], sound: PeakSoundQueue.Sound, now: TimeInterval) {
+  /// A group's leave sound: its labels begin to fade at once, and the sound comes as they're seen to fade, its loudest
+  /// moment `into` the fade. Another sound's fade lasts 2 s (`soundInFade` into it, about 30% faded), and comes never
+  /// before the enter sound playing has passed its loud part. A sonar return's lasts till the return has rung down
+  /// (`returnInFade` into it), so its labels are gone as it ends. Struck as the fade began, a sound was heard before a
+  /// label looked any different. Enter sounds wait from now till its own loud part has passed.
+  private func leaveInFade(
+    _ labels: [NewLabels.Gone], sound: PeakSoundQueue.Sound, now: TimeInterval, into: TimeInterval
+  ) {
     let (start, played) = queue.startAside(
       sound, event: PeakSoundQueue.Event(label: labels[0].id, enter: false), voice: Self.leaveVoice, at: now)
-    for label in labels { fades?(label.id, shape(for: start)) }
-    var at = now + max(0, Self.soundInFade - Self.loudest(of: start.sound, version: start.version) / start.rate)
-    if let enter = queue.enterPlaying(at: now) {
-      at = max(at, enter.at + Self.strike(of: enter.start.sound, version: enter.start.version) / enter.start.rate)
+    var at = now + max(0, into - Self.loudest(of: start.sound, version: start.version) / start.rate)
+    if sound.sonar == .return {
+      for label in labels { fades?(label.id, PeakOverlay.fade(lasting: (at - now) + (played - now))) }
+    } else {
+      if let enter = queue.enterPlaying(at: now) {
+        at = max(at, enter.at + Self.strike(of: enter.start.sound, version: enter.start.version) / enter.start.rate)
+      }
+      for label in labels { fades?(label.id, shape(for: start)) }
     }
     leaveSoundAt = at
     leaveWaiting = true  // the enter sounds wait for it
@@ -439,6 +428,9 @@ final class PeakSounds {
   /// How far into its labels' fade another leave sound is loudest: 0.75 s, the labels some 30% faded on their 2 s
   /// cosine. At 0.5 s (15%) it still came a little before the fade was seen.
   static let soundInFade: TimeInterval = 0.75
+  /// How far into its labels' fade a sonar return is loudest: about 0.3 s after the fade begins. Started with the
+  /// fade, it was heard before the fade was seen.
+  static let returnInFade: TimeInterval = 0.5
 
   /// The leave sound has finished: the labels gone since leave together, those shown again staying.
   private func leaveDone() {

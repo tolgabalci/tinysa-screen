@@ -535,7 +535,8 @@ final class PeakSoundsTests: XCTestCase {
           accuracy: 0.05)
         sounds.leaveSoundPlays()
       } else {
-        sounds.leaveFinishes()  // a sonar return, as before: once Pop's loud part has passed
+        sounds.leaveFinishes()  // a sonar return: once Pop's loud part has passed, the fade begins
+        sounds.leaveSoundPlays()  // and the return comes into it
       }
       XCTAssertEqual(played.map(\.0), ["+7", "-8"])
       sounds.stopWatching()
@@ -546,7 +547,9 @@ final class PeakSoundsTests: XCTestCase {
     played = []
     sounds = sounding()
     sounds.picture(entered: [9], left: gone([10]))
-    XCTAssertEqual(played.map(\.0), ["+9", "-10"], "the return with its ping")
+    XCTAssertEqual(played.map(\.0), ["+9"], "the return into its labels' fade")
+    sounds.leaveSoundPlays()
+    XCTAssertEqual(played.map(\.0), ["+9", "-10"], "the return with its ping, not held for it")
     sounds.picture(entered: [11], gone: [])
     XCTAssertEqual(sounds.waiting, 1, "the next ping by the queue's pace, not held for the return")
     sounds.stopWatching()
@@ -672,7 +675,8 @@ final class PeakSoundsTests: XCTestCase {
     sounds.picture(entered: [1, 2], gone: [])
     XCTAssertEqual(played, ["+1"])
     sounds.picture(entered: [], left: [NewLabels.Gone(id: 1, column: 100, time: nil, at: Date())])
-    XCTAssertEqual(played, ["+1", "-1"], "its return at once, the ping not cut")
+    sounds.leaveSoundPlays()
+    XCTAssertEqual(played, ["+1", "-1"], "its return into its fade, the ping not cut")
     XCTAssertEqual(faded.map(\.0), [1])
     XCTAssertEqual(faded.map(\.1), [true], "with its return")
     XCTAssertEqual(sounds.waiting, 1, "label 2's ping")
@@ -701,7 +705,8 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertTrue(sounds.timesFades)
     func gone(_ ids: [Int]) -> [NewLabels.Gone] { ids.map { NewLabels.Gone(id: $0, column: 50 * $0, time: nil, at: Date()) } }
     sounds.picture(entered: [1], left: gone([3, 4, 5]))
-    XCTAssertEqual(played, ["+1", "-3"], "one return for the three, at once, the ping not waited for")
+    sounds.leaveSoundPlays()
+    XCTAssertEqual(played, ["+1", "-3"], "one return for the three, into their fade, the ping not waited for")
     XCTAssertEqual(faded.map(\.0), [3, 4, 5], "together")
     let shapes = faded.compactMap(\.1)
     XCTAssertEqual(shapes.count, 3)
@@ -714,6 +719,7 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertEqual(faded.count, 3, "6 and 7 wait")
     XCTAssertEqual(sounds.leavesWaitingCount, 2)
     sounds.leaveFinishes()
+    sounds.leaveSoundPlays()
     XCTAssertEqual(played, ["+1", "-3", "-6"], "one return for the two")
     XCTAssertEqual(faded.suffix(2).map(\.0), [6, 7])
     XCTAssertEqual(sounds.leavesWaitingCount, 0)
@@ -740,6 +746,52 @@ final class PeakSoundsTests: XCTestCase {
     sounds.picture(entered: [], left: gone([11]))
     XCTAssertEqual(faded.map(\.0), [10, 11])
     Preferences.defaults.removeObject(forKey: Preferences.Key.peakLeaveSound)
+  }
+
+  /// A sonar return's labels begin to fade the moment their group is due, from full with no hold, and the return
+  /// comes so its loudest moment is `returnInFade` (0.5 s) into the fade, by its version's own loudest. The fade
+  /// lasts till the return has rung down. A label gone meanwhile waits as it is till then, and leaves the same way.
+  func testAReturnComesHalfASecondIntoItsLabelsFade() throws {
+    let sounds = PeakSounds()
+    var played: [(PeakSoundQueue.Start, TimeInterval)] = []
+    var faded: [(Int, LabelWash?, TimeInterval)] = []
+    sounds.play = { played.append(($0, ProcessInfo.processInfo.systemUptime)) }
+    sounds.fades = { faded.append(($0, $1, ProcessInfo.processInfo.systemUptime)) }
+    sounds.washes = { _, _ in }
+    Preferences.peakSounds = true
+    Preferences.defaults.removeObject(forKey: Preferences.Key.peakEnterSound)  // the sonar's ping
+    Preferences.defaults.removeObject(forKey: Preferences.Key.peakLeaveSound)  // and its return
+    XCTAssertEqual(PeakSounds.returnInFade, 0.5)
+    let back = try XCTUnwrap(PeakSounds.queued("Sonar Return"))
+    func gone(_ ids: [Int]) -> [NewLabels.Gone] { ids.map { NewLabels.Gone(id: $0, column: 50 * $0, time: nil, at: Date()) } }
+    func check(_ label: Int, _ what: String) throws {
+      let fade = try XCTUnwrap(faded.last { $0.0 == label }, what)
+      let shape = try XCTUnwrap(fade.1, what)
+      XCTAssertEqual(shape.held, 0, "\(what): no hold")
+      XCTAssertEqual(shape.amount(at: 0), 1, "\(what): from full")
+      XCTAssertTrue(played.isEmpty, "\(what): the fade first")
+      let startsAt = try XCTUnwrap(sounds.leaveSoundStartsAt, what)
+      sounds.leaveSoundPlays()
+      let (start, _) = try XCTUnwrap(played.first, what)
+      XCTAssertEqual(start.event, PeakSoundQueue.Event(label: label, enter: false), what)
+      let loudest = PeakSounds.loudest(of: "Sonar Return", version: start.version) / start.rate
+      XCTAssertEqual(startsAt + loudest - fade.2, 0.5, accuracy: 0.05, "\(what): loudest 0.5 s into the fade")
+      let rungDown = startsAt + back.finishes[start.version] / start.rate
+      XCTAssertEqual(fade.2 + shape.total, rungDown, accuracy: 0.02, "\(what): gone as it rings down")
+      XCTAssertEqual(try XCTUnwrap(sounds.leaveFinishesAt), rungDown, accuracy: 0.02, what)
+    }
+    sounds.picture(entered: [], left: gone([3, 4]))
+    XCTAssertEqual(faded.map(\.0), [3, 4], "together")
+    try check(3, "the first group")
+    // Gone while it plays: shown as it was, then the same way.
+    played = []
+    sounds.picture(entered: [], left: gone([5]))
+    XCTAssertEqual(faded.map(\.0), [3, 4], "5 waits")
+    XCTAssertEqual(sounds.leavesWaitingCount, 1)
+    sounds.leaveFinishes()
+    XCTAssertEqual(faded.map(\.0), [3, 4, 5])
+    try check(5, "a later leaver")
+    sounds.stopWatching()
   }
 
   /// A ping's ending (Breaks up): its own sound from where it was cut, fluttering faster as it fades to nothing in
