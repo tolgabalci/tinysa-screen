@@ -239,8 +239,16 @@ final class PeakOverlay {
   /// The longest a label leaving waits for its sound: past it, it fades out anyway.
   nonisolated static let waitsAtMost: CFTimeInterval = 30
 
-  /// The leaving labels' pieces of the held line, beneath it.
-  private let leavingLines = CALayer()
+  /// How many labels leaving kept their peaks in the line drawn last.
+  private var keptLast = 0
+
+  /// When the drawn line next lets go of a leaving label's peak: as its fade ends, or it has waited its longest for
+  /// its sound. The line is drawn again then, as nothing else may draw it.
+  var nextPeakLetGo: CFTimeInterval? {
+    let now = clock()
+    return ghosts.filter { !gaveWay.contains($0.key) && $0.value.look.line != nil && !$0.value.over(at: now) }.values
+      .map { $0.fade.map { $0.start + $0.shape.total } ?? $0.since + Self.waitsAtMost }.min()
+  }
 
   /// The time washes and fades go by: Core Animation's (tests move their own on).
   var clock: () -> CFTimeInterval = CACurrentMediaTime
@@ -288,9 +296,11 @@ final class PeakOverlay {
   }
 
   #if DEBUG
-    /// The leaving labels' pieces of the held line as drawn, each's opacity (the tests).
-    var leavingPieces: [Float] { (leavingLines.sublayers ?? []).map(\.opacity) }
-    /// How many labels leaving were drawn last, and their opacities, to match their pieces' (the tests).
+    /// How many labels leaving keep their peaks in the held line drawn last (the tests).
+    var keptPeaks: Int { keptLast }
+    /// The held line's rows as drawn last, the leaving labels' peaks kept in it (the tests).
+    private(set) var lineRowsDrawn: [Int?] = []
+    /// How many labels leaving were drawn last, and their opacities (the tests).
     var leavingDrawn: [Float] { marksLeaving }
 
     /// The labels leaving, by their own numbers: whether each fades, and how long (the tests).
@@ -301,11 +311,7 @@ final class PeakOverlay {
   private var marksLeaving: [Float] = []
 
   /// The labels leaving, drawn as they were, beneath the others, each fading as its fade says.
-  private func drawGhosts(
-    font: NSFont, padding: CGFloat, scale: CGFloat, contentsScale: CGFloat, state: PeakHold.State,
-    point: (Int, Int) -> CGPoint
-  ) {
-    let current = state.lineRows
+  private func drawGhosts(font: NSFont, padding: CGFloat, scale: CGFloat, contentsScale: CGFloat) {
     let now = clock()
     marksLeaving = []
     let onFill = PeakColor.words(on: labelColor)
@@ -341,27 +347,6 @@ final class PeakOverlay {
       group.addSublayer(box)
       group.opacity = Float(ghost.shown(at: now))
       marksLeaving.append(group.opacity)
-      // Its piece of the held line, where it stands above the line drawn now and out of it, beneath it, fading with it.
-      var line: CAShapeLayer?
-      if let kept = ghost.look.line, case let runs = PeakHold.standing(kept, over: current), !runs.isEmpty {
-        let path = CGMutablePath()
-        for run in runs {
-          for (k, p) in run.enumerated() {
-            let at = point(state.graph.left + p.i, p.row)
-            if k == 0 { path.move(to: at) } else { path.addLine(to: at) }
-          }
-        }
-        let piece = CAShapeLayer()
-        piece.path = path
-        piece.fillColor = nil
-        piece.strokeColor = color.cgColor
-        piece.lineWidth = max(1, scale * 0.75)
-        piece.lineJoin = .round
-        piece.frame = layer.bounds
-        piece.opacity = group.opacity
-        leavingLines.addSublayer(piece)
-        line = piece
-      }
       if let fade = ghost.fade {
         // Run by Core Animation from its fade's start, as a wash is.
         let total = fade.shape.total
@@ -375,7 +360,6 @@ final class PeakOverlay {
         out.fillMode = .both
         out.isRemovedOnCompletion = false
         group.add(out, forKey: "fade")
-        line?.add(out, forKey: "fade")
       }
       marks.addSublayer(group)
     }
@@ -414,7 +398,6 @@ final class PeakOverlay {
   #endif
 
   init() {
-    layer.addSublayer(leavingLines)  // beneath the held line, so a new signal there stays on top
     faint.fillColor = nil
     faint.lineJoin = .round
     layer.addSublayer(faint)
@@ -449,8 +432,7 @@ final class PeakOverlay {
     }
     layer.frame = layer.superlayer?.bounds ?? rect
     marks.sublayers = nil
-    leavingLines.sublayers = nil
-    leavingLines.frame = layer.bounds
+    keptLast = 0
     boxes = []
     ringsDrawn = 0
     if let across {
@@ -476,11 +458,45 @@ final class PeakOverlay {
     }
     // The labels leaving over the picture as it is now: the window may have changed size since they were drawn.
     for (id, ghost) in ghosts { ghosts[id]?.look = ghost.look.fitted(to: rect, scale: scale) }
+    // New labels keep clear of those leaving, waiting for their sound or fading (`PeakLabels.Taken`), in the
+    // picture's top-down points: their boxes, arrows and peaks, as the line keeps them.
+    // One over a peak's top now gives way: no label of that peak could keep clear of it. It fades out quickly, its
+    // peak gone from the line at once, its leave sound left out (`gaveWay`), and is gone for the labels.
+    let now = clock()
+    var taken: [PeakLabels.Taken] = []
+    if readouts == .labels {
+      func inPicture(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x - rect.minX, y: rect.maxY - point.y) }
+      let peakTops = state.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
+      for (id, ghost) in ghosts where !ghost.over(at: now) && !gaveWay.contains(id) {
+        let f = ghost.look.frame
+        let spot = PeakLabels.Taken(
+          rect: CGRect(x: f.minX - rect.minX, y: rect.maxY - f.maxY, width: f.width, height: f.height),
+          arrow: ghost.look.arrow.map { (inPicture($0.0), inPicture($0.1)) },
+          line: ghost.look.line.map { kept in
+            // Its peak where the line keeps it, standing out of the line as it is now.
+            PeakHold.standing(kept, over: state.lineRows).map { run in
+              run.map { inPicture(point(state.graph.left + $0.i, $0.row)) }
+            }
+          } ?? [])
+        if spot.covers(peakTops, gap: CGFloat(PeakLabels.labelGap) * scale) {
+          startFade(id, Self.fade(lasting: Self.givingWay))
+          gaveWay.insert(id)
+        } else {
+          taken.append(spot)
+        }
+      }
+    }
     line.strokeColor = color.cgColor
-    // The line as it's drawn (`lineRows`). With Line at peak minimum, all of it faint, and over that, at full
-    // strength, each segment that rises above the flat part (`PeakHold.risen`).
-    let lineRows = state.lineRows
-    let risen = PeakHold.risen(state)
+    // The line as it's drawn (`lineRows`), each leaving label's peak kept in it whole till the label has gone
+    // (`PeakHold.line(_:keeping:)`). With Line at peak minimum, all of it faint, and over that, at full strength, each
+    // segment that rises above the flat part (`PeakHold.risen`).
+    let keeping = ghosts.filter { !$0.value.over(at: now) && !gaveWay.contains($0.key) }.values.compactMap(\.look.line)
+    keptLast = keeping.count
+    let lineRows = PeakHold.line(state.lineRows, keeping: keeping)
+    #if DEBUG
+      lineRowsDrawn = lineRows
+    #endif
+    let risen = PeakHold.risen(state, rows: lineRows)
     func path(_ wanted: (Int) -> Bool) -> CGMutablePath {
       let path = CGMutablePath()
       var drawing = false
@@ -541,32 +557,6 @@ final class PeakOverlay {
           return CGSize(width: size.width + 2 * padding, height: size.height + 2 * padding)
         }
       }
-      // New labels keep clear of those leaving, waiting for their sound or fading (`PeakLabels.Taken`), in the
-      // picture's top-down points.
-      // One over a peak's top now gives way: no label of that peak could keep clear of it. It fades out quickly with
-      // its piece of the line, its leave sound left out (`gaveWay`), and is gone for the labels from its fade's start.
-      let now = clock()
-      func inPicture(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x - rect.minX, y: rect.maxY - point.y) }
-      let peakTops = state.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
-      var taken: [PeakLabels.Taken] = []
-      for (id, ghost) in ghosts where !ghost.over(at: now) && !gaveWay.contains(id) {
-        let f = ghost.look.frame
-        let spot = PeakLabels.Taken(
-          rect: CGRect(x: f.minX - rect.minX, y: rect.maxY - f.maxY, width: f.width, height: f.height),
-          arrow: ghost.look.arrow.map { (inPicture($0.0), inPicture($0.1)) },
-          line: ghost.look.line.map { kept in
-            // Its piece of the line as it's drawn, standing out of the line as it is now (`drawGhosts`).
-            PeakHold.standing(kept, over: state.lineRows).map { run in
-              run.map { inPicture(point(state.graph.left + $0.i, $0.row)) }
-            }
-          } ?? [])
-        if spot.covers(peakTops, gap: CGFloat(PeakLabels.labelGap) * scale) {
-          startFade(id, Self.fade(lasting: Self.givingWay))
-          gaveWay.insert(id)
-        } else {
-          taken.append(spot)
-        }
-      }
       let (tops, places, chosen) = place(
         sizes, forms, for: state, scale: scale, gap: PeakLabels.labelGap, memory: labelMemory, taken: taken)
       // Each label in the form it takes.
@@ -575,7 +565,7 @@ final class PeakOverlay {
         PeakLabels.lines(wholes[k], in: chosen[k]).joined(separator: "\n")
       }
       // Labels leaving, beneath the others, the layout not counting them (`Ghost`).
-      drawGhosts(font: font, padding: padding, scale: scale, contentsScale: contentsScale, state: state, point: point)
+      drawGhosts(font: font, padding: padding, scale: scale, contentsScale: contentsScale)
       let before = drawn
       drawn = [:]
       for (k, (peak, (place, top))) in zip(state.peaks, zip(places, tops)).enumerated() {
@@ -628,7 +618,7 @@ final class PeakOverlay {
     let (tops, places, _) = place(
       sizes.map { [$0] }, [.full], for: state, scale: scale, gap: PeakLabels.tagGap, memory: tagMemory)
     // Tags leaving, beneath the others, as labels leave (`Ghost`).
-    drawGhosts(font: font, padding: 0, scale: scale, contentsScale: contentsScale, state: state, point: point)
+    drawGhosts(font: font, padding: 0, scale: scale, contentsScale: contentsScale)
     let before = drawn
     drawn = [:]
     for (peak, (place, top)) in zip(state.peaks, zip(places, tops)) {

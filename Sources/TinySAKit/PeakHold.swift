@@ -1725,9 +1725,10 @@ public final class PeakHold: @unchecked Sendable {
 
   /// The rows the line rises above its flat part, as drawn (`lineRows`): each segment from one column to the next
   /// that has an end above the threshold, drawn at full strength over the faint line. Nil without the flat line.
-  public static func risen(_ state: State) -> [Bool]? {
+  /// `rows`: the line as drawn, if not `state`'s own (the peaks of labels leaving kept in it: `line(_:keeping:)`).
+  public static func risen(_ state: State, rows: [Int?]? = nil) -> [Bool]? {
     guard flatLine, let threshold = state.threshold else { return nil }
-    let rows = lineRows(of: state)
+    let rows = rows ?? lineRows(of: state)
     return rows.indices.map { i in
       let here = rows[i].map { $0 < threshold } ?? false
       let before = i > 0 ? rows[i - 1].map { $0 < threshold } ?? false : false

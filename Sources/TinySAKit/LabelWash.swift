@@ -431,6 +431,26 @@ extension PeakHold {
     return runs.filter { !$0.isEmpty }
   }
 
+  /// The held line as drawn (`rows`, from `State.lineRows`) with the peaks of the labels leaving kept in it (`kept`):
+  /// over each kept peak's span, each column the higher of the line now and the peak as it was. The peak stays whole,
+  /// part of the one line, at its full strength, until its label has gone, and then leaves the line at once, as a hold
+  /// running out does. Only the drawing keeps it: the hold, the side list and what programs read have let it go. No
+  /// column the line leaves out now is drawn for it.
+  ///
+  /// A label leaving drew its peak as a stroke of its own that faded with it, a line apart from the held line (1.8.0).
+  public static func line(_ rows: [Int?], keeping kept: [LineKept]) -> [Int?] {
+    guard !kept.isEmpty else { return rows }
+    var rows = rows
+    for piece in kept {
+      for (k, old) in piece.rows.enumerated() {
+        let i = piece.start + k
+        guard let old, rows.indices.contains(i), let now = rows[i] else { continue }
+        rows[i] = min(now, old)
+      }
+    }
+    return rows
+  }
+
   public static func linePiece(_ rows: [Int?], around i: Int) -> ClosedRange<Int>? {
     guard rows.indices.contains(i), var top = rows[i] else { return nil }
     // Rows count down from the top: higher is a smaller row, falling a row growing.

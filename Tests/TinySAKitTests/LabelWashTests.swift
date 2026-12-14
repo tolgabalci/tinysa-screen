@@ -222,8 +222,9 @@ final class LabelWashTests: XCTestCase {
     XCTAssertTrue(PeakHold.standing(kept, over: back).isEmpty)
   }
 
-  /// A GIF's label leaving keeps its piece of the held line, dissolving with it beneath the line drawn now.
-  func testALabelLeavingKeepsItsPieceOfTheLine() throws {
+  /// A GIF's label leaving keeps its peak in the held line, whole and at full strength, as it was, part of the one
+  /// line, all the while it dissolves, and the line lets go of it as the label has gone.
+  func testALabelLeavingKeepsItsPeakInTheLine() throws {
     let graph = Graph(left: 30, right: 480, top: 0, bottom: 290, gridRows: Array(stride(from: 0, through: 290, by: 29)))
     let scale = GraphScale(level0: 10, perRow: -10.0 / 29, start: 902_000_000, stop: 928_000_000)
     let flat = [Int?](repeating: 250, count: 450)
@@ -259,13 +260,12 @@ final class LabelWashTests: XCTestCase {
       let none = picture.pixels(for: gone)
       let whole = picture.pixels(for: gone, leaving: [.init(drawn: label, shown: 1)])
       let half = picture.pixels(for: gone, leaving: [.init(drawn: label, shown: 0.5)])
-      // The bump's top, over the flat line: the piece, at full while it shows whole, about half dissolving.
-      let top = (190 ..< 215).flatMap { y in (295 ..< 306).map { y * 480 + $0 } }
-      let piece = top.filter { whole[$0] != none[$0] }
-      XCTAssertGreaterThan(piece.count, 10, "\(readouts): its piece drawn")
-      let kept = Double(piece.filter { half[$0] == whole[$0] }.count) / Double(piece.count)
-      XCTAssertEqual(kept, 0.5, accuracy: 0.2, "\(readouts): fading with it")
-      XCTAssertTrue(Set(half).isSubset(of: Set(whole).union(none)), "no colour of its own")
+      // The bump, under its label: the peak as the line drew it, at full strength while its label dissolves.
+      let top = (199 ..< 252).flatMap { y in (285 ..< 316).map { y * 480 + $0 } }
+      let held = picture.pixels(for: state(bump, []))
+      XCTAssertGreaterThan(top.filter { whole[$0] != none[$0] }.count, 10, "\(readouts): its peak drawn")
+      XCTAssertTrue(top.allSatisfy { whole[$0] == held[$0] }, "\(readouts): as it was, part of the line")
+      XCTAssertTrue(top.allSatisfy { half[$0] == whole[$0] }, "\(readouts): at full while its label dissolves")
       XCTAssertEqual(picture.pixels(for: gone, leaving: [.init(drawn: label, shown: 0)]), none, "gone with it")
       // The line drawn now stays on top: where the flat line runs, it's the line's.
       let flatLine = (248 ..< 252).flatMap { y in (100 ..< 200).map { y * 480 + $0 } }

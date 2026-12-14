@@ -329,9 +329,9 @@ final class ScreenView: NSView {
       set { peaks.clock = newValue }
     }
     var leaving: [Int: TimeInterval?] { peaks.leaving }
-    var leavingPieces: [Float] {
+    var keptPeaks: Int {
       drawPeaksNow()
-      return peaks.leavingPieces
+      return peaks.keptPeaks
     }
     var leavingDrawn: [Float] {
       drawPeaksNow()
@@ -492,7 +492,18 @@ final class ScreenView: NSView {
         peakState, in: rect, scale: scale, contentsScale: window?.backingScaleFactor ?? 2,
         across: across < width ? across : nil)
     }
+    // A leaving label's peak stays in the line till its label has gone: the line drawn again then, without it.
+    peakLetGo?.invalidate()
+    peakLetGo = nil
+    if let at = peaks.nextPeakLetGo {
+      let timer = Timer(timeInterval: max(0, at - peaks.clock()) + 0.01, repeats: false) { [weak self] _ in
+        MainActor.assumeIsolated { self?.peaksChanged() }
+      }
+      RunLoop.main.add(timer, forMode: .common)
+      peakLetGo = timer
+    }
   }
+  private var peakLetGo: Timer?
 
   /// The Mac's colours changed (its accent colour among them), or the view's appearance: the peaks drawn again, their
   /// rings and labels in the new one.

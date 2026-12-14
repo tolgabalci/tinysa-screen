@@ -313,9 +313,10 @@ struct PeakPicture {
     let leaving =
       look.readouts == .labels
       ? leaving.filter { !spot($0).covers(tops, gap: CGFloat(PeakLabels.labelGap * scale)) } : leaving
-    // The leaving labels' pieces of the held line beneath it, so a new signal there stays on top.
-    for label in leaving { dissolve(label, line: state, into: &pixels) }
-    drawLine(state, into: &pixels)
+    // The leaving labels' peaks kept in the held line, whole and at full strength, till their labels have gone
+    // (`PeakHold.line(_:keeping:)`), as the window draws it.
+    drawLine(state, rows: PeakHold.line(state.lineRows, keeping: leaving.filter { $0.shown > 0 }.compactMap(\.drawn.line)),
+      into: &pixels)
     switch look.readouts {
     case .box, .numbers:
       for label in leaving { dissolve(label, into: &pixels) }
@@ -368,20 +369,10 @@ struct PeakPicture {
   /// the analyzer's picture brings new ones at every step, and a GIF holds 256.
   static let bayer: [Double] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map { (Double($0) + 0.5) / 16 }
 
-  /// A label leaving, dissolved into `pixels` as much as it shows: its own pixels kept by the ordered dither. Its piece
-  /// of the held line (`line`), or the rest of it.
-  private func dissolve(_ label: Leaving, line state: PeakHold.State? = nil, into pixels: inout [UInt32]) {
+  /// A label leaving, dissolved into `pixels` as much as it shows: its own pixels kept by the ordered dither.
+  private func dissolve(_ label: Leaving, into pixels: inout [UInt32]) {
     guard label.shown > 0 else { return }
     var own = [UInt32](repeating: 0, count: width * height)
-    if let state {
-      guard let kept = label.drawn.line else { return }
-      let runs = PeakHold.standing(kept, over: state.lineRows).map { run in
-        run.map { center(state.graph.left + $0.i, $0.row) }
-      }
-      drawPiece(runs, into: &own)
-      keep(own, label.shown, into: &pixels)
-      return
-    }
     if let arrow = label.drawn.arrow { drawArrow(arrow, into: &own) }
     let rect = label.drawn.rect
     if label.drawn.tag {
@@ -406,38 +397,23 @@ struct PeakPicture {
     }
   }
 
-  /// A piece of the held line as `drawLine` draws it, its dark edge and all.
-  private func drawPiece(_ runs: [[(x: Int, y: Int)]], into pixels: inout [UInt32]) {
-    let thickness = max(1, Int((0.75 * Double(scale)).rounded()))
-    var line = [Bool](repeating: false, count: width * height)
-    var edge = line
-    for run in runs {
-      var previous: (x: Int, y: Int)?
-      for point in run {
-        stroke(from: previous ?? point, to: point, thickness: thickness, into: &line)
-        stroke(from: previous ?? point, to: point, thickness: thickness + 2, into: &edge)
-        previous = point
-      }
-    }
-    for i in pixels.indices where edge[i] { pixels[i] = line[i] ? color : Self.black }
-  }
-
-
   /// The middle of one of the screen's pixels, in the picture's.
   private func center(_ column: Int, _ row: Int) -> (x: Int, y: Int) {
     (column * scale + scale / 2, row * scale + scale / 2)
   }
 
-  private func drawLine(_ state: PeakHold.State, into pixels: inout [UInt32]) {
+  /// `rows`: the line as drawn, `state`'s own unless leaving labels' peaks are kept in it.
+  private func drawLine(_ state: PeakHold.State, rows: [Int?]? = nil, into pixels: inout [UInt32]) {
+    let rows = rows ?? state.lineRows
     let thickness = max(1, Int((0.75 * Double(scale)).rounded()))
     var line = [Bool](repeating: false, count: width * height)
     var edge = line
     var faint = line
     // With Line at peak minimum, the flat part faint, with no dark edge, and what rises above it at full strength,
     // as the window draws it (`PeakHold.risen`).
-    let risen = PeakHold.risen(state)
+    let risen = PeakHold.risen(state, rows: rows)
     var previous: (x: Int, y: Int)?
-    for (i, row) in state.lineRows.enumerated() {
+    for (i, row) in rows.enumerated() {
       guard let row else {
         previous = nil
         continue

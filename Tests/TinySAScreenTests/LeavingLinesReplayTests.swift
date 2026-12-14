@@ -94,14 +94,10 @@ final class LeavingLinesReplayTests: XCTestCase {
         queue.add(events, at: time)
         play(until: time)
         view.displayIfNeeded()
-        // Each piece of the line drawn is a label's leaving, at its opacity; a label whose peak is on the line now
-        // draws none.
-        let (drawn, pieces) = (view.leavingDrawn, view.leavingPieces)
-        var left = drawn
-        for piece in pieces {
-          if let k = left.firstIndex(of: piece) { left.remove(at: k) } else { mismatched += 1 }
-        }
-        missing += left.count
+        // Each peak the line keeps is a leaving label's, drawn; one that gave way keeps none.
+        let (drawn, kept) = (view.leavingDrawn, view.keptPeaks)
+        if kept > drawn.count { mismatched += 1 }
+        missing += drawn.count - min(kept, drawn.count)
         if drawn.count > busiest, drawn.count >= 2 {
           busiest = drawn.count
           if let folder = ProcessInfo.processInfo.environment["TINYSA_SCREEN_TEST_PICTURES"],
@@ -119,10 +115,10 @@ final class LeavingLinesReplayTests: XCTestCase {
       }
       print(
         String(
-          format: "LEAVING %@: %d labels left, %d sounds, at most %d leaving at once, longest wait %.1f s, %d with no piece (its peak on the line), %d pieces with no label",
+          format: "LEAVING %@: %d labels left, %d sounds, at most %d leaving at once, longest wait %.1f s, %d drawn keeping no peak, %d pictures keeping more peaks than labels",
           url.lastPathComponent, left, sounded, busiest, waits, missing, mismatched))
       XCTAssertGreaterThan(left, 10, url.lastPathComponent)
-      XCTAssertEqual(mismatched, 0, "\(url.lastPathComponent): each piece a label's, at its opacity")
+      XCTAssertEqual(mismatched, 0, "\(url.lastPathComponent): each peak kept a label's")
     }
   }
 

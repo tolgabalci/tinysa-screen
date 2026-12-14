@@ -137,15 +137,13 @@ final class LabelWashWindowTests: XCTestCase {
         XCTAssertEqual(drawn.count, 2, "\(readouts): the one leaving drawn too")
         if readouts != .labels { XCTAssertEqual(drawn, ["2", "1"], "\(readouts): its tag beneath") }
         // Its piece of the held line, beneath the line drawn now: at full while waiting, fading with it.
-        let pieces = overlay.layer.sublayers?.first?.sublayers ?? []
-        XCTAssertEqual(pieces.count, 1, "\(readouts): its piece of the line")
-        XCTAssertNotNil((pieces.first as? CAShapeLayer)?.path)
-        XCTAssertNotNil(pieces.first?.animation(forKey: "fade"), "\(readouts): fading with it")
+        XCTAssertEqual(overlay.keptPeaks, 1, "\(readouts): its peak kept in the line")
+        XCTAssertEqual(overlay.lineRowsDrawn[300 - 30], 200, "\(readouts): at its top")
         // Back within a sweep: itself again.
         overlay.noteLabels(both, speed: speed, at: start + 1.5, leavesWait: waits)
         XCTAssertTrue(overlay.leaving.isEmpty)
         overlay.show(both, in: parent.bounds, scale: 2, contentsScale: 2)
-        XCTAssertEqual(overlay.layer.sublayers?.first?.sublayers?.count ?? 0, 0, "gone with it")
+        XCTAssertEqual(overlay.keptPeaks, 0, "none kept")
         overlay.layer.removeFromSuperlayer()
       }
     }
@@ -231,11 +229,7 @@ final class LabelWashWindowTests: XCTestCase {
     let drawn = words()
     XCTAssertEqual(drawn.count, 2, "the one leaving drawn too")
     for r in drawn { XCTAssertTrue(after.insetBy(dx: -1, dy: -1).contains(r), "\(r) inside \(after)") }
-    let pieces = (overlay.layer.sublayers?.first?.sublayers ?? []).compactMap { ($0 as? CAShapeLayer)?.path }
-    XCTAssertEqual(pieces.count, 1, "its piece of the line")
-    for path in pieces {
-      XCTAssertTrue(after.insetBy(dx: -1, dy: -1).contains(path.boundingBoxOfPath), "its piece inside the picture")
-    }
+    XCTAssertEqual(overlay.keptPeaks, 1, "its peak kept in the line")
   }
 
   /// A label leaving over a new peak's top gives way: no label of that peak could keep clear of it. It fades out in
@@ -260,11 +254,14 @@ final class LabelWashWindowTests: XCTestCase {
     overlay.show(next, in: parent.bounds, scale: 2, contentsScale: 2)
     XCTAssertTrue(overlay.gaveWay(id), "over the new peak's top")
     XCTAssertEqual(overlay.leaving[id] ?? 0, PeakOverlay.givingWay, "fading out quickly")
+    XCTAssertEqual(overlay.keptPeaks, 0, "its peak gone from the line at once")
   }
 
-  /// A label leaving waits for its return however long the queue is behind, its piece of the held line at full all
-  /// along (15 s here), then fades with it and goes with it.
-  func testALeavingLabelsLineWaitsAsLongAsItDoes() throws {
+  /// A label leaving keeps its peak in the held line, whole and at full strength, part of the one line, however long
+  /// it waits for its sound (15 s here) and all through its fade. As its fade ends, the line lets go of the peak at
+  /// once, as a hold running out does, and the window is told when to draw it so (`nextPeakLetGo`). The hold itself let
+  /// go of it as it left.
+  func testALeavingLabelKeepsItsPeakInTheLineTillItHasGone() throws {
     let parent = CALayer()
     parent.frame = CGRect(x: 0, y: 0, width: 960, height: 640)
     let overlay = PeakOverlay()
@@ -275,23 +272,28 @@ final class LabelWashWindowTests: XCTestCase {
     let both = state([(1, 100, -500), (2, 300, -400)])
     overlay.noteLabels(both, continuing: false, at: start)
     overlay.show(both, in: parent.bounds, scale: 2, contentsScale: 2)
+    let peak = Array(overlay.lineRowsDrawn[(300 - 30 - 8)...(300 - 30 + 8)])
     let one = state([(1, 100, -500)])
+    XCTAssertEqual(one.lineRows[300 - 30], 250, "the hold let go of it")
     let id = try XCTUnwrap(overlay.noteLabels(one, at: start + 1, leavesWait: true).left.first?.id)
     for wait in [0.0, 5, 15] {
       now = 1001 + wait
       overlay.noteLabels(one, at: start + 1 + wait, leavesWait: true)
       overlay.show(one, in: parent.bounds, scale: 2, contentsScale: 2)
-      XCTAssertEqual(overlay.leavingPieces, [1], "at full after \(wait) s waiting")
-      XCTAssertEqual(overlay.leavingDrawn, [1])
+      XCTAssertEqual(overlay.keptPeaks, 1, "kept after \(wait) s waiting")
+      XCTAssertEqual(Array(overlay.lineRowsDrawn[(300 - 30 - 8)...(300 - 30 + 8)]), peak, "whole, as it was")
     }
     XCTAssertTrue(overlay.startFade(id, PeakSounds.light(enter: false, lasting: 2)))
+    XCTAssertEqual(try XCTUnwrap(overlay.nextPeakLetGo), now + 2, accuracy: 0.01, "let go as its fade ends")
     now += 1
     overlay.show(one, in: parent.bounds, scale: 2, contentsScale: 2)
-    XCTAssertEqual(overlay.leavingPieces, overlay.leavingDrawn, "fading together")
-    XCTAssertEqual(Double(overlay.leavingPieces.first ?? 0), 0.5, accuracy: 0.01, "half way")
-    now += 1.5
-    overlay.noteLabels(one, at: start + 19, leavesWait: true)
+    XCTAssertEqual(overlay.leavingDrawn.count, 1)
+    XCTAssertEqual(Double(overlay.leavingDrawn.first ?? 0), 0.5, accuracy: 0.01, "its label half way")
+    XCTAssertEqual(overlay.lineRowsDrawn[300 - 30], 200, "its peak at full, half way through the fade")
+    now += 1.01
     overlay.show(one, in: parent.bounds, scale: 2, contentsScale: 2)
-    XCTAssertEqual(overlay.leavingPieces, [], "gone with it")
+    XCTAssertEqual(overlay.keptPeaks, 0)
+    XCTAssertEqual(overlay.lineRowsDrawn[300 - 30], 250, "gone at once with its label")
+    XCTAssertNil(overlay.nextPeakLetGo)
   }
 }
