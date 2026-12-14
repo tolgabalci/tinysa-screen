@@ -88,8 +88,13 @@ final class LabelReplayTests: XCTestCase {
     var shortenedOnsets = 0
     var checked = 0
     var hadWholeSpot = 0
+    var hadWholeRow = 0
     /// Labels drawn smaller (LABELS_CHECK), a picture each, by what made them so: (pictures, of those with a whole spot).
     var causes: [String: (Int, Int)] = [:]
+    /// Labels that moved more than their height from a spot still clean and came back within 2 s, and rows of 4 or
+    /// more labels side by side that formed and went within 2 s.
+    var jumps = 0
+    var rowsBriefly = 0
 
     mutating func add(_ other: Tally) {
       seconds += other.seconds
@@ -119,6 +124,9 @@ final class LabelReplayTests: XCTestCase {
       shortenedOnsets += other.shortenedOnsets
       checked += other.checked
       hadWholeSpot += other.hadWholeSpot
+      hadWholeRow += other.hadWholeRow
+      jumps += other.jumps
+      rowsBriefly += other.rowsBriefly
       for (k, v) in other.causes {
         let was = causes[k] ?? (0, 0)
         causes[k] = (was.0 + v.0, was.1 + v.1)
@@ -144,7 +152,8 @@ final class LabelReplayTests: XCTestCase {
         pastFour, formText, formChanges, cleanToday, changedFromClean)
         + String(format: "labels on one signal %d (%.0f/h); tips joined by span %@; ", pairs, Double(pairs) / hours, joins.description)
         + String(format: "held line under the live trace in %d pictures (%d columns); ", underLive, underColumns)
-        + String(format: "smaller labels %d a picture each, %d as they begin; checked %d, of those with a whole spot %d; ", shortened, shortenedOnsets, checked, hadWholeSpot)
+        + String(format: "jumps out and back %d, rows formed and gone within 2 s %d; ", jumps, rowsBriefly)
+        + String(format: "smaller labels %d a picture each, %d as they begin; checked %d, of those with a whole spot %d, a whole row %d; ", shortened, shortenedOnsets, checked, hadWholeSpot, hadWholeRow)
         + (causes.isEmpty ? "" : "smaller by cause (pictures, with a whole spot): " + causes.sorted { $0.value.0 > $1.value.0 }.map { "\($0.key) \($0.value.0) (\($0.value.1))" }.joined(separator: ", ") + "; ")
         + kinds.joined(separator: "; ")
     }
@@ -275,6 +284,53 @@ final class LabelReplayTests: XCTestCase {
     return (nil, stopped)
   }
 
+  /// Every hard rule a label's whole form at `rect` breaks, by name, the others where they are (LABELS_PROBE).
+  static func broken(
+    _ i: Int, rect: CGRect, tops: [CGPoint], places: [PeakLabels.Place], numbers: [Int], taken: [PeakLabels.Taken],
+    surroundings s: (tops: [CGPoint], bounds: CGRect, words: [CGRect], trace: [CGPoint?], others: [CGPoint]),
+    gap: CGFloat
+  ) -> [String] {
+    var found: [String] = []
+    if !s.bounds.insetBy(dx: -1e-6, dy: -1e-6).contains(rect) { found.append("outside the graph") }
+    if s.words.contains(where: { rect.insetBy(dx: -1, dy: -1).intersects($0) }) { found.append("over the analyzer's words") }
+    let cleared = rect.insetBy(dx: -max(3, gap * 0.75), dy: -max(3, gap * 0.75))
+    for (k, top) in tops.enumerated() where cleared.contains(top) { found.append("over the top of \(numbers[k])") }
+    for top in s.others where cleared.contains(top) { found.append("over an unlabelled top at \(top)") }
+    let top = tops[i]
+    let leaving = PeakLabels.leaving(rect, to: top)
+    let start = leaving?.from ?? PeakLabels.arrow(from: rect, to: top).from
+    if leaving == nil { found.append("no side its arrow leaves within 50°") }
+    if hypot(top.x - start.x, top.y - start.y) < gap * 5 { found.append("arrow too short") }
+    for (k, other) in tops.enumerated() where k != i && hypot(other.x - top.x, other.y - top.y) > gap * 1.5 {
+      if PeakLabels.distance(other, from: start, to: top) < gap { found.append("arrow by the top of \(numbers[k])") }
+    }
+    let line = PeakLabels.Line(s.trace, within: s.bounds, words: s.words)
+    if PeakLabels.spot(rect, for: i, tops: tops, within: s.bounds, gap: gap, line: line, others: s.others) == nil {
+      found.append("(spot() refuses it)")
+    }
+    let margin = max(1, gap / 2)
+    let me = PeakLabels.Spot(rect: rect, start: start, cost: 0)
+    for (j, other) in places.enumerated() where j != i {
+      let b = PeakLabels.Spot(rect: other.rect, start: other.arrowStart, cost: 0)
+      if rect.insetBy(dx: -margin, dy: -margin).intersects(other.rect) { found.append("over label \(numbers[j])") }
+      else if !PeakLabels.Layout.apart(me, top, b, tops[j], margin: margin) { found.append("arrow across or behind label \(numbers[j])") }
+    }
+    for (k, gone) in taken.enumerated() {
+      if gone.rect.insetBy(dx: -margin, dy: -margin).intersects(rect) { found.append("over leaving label \(k)'s box") }
+      if let arrow = gone.arrow, PeakLabels.crosses(arrow.from, arrow.to, rect.insetBy(dx: -margin / 2, dy: -margin / 2)) {
+        found.append("leaving label \(k)'s arrow through it")
+      }
+      if PeakLabels.crosses(start, top, gone.rect.insetBy(dx: -margin / 2, dy: -margin / 2)) { found.append("arrow through leaving label \(k)'s box") }
+      if let arrow = gone.arrow, PeakLabels.intersects(start, top, arrow.from, arrow.to) { found.append("arrow across leaving label \(k)'s arrow") }
+      for run in gone.line {
+        if zip(run, run.dropFirst()).contains(where: { PeakLabels.intersects(start, top, $0, $1) }) {
+          found.append("arrow across leaving label \(k)'s piece of the held line (\(run.first.map { "\($0)" } ?? "")–\(run.last.map { "\($0)" } ?? ""))")
+        }
+      }
+    }
+    return found
+  }
+
   /// Whether label `i` and its nearest neighbours across, up to `most` of them, all whole, fit side by side in a row
   /// (`PeakLabels.Layout.row`), the others where they are: the labels of that row.
   static func wholeRow(
@@ -294,7 +350,12 @@ final class LabelReplayTests: XCTestCase {
           trial.chosen[j] = PeakLabels.Spot(rect: place.rect, start: place.arrowStart, cost: 0)
         }
         trial.row(members, sizes: sizes, within: s.bounds, line: line, others: s.others)
-        if members.allSatisfy({ trial.chosen[$0] != nil }) { return members }
+        guard members.allSatisfy({ trial.chosen[$0] != nil }) else { continue }
+        // None of the others further from its peak than it is: a label isn't moved far to make room for another.
+        func price(_ j: Int, _ rect: CGRect) -> CGFloat {
+          PeakLabels.spot(rect, for: j, tops: tops, within: s.bounds, gap: gap, line: PeakLabels.Line([], within: s.bounds), others: s.others)?.cost ?? .infinity
+        }
+        if members.allSatisfy({ j in j == i || price(j, trial.chosen[j]!.rect) <= price(j, places[j].rect) + 1 }) { return members }
       }
     }
     return nil
@@ -358,6 +419,12 @@ final class LabelReplayTests: XCTestCase {
     context.setLineDash(phase: 0, lengths: [6, 4])
     context.setStrokeColor(CGColor(gray: 0.6, alpha: 1))
     for gone in leaving {
+      // Its peak, kept in the held line while it leaves: no new label's arrow crosses it.
+      for run in gone.line where run.count > 1 {
+        context.move(to: run[0])
+        for point in run.dropFirst() { context.addLine(to: point) }
+        context.strokePath()
+      }
       context.stroke(gone.rect)
       if let arrow = gone.arrow {
         context.move(to: arrow.from)
@@ -412,7 +479,7 @@ final class LabelReplayTests: XCTestCase {
     let picture = PeakPicture(
       width: 480 * scale, height: 320 * scale, scale: scale, look: PeakLook(readouts: .labels),
       locale: Locale(identifier: "en_US"), timeZone: TimeZone(identifier: "UTC")!)
-    let memory = LabelMemory()
+    var memory = LabelMemory()
     var tally = Tally()
     var before: [Fault: Set<[Int]>] = [:]
     var formsBefore: [Int: PeakLabels.Form] = [:]
@@ -434,6 +501,21 @@ final class LabelReplayTests: XCTestCase {
     let slowShown = ProcessInfo.processInfo.environment["LABELS_SLOW"] != nil
     var lastChecked = ""
     var lastFound: [Int: Bool] = [:]
+    // Each label's place the picture before, its moves out still open (where it was, when it left), and the rows seen.
+    var out: [Int: (from: CGRect, at: Date, why: String)] = [:]
+    var numbersBefore = Set<Int>()
+    // The picture before, for why a label's new spot wasn't free then.
+    typealias Surroundings = (tops: [CGPoint], bounds: CGRect, words: [CGRect], trace: [CGPoint?], others: [CGPoint])
+    var pictureBefore: (tops: [CGPoint], places: [PeakLabels.Place], numbers: [Int], taken: [PeakLabels.Taken], around: Surroundings)?
+    var rowsSeen: [Set<Int>: Date] = [:]
+    let jumpsShown = ProcessInfo.processInfo.environment["LABELS_JUMPS"] != nil
+    // LABELS_FRESH: times at which the labels are laid out afresh, all new at once, as the recording editor does at
+    // its In point (no memory of where they were); LABELS_FRESH_EVERY every so many seconds.
+    let freshAt = (ProcessInfo.processInfo.environment["LABELS_FRESH"] ?? "").split(separator: ",").compactMap { Double($0) }
+    let freshEvery = ProcessInfo.processInfo.environment["LABELS_FRESH_EVERY"].flatMap(Double.init)
+    var freshDone = Set<Double>()
+    var lastAt: Double?
+    var placeBeforeAt: [Int: PeakLabels.Place] = [:]
     var whys: [Int: [String]] = [:]
     // What made a label smaller this picture, from what `PeakLabels.explain` said.
     func tallyCause(_ i: Int, found: Bool) {
@@ -530,6 +612,17 @@ final class LabelReplayTests: XCTestCase {
       }
       PeakLabels.smaller = smaller
       let at = frame.time.timeIntervalSince(part.frames[0].time)
+      let fresh =
+        freshAt.contains { $0 <= at && !freshDone.contains($0) }
+        || freshEvery.map { every in lastAt.map { Int($0 / every) < Int(at / every) } ?? false } ?? false
+      lastAt = at
+      if fresh {
+        freshDone.formUnion(freshAt.filter { $0 <= at })
+        memory = LabelMemory()
+        placeBeforeAt = [:]
+        out = [:]
+        if jumpsShown { SignalsReplay.report(String(format: "  FRESH %@ %@ %d peaks at %.1f s", variant, name, count, at)) }
+      }
       let dumping = dumpAt.contains { $0 <= at && !dumped.contains($0) }
       whys = [:]
       if dumping || checking || slowShown { PeakLabels.explain = { whys[$0, default: []].append($1) } }
@@ -539,6 +632,90 @@ final class LabelReplayTests: XCTestCase {
         state, memory: memory, taken: taken,
         givingWay: { gone in for k in gone { leaving[leavingNumbers[k]] = nil } })
       taken = leaving.values.map(\.taken)
+      // Labels out and back: one that moves more than its height from a spot still clean, and is back within 2 s.
+      do {
+        let gapPx = CGFloat(PeakLabels.labelGap * picture.scale)
+        let margin = max(1, gapPx / 2)
+        let bounds = picture.labelSurroundings(state).bounds
+        let numbersNow = state.peaks.map(\.number)
+        let around = picture.labelSurroundings(state)
+        defer { pictureBefore = (tops, places, numbersNow, taken, around) }
+        for (k, number) in numbersNow.enumerated() {
+          let place = places[k]
+          let rect = place.rect
+          if let (from, when, why) = out[number] {
+            if hypot(rect.midX - from.midX, rect.midY - from.midY) < rect.height / 2 {
+              tally.jumps += 1
+              out[number] = nil
+              let left = placeBeforeAt[number].map { was in
+                Self.broken(k, rect: was.rect, tops: tops, places: places, numbers: numbersNow, taken: taken, surroundings: around, gap: gapPx)
+              } ?? []
+              if jumpsShown {
+                let came = Set(numbersNow).subtracting(numbersBefore).sorted()
+                let went = numbersBefore.subtracting(numbersNow).sorted()
+                SignalsReplay.report(String(format: "  JUMP %@ %@ %d peaks: %@ out at %.1f s (%@), back at %.1f s (labels new %@, gone %@; the spot it left now: %@)", variant, name, count,
+                  lines[k].joined(separator: " "), when.timeIntervalSince(part.frames[0].time), why, at, came.description, went.description,
+                  left.isEmpty ? "clean" : left.joined(separator: "; ")))
+              }
+            } else if frame.time.timeIntervalSince(when) > 2 {
+              out[number] = nil
+            }
+          }
+          if let was = placeBeforeAt[number], was.rect.size == rect.size,
+            hypot(rect.midX - was.rect.midX, rect.midY - was.rect.midY) > rect.height
+          {
+            let start = was.arrowStart == nil ? nil : PeakLabels.leaving(was.rect, to: tops[k])?.from
+            let wasSpot = PeakLabels.Spot(rect: was.rect, start: start, cost: 0)
+            let clean =
+              bounds.insetBy(dx: -1e-6, dy: -1e-6).contains(was.rect)
+              && (was.arrowStart == nil || start != nil)
+              && places.indices.allSatisfy { j in
+                j == k
+                  || PeakLabels.Layout.apart(
+                    wasSpot, tops[k], PeakLabels.Spot(rect: places[j].rect, start: places[j].arrowStart, cost: 0), tops[j],
+                    margin: margin)
+              }
+              && taken.allSatisfy { $0.clear(of: was.rect, start: start, top: tops[k], margin: margin) }
+              && Self.broken(k, rect: was.rect, tops: tops, places: places, numbers: numbersNow, taken: taken, surroundings: around, gap: gapPx).isEmpty
+            if clean {
+              let came = Set(numbersNow).subtracting(numbersBefore).sorted()
+              let went = numbersBefore.subtracting(numbersNow).sorted()
+              // Why its new spot wasn't where it went the picture before.
+              var before = "no picture before"
+              if let b = pictureBefore, let j = b.numbers.firstIndex(of: number) {
+                let found = Self.broken(j, rect: rect, tops: b.tops, places: b.places, numbers: b.numbers, taken: b.taken, surroundings: b.around, gap: gapPx)
+                before = found.isEmpty ? "free before too" : "before: " + found.joined(separator: "; ")
+              }
+              out[number] = (was.rect, frame.time, "labels new \(came), gone \(went); its new spot \(before)")
+            }
+          }
+          placeBeforeAt[number] = place
+        }
+        defer { numbersBefore = Set(numbersNow) }
+        // Rows: four or more labels side by side at one height, each against the next.
+        var rowsNow = Set<Set<Int>>()
+        let byHeight = Dictionary(grouping: places.indices) { Int((places[$0].rect.minY * 2).rounded()) }
+        for (_, members) in byHeight where members.count >= 4 {
+          let across = members.sorted { places[$0].rect.minX < places[$1].rect.minX }
+          var run = [across[0]]
+          func close() { if run.count >= 4 { rowsNow.insert(Set(run.map { numbersNow[$0] })) } }
+          for j in across.dropFirst() {
+            if places[j].rect.minX - places[run.last!].rect.maxX <= gapPx { run.append(j) } else { close(); run = [j] }
+          }
+          close()
+        }
+        for row in rowsNow where rowsSeen[row] == nil { rowsSeen[row] = frame.time }
+        for (row, since) in rowsSeen where !rowsNow.contains(row) {
+          rowsSeen[row] = nil
+          if frame.time.timeIntervalSince(since) <= 2 {
+            tally.rowsBriefly += 1
+            if jumpsShown {
+              SignalsReplay.report(String(format: "  ROW %@ %@ %d peaks: %d labels from %.1f s to %.1f s", variant, name, count,
+                row.count, since.timeIntervalSince(part.frames[0].time), at))
+            }
+          }
+        }
+      }
       PeakLabels.explain = nil
       for said in whys.values.joined() where said.hasPrefix("whole") || said.hasPrefix("bigger") {
         let key = "(growing) " + (said.hasPrefix("bigger") ? "a clean spot, the others where they are"
@@ -645,7 +822,8 @@ final class LabelReplayTests: XCTestCase {
             let rowed = found == nil
               ? Self.wholeRow(i, sizes: fullSizes, tops: tops, places: places, taken: taken, surroundings: surroundings, gap: gap, most: 14)
               : nil
-            if found != nil || rowed != nil { tally.hadWholeSpot += 1 }
+            if found != nil { tally.hadWholeSpot += 1 }
+            if rowed != nil { tally.hadWholeRow += 1 }
             lastFound[i] = found != nil || rowed != nil
             tallyCause(i, found: found != nil || rowed != nil)
             check = found.map { " WHOLE SPOT at \($0.rect.integral) arrow \($0.arrowStart.map { "\($0)" } ?? "none")" }
@@ -662,6 +840,19 @@ final class LabelReplayTests: XCTestCase {
         }
         if dumping {
           for (number, gone) in leaving { SignalsReplay.report("    leaving \(number) at \(gone.taken.rect.integral)") }
+          // LABELS_PROBE=number:x,y,…: the rules a whole label of that number would break at that top-left corner.
+          for probe in (ProcessInfo.processInfo.environment["LABELS_PROBE"] ?? "").split(separator: ";") {
+            let parts = probe.split(separator: ":")
+            guard parts.count == 2, let number = Int(parts[0]), let i = numbers.firstIndex(of: number) else { continue }
+            let xy = parts[1].split(separator: ",").compactMap { Double($0) }
+            guard xy.count == 2 else { continue }
+            let full = picture.labelSizes([wholes[i]], forms: [.full])[0][0]
+            let rect = CGRect(x: xy[0], y: xy[1], width: full.width, height: full.height)
+            let found = Self.broken(
+              i, rect: rect, tops: tops, places: places, numbers: numbers, taken: taken,
+              surroundings: picture.labelSurroundings(state), gap: CGFloat(PeakLabels.labelGap * picture.scale))
+            SignalsReplay.report("    PROBE \(number) \(wholes[i].joined(separator: " ")) at \(rect.integral): " + (found.isEmpty ? "breaks no rule" : found.joined(separator: "; ")))
+          }
           if let folder = ProcessInfo.processInfo.environment["LABELS_PICTURES"] {
             let file = String(format: "%@-%dp-%04.0fs-%@.png", (name as NSString).deletingPathExtension, count, at, variant)
             let small = lines.indices.filter { Self.form(lines[$0], whole: wholes[$0]) != .full }.count

@@ -115,8 +115,12 @@ public final class PeakHold: @unchecked Sendable {
     }
   }
 
+  /// The tinySA's words on the graph lately, by when each was last seen, and how long one counts after it was.
+  private var wordsSeen: [Words: Date] = [:]
+  static let wordsHeld: TimeInterval = 5
+
   /// A box of the tinySA's own words on its screen, in its pixels.
-  public struct Words: Equatable, Sendable {
+  public struct Words: Hashable, Sendable {
     public var x: Int
     public var y: Int
     public var width: Int
@@ -708,6 +712,7 @@ public final class PeakHold: @unchecked Sendable {
     reached = []
     labelsSide = nil
     heldSince = nil
+    wordsSeen = [:]
     apartSince = nil
     apartUnderMenu = true
     numbered.removeAll()
@@ -1121,7 +1126,11 @@ public final class PeakHold: @unchecked Sendable {
           screen, graph: graph, size: Self.readoutSize(peaks: count),
           staying: current?.graph == graph ? current?.quietSpot : nil),
         unit: unitKnown?.name)
-      state.words = Self.words(on: screen, graph: graph)
+      // The tinySA's words seen in the last moments, not those of this picture alone: words a trace crosses now and
+      // then (drawn over them, not read) would let a label move onto them and back, picture by picture.
+      for box in Self.words(on: screen, graph: graph) { wordsSeen[box] = time }
+      wordsSeen = wordsSeen.filter { time.timeIntervalSince($0.value) < Self.wordsHeld && $0.value <= time }
+      state.words = wordsSeen.keys.sorted { ($0.y, $0.x, $0.width, $0.height) < ($1.y, $1.x, $1.width, $1.height) }
       state.paused = pausedAt != nil
       state.lastReached = lastReached(held.last)
       state.threshold = Self.thresholdRow(in: state, rule: labelRule)
