@@ -185,6 +185,27 @@ final class SpanModel: ObservableObject {
     stop = max(min(hertz, device.high), start + 1)
   }
 
+  /// A span's end, for a press on its handle.
+  enum End { case start, stop }
+  /// What was pressed on the chart last, a handle or (nil) anything else, for a double click on a handle.
+  private var presses = HandlePresses<End?>()
+
+  /// A press on the chart at `time`, on a handle's `end` or (nil) elsewhere. The second of a double click on a handle
+  /// takes that end to the chart's edge, as far as the analyzer reaches, the other end left where it is, as the
+  /// recording editor's handles go to the very start or end of the recording. Whether it was one.
+  func pressed(_ end: End?, at time: Date) -> Bool {
+    guard presses.double(end, at: time), let end else { return false }
+    switch end {
+    case .start:
+      startSnap.release()
+      setStart(Int64(low.rounded(.up)))
+    case .stop:
+      stopSnap.release()
+      setStop(Int64(high.rounded(.down)))
+    }
+    return true
+  }
+
   /// Both ends, kept in the analyzer's range and in order; the chart zoomed out as far as needed to show them.
   func setSpan(_ start: Int64, _ stop: Int64) {
     let fitted = device.fitting(start: start, stop: stop)
@@ -979,7 +1000,8 @@ struct SpanChart: View {
   @State private var drag: Drag?
   @State private var pinch: (low: Double, high: Double)?
 
-  private enum Part { case start, stop, span, pan, band }
+  /// What a press moves; `done`, nothing more (a double click on a handle moved it to the chart's edge).
+  private enum Part { case start, stop, span, pan, band, done }
   private struct Drag {
     var part: Part
     var origin: SweepRange
@@ -1044,7 +1066,8 @@ struct SpanChart: View {
     }
     .frame(height: Self.height)
     .help(
-      "Drag a handle to move that end, or drag between the handles to move the span. Click a band to choose it.")
+      "Drag a handle to move that end, or double-click it to move it to the chart's edge. Drag between the handles to "
+        + "move the span, or click a band to choose it.")
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Span")
     .accessibilityValue(model.span.label)
@@ -1233,6 +1256,10 @@ struct SpanChart: View {
       drag = Drag(part: part, origin: model.span, view: (model.low, model.high), x: down, grab: grab)
       model.note = nil
       if part != .pan { model.pointerMoved() }  // typing in a box set aside: the pointer has the span now
+      if model.pressed(part == .start ? .start : part == .stop ? .stop : nil, at: value.time) {
+        drag?.part = .done
+        return
+      }
     }
     guard var current = drag else { return }
     if abs(x - current.x) > 2 { current.moved = true }
@@ -1257,6 +1284,8 @@ struct SpanChart: View {
       guard current.moved else { return }
       let factor = scale.hertz(x) / scale.hertz(current.x)
       model.move(by: factor, from: current.origin)
+    case .done:
+      break
     case .pan, .band:
       guard current.moved else { return }
       let decades = -(x - current.x) / scale.width * log10(current.view.high / current.view.low)

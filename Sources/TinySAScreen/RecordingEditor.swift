@@ -889,8 +889,8 @@ struct TrimStrip: View {
   @ObservedObject var model: TrimModel
   @StateObject private var filmstrip = Filmstrip()
   @State private var drag: Drag?
-  /// The last press: a second on the same handle as soon after as a double click is one.
-  @State private var lastPress: (part: Part, at: Date)?
+  /// The presses: a second on the same handle as soon after as a double click is one.
+  @State private var presses = HandlePresses<Part>()
 
   /// What a press moves; `done`, nothing more (a double click on a handle moved it all the way).
   private enum Part { case start, end, playhead, done }
@@ -1091,15 +1091,8 @@ struct TrimStrip: View {
       drag = Drag(part: part, x: part == .start ? start : part == .end ? end : down, mouse: down)
       model.takeKeys()
       model.beginDrag()
-      // A double click on a handle: the GIF from the very start of the recording, or to its very end. Timed by the
-      // presses themselves, not when they're handled, so one comes through while the Mac is busy (drawing the frame
-      // the first press shows, say).
-      let now = value.time
-      let double = part != .playhead && lastPress.map {
-        $0.part == part && now.timeIntervalSince($0.at) <= NSEvent.doubleClickInterval
-      } == true
-      lastPress = double ? nil : (part, now)
-      if double {
+      // A double click on a handle: the GIF from the very start of the recording, or to its very end.
+      if presses.double(part, at: value.time), part != .playhead {
         if part == .start { model.moveStart(to: model.clip.start) } else { model.moveEnd(to: model.clip.end) }
         drag?.part = .done
         return
@@ -1119,6 +1112,23 @@ struct TrimStrip: View {
     case .playhead: model.seek(to: moment)
     case .done: break
     }
+  }
+}
+
+/// The presses on a pair of handles, as the recording editor's and Custom Span's take them: a second press on the
+/// same one within the Mac's double-click time is a double click, which moves that handle all the way. Timed by the
+/// presses themselves, not when they're handled, so one comes through while the Mac is busy (drawing the frame the
+/// first press shows, say). The press after a double click starts over.
+struct HandlePresses<Part: Equatable> {
+  private var last: (part: Part, at: Date)?
+
+  /// Whether a press on `part` at `time` is the second of a double click.
+  mutating func double(
+    _ part: Part, at time: Date, within interval: TimeInterval = NSEvent.doubleClickInterval
+  ) -> Bool {
+    let double = last.map { $0.part == part && time.timeIntervalSince($0.at) <= interval } == true
+    last = double ? nil : (part, time)
+    return double
   }
 }
 

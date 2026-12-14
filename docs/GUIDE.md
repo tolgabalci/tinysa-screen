@@ -853,9 +853,10 @@ when its start and stop are a band's, however they were set: from the menu, in C
 as a chart of the bands in it, from AM radio to Wi-Fi, colored by what they're for: broadcast, aviation, marine,
 amateur, LoRa, RFID and ISM, cellular, navigation, Wi-Fi, two-way radio and science. Point at a band to read what uses
 it. The span sits between two yellow handles, as in the GIF editor; drag them, and each one snaps to the edge of a band
-it nears and lets go once you drag on past. Hold ⌘ or ⌥ as you drag to place a handle anywhere, without snapping. Drag
-between the handles to move the span whole, or click a band to take it. **Width** buttons make the span 1 MHz to 2 GHz
-wide around its center, in one click. Below the chart, the span's start and stop, or its center and width: drag a box
+it nears and lets go once you drag on past. Hold ⌘ or ⌥ as you drag to place a handle anywhere, without snapping.
+Double-click a handle to take it to the chart's edge, as in the GIF editor. Drag between the handles to move the span
+whole, or click a band to take it. **Width** buttons make the span 1 MHz to 2 GHz wide around its center, in one
+click. Below the chart, the span's start and stop, or its center and width: drag a box
 left or right to change it (⇧ faster, ⌥ finer), or click it and type. A number alone is GHz under 10 and MHz from 10
 (`2.4` is 2.4 GHz, `915` is 915 MHz); kHz only when you write it (`100 kHz`).
 
