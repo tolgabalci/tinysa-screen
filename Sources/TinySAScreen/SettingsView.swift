@@ -342,8 +342,8 @@ struct SettingsView: View {
     let enabled = peakSounds && !sound.isEmpty
     return SettingRow(
       label,
-      help: "Sets how loud the sound plays under your Mac's own volume, from 1 to 10. At 10 every sound but the "
-        + "sonar's is as loud as the others, and each step down is 5 dB quieter.",
+      help: "Sets how loud the sound plays under your Mac's own volume, from 1 to 10. At 10 every sound is as loud "
+        + "as the others, the sonar's as loud as each other, and each step down is 5 dB quieter.",
       enabled: enabled
     ) {
       HStack(spacing: 10) {

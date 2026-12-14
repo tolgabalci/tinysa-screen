@@ -68,6 +68,7 @@ enum Preferences {
     static let peakSoundVolume = "peakSoundVolume"
     static let peakEnterVolume = "peakEnterVolume"
     static let peakLeaveVolume = "peakLeaveVolume"
+    static let peakSonarEvened = "peakSonarEvened"
     static let peakSoundKind = "peakSoundKind"
     static let sonarType = "sonarType"
     static let peakEnterSound = "peakEnterSound"
@@ -331,13 +332,23 @@ enum Preferences {
   /// Settings › Peaks had Sounds (Sonar or Other) and Sonar's type (Standard, Deep Water or Short Pulse) up to 1.8.0's
   /// two pop-ups: a sonar type chosen becomes its ping and return in them, and Other keeps the two it had. Its one
   /// Volume becomes the two sliders' steps (`PeakSoundVolume.steps`). Once, as each is found, and they go. Sonar Deep
-  /// Water Return chosen becomes Sonar Abyss, its new name.
+  /// Water Return chosen becomes Sonar Abyss, its new name. A Leave volume set for a sonar return before the returns
+  /// were evened with the pings, 20 dB louder, goes 4 steps down, once, so it sounds as it did.
   static func migrateSounds(in defaults: UserDefaults) {
+    defer { defaults.set(true, forKey: Key.peakSonarEvened) }
+    var stepsSet = defaults.bool(forKey: Key.peakSonarEvened)
     if let volume = defaults.string(forKey: Key.peakSoundVolume) {
       let steps = (PeakSoundVolume(rawValue: volume) ?? .medium).steps
       defaults.set(steps.enter, forKey: Key.peakEnterVolume)
       defaults.set(steps.leave, forKey: Key.peakLeaveVolume)
       defaults.removeObject(forKey: Key.peakSoundVolume)
+      stepsSet = true
+    }
+    if !stepsSet, defaults.object(forKey: Key.peakLeaveVolume) != nil,
+      sonarReturns.contains(defaults.string(forKey: Key.peakLeaveSound) ?? defaultPeakLeaveSound)
+    {
+      let step = defaults.integer(forKey: Key.peakLeaveVolume)
+      defaults.set(max(step - 4, PeakSoundLevel.steps.lowerBound), forKey: Key.peakLeaveVolume)
     }
     // Sonar Deep Water Return is Sonar Abyss now, the same sound.
     if defaults.string(forKey: Key.peakLeaveSound) == "Sonar Deep Water Return" {
@@ -354,6 +365,10 @@ enum Preferences {
     defaults.removeObject(forKey: Key.peakSoundKind)
     defaults.removeObject(forKey: Key.sonarType)
   }
+  /// The sonar's returns as they were before their evening, by their names then.
+  private static let sonarReturns: Set = [
+    "Sonar Return", "Sonar Shallows", "Sonar Undertow", "Sonar Abyss", "Sonar Echo", "Sonar Deep Water Return",
+  ]
 
   /// How the window shows the peak hold's readouts: beside each peak, in a box, or in a list beside the screen.
   static var peakDisplay: PeakDisplay {

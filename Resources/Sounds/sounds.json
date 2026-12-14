@@ -16,6 +16,7 @@
       "roles": [
         "enter"
       ],
+      "gain": -0.2,
       "author": "tinySA Screen",
       "source": "Made for tinySA Screen",
       "licence": "CC0 1.0"
@@ -36,6 +37,7 @@
       "roles": [
         "enter"
       ],
+      "gain": -0.3,
       "author": "tinySA Screen",
       "source": "Made for tinySA Screen",
       "licence": "CC0 1.0"
@@ -56,6 +58,7 @@
       "roles": [
         "enter"
       ],
+      "gain": 2.3,
       "author": "tinySA Screen",
       "source": "Made for tinySA Screen",
       "licence": "CC0 1.0"
@@ -76,6 +79,7 @@
       "roles": [
         "leave"
       ],
+      "gain": 19.6,
       "author": "tinySA Screen",
       "source": "Made for tinySA Screen",
       "licence": "CC0 1.0"
@@ -96,6 +100,7 @@
       "roles": [
         "leave"
       ],
+      "gain": 19.8,
       "author": "tinySA Screen",
       "source": "Made for tinySA Screen",
       "licence": "CC0 1.0"
@@ -116,6 +121,7 @@
       "roles": [
         "leave"
       ],
+      "gain": 19.4,
       "author": "tinySA Screen",
       "source": "Made for tinySA Screen",
       "licence": "CC0 1.0"
@@ -136,6 +142,7 @@
       "roles": [
         "leave"
       ],
+      "gain": 19.7,
       "author": "tinySA Screen",
       "source": "Made for tinySA Screen",
       "licence": "CC0 1.0"
@@ -156,6 +163,7 @@
       "roles": [
         "leave"
       ],
+      "gain": 20.0,
       "author": "tinySA Screen",
       "source": "Made for tinySA Screen",
       "licence": "CC0 1.0"
