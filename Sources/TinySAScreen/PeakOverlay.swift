@@ -105,7 +105,7 @@ final class PeakOverlay {
     let (new, starts, gone) = newLabels.next(
       peaks, nearby: PeakLog.nearby(state.graph), continuing: continuing, now: moment, clock: now,
       lasting: wash.total, since: state.since)
-    let changes = LabelChanges(entered: !new.isEmpty, gone: gone)
+    let changes = LabelChanges(entered: new.count, gone: gone)
     #if DEBUG
       // The showcase's pictures of the wash (TINYSA_SCREEN_SHOWCASE_WASH=0.8): every label as new that long ago.
       if let age = Showcase.washAge {
@@ -121,9 +121,9 @@ final class PeakOverlay {
     return changes
   }
 
-  /// What came and went on a picture: labels new on it, and how many went for good (`NewLabels.gone`).
+  /// What came and went on a picture: how many labels are new on it, and how many went for good (`NewLabels.gone`).
   struct LabelChanges: Equatable {
-    var entered = false
+    var entered = 0
     var gone = 0
   }
 

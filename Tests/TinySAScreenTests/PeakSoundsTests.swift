@@ -71,26 +71,34 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertEqual(PeakSoundVolume.high.level, 1)
     XCTAssertEqual(20 * log10(Double(PeakSoundVolume.medium.level)), -8, accuracy: 0.1)
     XCTAssertEqual(20 * log10(Double(PeakSoundVolume.low.level)), -16, accuracy: 0.1)
-    for volume in PeakSoundVolume.allCases {
-      XCTAssertEqual(PeakSounds.sound(named: "Submarine", volume: volume)?.volume, volume.level)
-      XCTAssertEqual(PeakSounds.sound(named: "Whoosh Out", volume: volume)?.volume, volume.level)
-      XCTAssertEqual(PeakSounds.sound(named: "Sonar Multipath", volume: volume)?.volume, volume.level)
+    XCTAssertNil(PeakSounds.queued(""), "None")
+  }
+
+  /// Every sound listed reads, the Mac's from their files, each version with its length, and the sonar ping is sonar.
+  func testEverySoundReads() {
+    for sound in PeakSounds.list.sounds {
+      let queued = PeakSounds.queued(sound.name)
+      XCTAssertNotNil(queued, sound.name)
+      XCTAssertTrue(queued?.durations.allSatisfy { $0 > 0.02 && $0 < 4 } ?? false, sound.name)
     }
-    XCTAssertNil(PeakSounds.sound(named: ""), "None")
+    XCTAssertEqual(PeakSounds.queued("Sonar Multipath")?.sonar, .ping)
+    XCTAssertNil(PeakSounds.queued("Whoosh Out")?.sonar)
   }
 
   /// With Peak sounds off nothing plays, and the Peaks menu's Peak Sounds says so.
   func testPeakSoundsOffPlaysNothing() {
     let sounds = PeakSounds()
     var played: [String] = []
-    sounds.play = { played.append($0.name ?? "a sound") }
-    Preferences.defaults.set("Submarine", forKey: Preferences.Key.peakEnterSound)
+    sounds.play = { played.append($0.sound) }
+    Preferences.defaults.set("Pop", forKey: Preferences.Key.peakEnterSound)
+    Preferences.defaults.set("Tink", forKey: Preferences.Key.peakLeaveSound)
     Preferences.peakSounds = false
-    sounds.picture(entered: true, gone: 0)
+    sounds.picture(entered: 2, gone: 1)
     XCTAssertTrue(played.isEmpty)
     Preferences.peakSounds = true
-    sounds.picture(entered: true, gone: 0)
-    XCTAssertEqual(played.count, 1)
+    sounds.picture(entered: 2, gone: 1)
+    XCTAssertEqual(played, ["Pop"], "the first at once, the rest by the queue")
+    sounds.stopWatching()
     let item = AppDelegate.soundItems()[1]
     XCTAssertEqual(item.title, "Peak Sounds")
     XCTAssertEqual(item.action, #selector(AppDelegate.togglePeakSounds(_:)))

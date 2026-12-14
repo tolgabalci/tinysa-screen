@@ -95,7 +95,8 @@
       "licence": "CC0 1.0",
       "roles": [
         "enter"
-      ]
+      ],
+      "sonar": "ping"
     },
     {
       "name": "Sonar Deep Water",
