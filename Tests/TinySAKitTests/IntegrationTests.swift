@@ -1354,6 +1354,9 @@ final class IntegrationTests: XCTestCase {
     let closed = automation.closeLocalSession(id, quickly: true)
     XCTAssertEqual(closed.files, [file("session.gif")])
     XCTAssertTrue(FileManager.default.fileExists(atPath: file("session.gif")))
+    // The close waits for the GIF. The asking thread stores its reply a moment after `handle` returns, so wait for it.
+    let by = Date().addingTimeInterval(5)
+    while inSession.value == nil, Date() < by { Thread.sleep(forTimeInterval: 0.01) }
     XCTAssertEqual(inSession.value?.ok, true, "answered by the time its session has closed")
 
     // The app quitting during one asked outside a session: stopped and saved before the app goes.
