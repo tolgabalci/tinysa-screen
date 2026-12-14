@@ -96,7 +96,7 @@ final class PeakOverlay {
     _ state: PeakHold.State?, continuing: Bool = true, speed: Double = 1, at moment: Date = Date(), waits: Bool = false,
     leavesWait: Bool = false
   ) -> LabelChanges {
-    let now = CACurrentMediaTime()
+    let now = clock()
     let wash = Self.gifWash.at(speed: speed)
     guard let state else {
       newLabels.reset()
@@ -147,7 +147,7 @@ final class PeakOverlay {
   /// too: a slow change of colour, no movement. Whether it shows.
   @discardableResult
   func startWash(_ id: Int, _ shape: LabelWash) -> Bool {
-    let now = CACurrentMediaTime()
+    let now = clock()
     guard newLabels.startWash(id, clock: now, lasting: shape.total) else { return false }
     shapes[id] = shape
     washStarts = newLabels.washes(at: now).mapValues { ($0, Self.gifWash) }
@@ -236,6 +236,9 @@ final class PeakOverlay {
     return path
   }
 
+  /// The time washes and fades go by: Core Animation's (tests move their own on).
+  var clock: () -> CFTimeInterval = CACurrentMediaTime
+
   /// The labels leaving, by their own numbers, and every label's look as last drawn.
   private var ghosts: [Int: Ghost] = [:]
   private var drawn: [Int: Ghost.Look] = [:]
@@ -245,7 +248,7 @@ final class PeakOverlay {
   @discardableResult
   func startFade(_ id: Int, _ shape: LabelWash? = nil, age: TimeInterval = 0) -> Bool {
     guard ghosts[id] != nil else { return false }
-    ghosts[id]?.fade = (CACurrentMediaTime() - age, shape ?? Self.fade())
+    ghosts[id]?.fade = (clock() - age, shape ?? Self.fade())
     return true
   }
 
@@ -255,13 +258,22 @@ final class PeakOverlay {
   }
 
   #if DEBUG
+    /// The leaving labels' pieces of the held line as drawn, each's opacity (the tests).
+    var leavingPieces: [Float] { (leavingLines.sublayers ?? []).map(\.opacity) }
+    /// How many labels leaving were drawn last, and their opacities, to match their pieces' (the tests).
+    var leavingDrawn: [Float] { marksLeaving }
+
     /// The labels leaving, by their own numbers: whether each fades, and how long (the tests).
     var leaving: [Int: TimeInterval?] { ghosts.mapValues { $0.fade.map(\.shape.total) } }
   #endif
 
+  /// The opacities of the labels leaving drawn last.
+  private var marksLeaving: [Float] = []
+
   /// The labels leaving, drawn as they were, beneath the others, each fading as its fade says.
   private func drawGhosts(font: NSFont, padding: CGFloat, scale: CGFloat, contentsScale: CGFloat) {
-    let now = CACurrentMediaTime()
+    let now = clock()
+    marksLeaving = []
     let onFill = PeakColor.words(on: labelColor)
     for ghost in ghosts.values where !ghost.over(at: now) {
       let group = CALayer()
@@ -294,6 +306,7 @@ final class PeakOverlay {
       box.addSublayer(words)
       group.addSublayer(box)
       group.opacity = Float(ghost.shown(at: now))
+      marksLeaving.append(group.opacity)
       // Its piece of the held line, beneath the line drawn now, fading with it.
       var line: CAShapeLayer?
       if let path = ghost.look.line {
@@ -701,7 +714,7 @@ final class PeakOverlay {
     if let washFrom {
       let (start, washing) = washFrom
       let total = washing.total
-      let age = CACurrentMediaTime() - start
+      let age = clock() - start
       if age < total {
         // Now as its model (a picture of the window draws that), the rest as the animation, eased as the list's.
         inside.backgroundColor = washColor(washing.amount(at: age))

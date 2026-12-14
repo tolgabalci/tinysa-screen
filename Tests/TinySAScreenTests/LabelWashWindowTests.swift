@@ -150,4 +150,37 @@ final class LabelWashWindowTests: XCTestCase {
       }
     }
   }
+
+  /// A label leaving waits for its return however long the queue is behind, its piece of the held line at full all
+  /// along (15 s here), then fades with it and goes with it.
+  func testALeavingLabelsLineWaitsAsLongAsItDoes() throws {
+    let parent = CALayer()
+    parent.frame = CGRect(x: 0, y: 0, width: 960, height: 640)
+    let overlay = PeakOverlay()
+    overlay.readouts = .labels
+    parent.addSublayer(overlay.layer)
+    var now: CFTimeInterval = 1000
+    overlay.clock = { now }
+    let both = state([(1, 100, -500), (2, 300, -400)])
+    overlay.noteLabels(both, continuing: false, at: start)
+    overlay.show(both, in: parent.bounds, scale: 2, contentsScale: 2)
+    let one = state([(1, 100, -500)])
+    let id = try XCTUnwrap(overlay.noteLabels(one, at: start + 1, leavesWait: true).left.first?.id)
+    for wait in [0.0, 5, 15] {
+      now = 1001 + wait
+      overlay.noteLabels(one, at: start + 1 + wait, leavesWait: true)
+      overlay.show(one, in: parent.bounds, scale: 2, contentsScale: 2)
+      XCTAssertEqual(overlay.leavingPieces, [1], "at full after \(wait) s waiting")
+      XCTAssertEqual(overlay.leavingDrawn, [1])
+    }
+    XCTAssertTrue(overlay.startFade(id, PeakSounds.light(enter: false, lasting: 2)))
+    now += 1
+    overlay.show(one, in: parent.bounds, scale: 2, contentsScale: 2)
+    XCTAssertEqual(overlay.leavingPieces, overlay.leavingDrawn, "fading together")
+    XCTAssertEqual(Double(overlay.leavingPieces.first ?? 0), 0.5, accuracy: 0.01, "half way")
+    now += 1.5
+    overlay.noteLabels(one, at: start + 19, leavesWait: true)
+    overlay.show(one, in: parent.bounds, scale: 2, contentsScale: 2)
+    XCTAssertEqual(overlay.leavingPieces, [], "gone with it")
+  }
 }

@@ -319,6 +319,18 @@ final class ScreenView: NSView {
   }
   func labelShowsAgain(_ gone: NewLabels.Gone) -> Bool { peaks.showsAgain(gone) }
 
+  #if DEBUG
+    /// The peaks' clock, and their labels leaving: whether each fades, and how many pieces of the line they keep, at
+    /// each's opacity (the tests).
+    var peaksClock: () -> CFTimeInterval {
+      get { peaks.clock }
+      set { peaks.clock = newValue }
+    }
+    var leaving: [Int: TimeInterval?] { peaks.leaving }
+    var leavingPieces: [Float] { peaks.leavingPieces }
+    var leavingDrawn: [Float] { peaks.leavingDrawn }
+  #endif
+
   /// Label `id`, leaving, fades out now, with its sound or the standard way (`PeakOverlay.startFade`).
   func startFade(_ id: Int, _ shape: LabelWash? = nil, age: TimeInterval = 0) {
     guard peaks.startFade(id, shape, age: age) else { return }
