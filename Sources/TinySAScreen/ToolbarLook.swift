@@ -192,6 +192,8 @@ class ToolbarButton: NSButton {
 
   /// Whether it's drawn as a button that can be used: as it is, but for Last recording while a GIF is made.
   var drawnEnabled: Bool { isEnabled }
+  /// Its segment laid out again (`GlassSegments`), in macOS 26's look: for what it places over the segment.
+  func segmentLaidOut() {}
 
   /// Its words in `ink`.
   func inkedTitle(_ ink: NSColor) -> NSAttributedString {

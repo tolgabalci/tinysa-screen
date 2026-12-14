@@ -45,25 +45,84 @@ enum RecordingPicture {
   }
 
   /// The GIF's busiest frame, whole, which frame it is and of how many. Nil for a file that isn't there or isn't
-  /// a picture. The part the small picture shows is found once, in the recording's middle frame, and every frame
-  /// is scored by what stands in that part's graph.
+  /// a picture.
   static func busiest(of url: URL) -> (image: CGImage, index: Int, count: Int)? {
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let looked = looked(source) else { return nil }
+    let picked = looked.tally.index.map { looked.indices[$0] } ?? 0
+    guard let image = CGImageSourceCreateImageAtIndex(source, picked, nil) else { return nil }
+    return (image, picked, looked.count)
+  }
+
+  /// The frames of a GIF as the busiest is looked for, which of them they are and how many it has. The part the
+  /// small picture shows is found once, in the recording's middle frame, and every frame is scored by what stands
+  /// in that part's graph and where its labels are. Nil for a GIF of no frames.
+  static func looked(_ source: CGImageSource) -> (tally: BusiestFrame.Tally, indices: [Int], count: Int)? {
     let count = CGImageSourceGetCount(source)
     guard count > 0 else { return nil }
     let crop = CGImageSourceCreateImageAtIndex(source, count / 2, nil).flatMap(pixels).flatMap(ThumbnailPicture.crop(of:))
-    let looked = BusiestFrame.sampled(count)
     var tally = BusiestFrame.Tally()
     var indices: [Int] = []
-    for index in looked {
+    for index in BusiestFrame.sampled(count) {
       guard let image = CGImageSourceCreateImageAtIndex(source, index, nil), let small = Self.looked(image, crop: crop)
       else { continue }
       tally.add(small)
       indices.append(index)
     }
-    let picked = tally.index.map { indices[$0] } ?? 0
-    guard let image = CGImageSourceCreateImageAtIndex(source, picked, nil) else { return nil }
-    return (image, picked, count)
+    return (tally, indices, count)
+  }
+
+  /// A frame made ready for the small picture: its pixels, the part the picture shows, and the peaks' labels in it,
+  /// found once (`ThumbnailPicture.labels`), whatever sizes it's made small for.
+  struct Prepared: @unchecked Sendable {
+    let pixels: ThumbnailPicture.Pixels
+    let crop: ThumbnailPicture.Crop
+    let labels: ThumbnailPicture.Labels
+  }
+
+  /// `frame` made ready for the small picture. Nil for a frame that isn't the analyzer's screen.
+  static func prepared(_ frame: CGImage) -> Prepared? {
+    guard let pixels = pixels(frame), let crop = ThumbnailPicture.crop(of: pixels) else { return nil }
+    return Prepared(pixels: pixels, crop: crop, labels: ThumbnailPicture.labels(in: pixels, crop: crop))
+  }
+
+  /// A recording read for Last recording, all of it off the main thread: the frame that stands for it, decoded (a
+  /// GIF's frame is made from the frames before it, and the 1039th of a recording of ten minutes took 2.6 s to
+  /// draw the first time, on the main thread, as the picture was made small: 1.8.0), which frame it is and of how
+  /// many, that frame small for each size asked (by `RecordingThumbnail.key`), and when the recording was made.
+  struct Read: @unchecked Sendable {
+    let url: URL
+    let frame: CGImage
+    let index: Int
+    let count: Int
+    let prepared: Prepared?
+    let small: [String: NSImage]
+    let recorded: (start: Date, end: Date)?
+  }
+
+  /// `url` read for Last recording, its frame made small for `sizes`. Nil for a file that isn't there or isn't a
+  /// picture. Never on the main thread.
+  static func read(_ url: URL, sizes: [NSSize]) -> Read? {
+    guard let busiest = busiest(of: url), let frame = decoded(busiest.image) else { return nil }
+    let prepared = prepared(frame)
+    var small: [String: NSImage] = [:]
+    if let prepared {
+      for size in sizes { small[RecordingThumbnail.key(size)] = RecordingThumbnail.reduced(prepared, to: size) }
+    }
+    let recorded = GIFComment.text(of: url).flatMap(GIFComment.recorded(in:))
+    return Read(
+      url: url, frame: frame, index: busiest.index, count: busiest.count, prepared: prepared, small: small,
+      recorded: recorded)
+  }
+
+  /// A frame drawn once into pixels of its own, so it's never decoded again where it's drawn.
+  static func decoded(_ image: CGImage) -> CGImage? {
+    guard var pixels = pixels(image), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+    let (width, height) = (pixels.width, pixels.height)
+    return pixels.rgba.withUnsafeMutableBytes { buffer in
+      CGContext(
+        data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage()
+    }
   }
 
   /// The analyzer's screen in a frame: the frame without the caption a GIF has under it. The frame itself where
@@ -72,6 +131,55 @@ enum RecordingPicture {
     guard let height = ThumbnailPicture.screenHeight(width: frame.width, height: frame.height), height < frame.height
     else { return frame }
     return frame.cropping(to: CGRect(x: 0, y: 0, width: frame.width, height: height)) ?? frame
+  }
+}
+
+/// Last recording's picture, read off the main thread once for each recording (`RecordingPicture.read`): the frame
+/// that stands for it chosen, decoded and made small for each size the button takes, the labels in it found once.
+/// The button gets it once (`got`), with no frame standing in for it meanwhile. A recording written again under the
+/// same name is read again.
+@MainActor
+final class LastRecordingReader {
+  /// Reads a recording for these sizes off the main thread, and hands it back on the main thread. Tests give their
+  /// own.
+  var read: (URL, [NSSize], @escaping @MainActor (RecordingPicture.Read?) -> Void) -> Void = { url, sizes, done in
+    DispatchQueue.global(qos: .utility).async {
+      let read = RecordingPicture.read(url, sizes: sizes)
+      DispatchQueue.main.async { MainActor.assumeIsolated { done(read) } }
+    }
+  }
+  /// Told as a recording has been read, for the button to show it.
+  var got: (URL, RecordingPicture.Read?) -> Void = { _, _ in }
+
+  /// The recording whose picture the button has, and the one being read with what to do once it's in.
+  private(set) var shown: (url: URL, stamp: Date?)?
+  private var reading: (url: URL, stamp: Date?)?
+  private var then: (() -> Void)?
+
+  /// Whether the button has the picture of `url` as written at `stamp`. If not, it's read, once however often it's
+  /// asked, and `then` (the latest asked) is called once the button has it.
+  func ready(_ url: URL, stamp: Date?, sizes: [NSSize], then: @escaping () -> Void) -> Bool {
+    if let shown, shown.url == url, shown.stamp == stamp { return true }
+    self.then = then
+    if let reading, reading.url == url, reading.stamp == stamp { return false }
+    reading = (url, stamp)
+    read(url, sizes) { [weak self] read in
+      guard let self, let reading = self.reading, reading.url == url, reading.stamp == stamp else { return }
+      self.reading = nil
+      self.shown = (url, stamp)
+      self.got(url, read)
+      let then = self.then
+      self.then = nil
+      then?()
+    }
+    return false
+  }
+
+  /// A recording shown without being read: the showcase's, which has no file.
+  func shown(_ url: URL, stamp: Date?) {
+    shown = (url, stamp)
+    reading = nil
+    then = nil
   }
 }
 
@@ -131,14 +239,38 @@ enum RecordingThumbnail {
       picture: NSSize(width: 18, height: 12), margin: NSSize(width: 5, height: 4), corner: 3.5, halo: 4, top: 2)
   }
 
+  /// A mark for the peaks' labels in a picture of `size` points (`ThumbnailPicture.marks`): a small box, a sixth of
+  /// the picture's height, a little wider than tall, and how many at most: one for each 14 points across, 2 to 5.
+  nonisolated static func mark(for size: NSSize) -> (width: Int, height: Int, most: Int) {
+    let height = max(2, (size.height * 0.16).rounded())
+    return (Int((height * 1.4).rounded()), Int(height), min(max(Int(size.width / 14), 2), 5))
+  }
+
+  /// A size as the small pictures made for it are kept.
+  nonisolated static func key(_ size: NSSize) -> String { "\(size.width) × \(size.height)" }
+
+  /// The sizes the picture takes in the look the app has: wide and narrow, and in macOS 26's look smaller again.
+  static var sizes: [NSSize] {
+    (ToolbarLook.glass ? [Metrics.glassWide, .glass, .glassSmall] : [Metrics.ownWide, .own]).map(\.screen)
+  }
+
   /// A frame's part for the picture (`ThumbnailPicture.crop`) made `size` points, for screens of one and of two
-  /// pixels a point. Nil for a frame that isn't the analyzer's screen, which is drawn whole instead.
+  /// pixels a point, its labels drawn as a few small boxes apart from one another (`mark`). Nil for a frame that
+  /// isn't the analyzer's screen, which is drawn whole instead.
   static func reduced(_ frame: CGImage, to size: NSSize) -> NSImage? {
-    guard let pixels = RecordingPicture.pixels(frame), let crop = ThumbnailPicture.crop(of: pixels) else { return nil }
+    RecordingPicture.prepared(frame).flatMap { reduced($0, to: size) }
+  }
+
+  /// A frame made ready (`RecordingPicture.prepared`) made `size` points: its labels as they were found, once.
+  /// Off the main thread as well as on it.
+  nonisolated static func reduced(_ prepared: RecordingPicture.Prepared, to size: NSSize) -> NSImage? {
     let image = NSImage(size: size)
+    let mark = mark(for: size)
     for scale in [1, 2] {
       let (width, height) = (Int(size.width) * scale, Int(size.height) * scale)
-      var small = ThumbnailPicture.reduced(pixels, crop: crop, width: width, height: height)
+      var small = ThumbnailPicture.reduced(
+        prepared.pixels, crop: prepared.crop, width: width, height: height, labels: prepared.labels,
+        mark: (mark.width * scale, mark.height * scale), most: mark.most)
       guard small.width == width, small.height == height, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
       let made = small.rgba.withUnsafeMutableBytes { buffer in
         CGContext(
@@ -150,6 +282,41 @@ enum RecordingThumbnail {
       rep.size = size
       image.addRepresentation(rep)
     }
+    return image
+  }
+
+  /// The glow at its fullest, alone (`LastRecordingButton`'s glow layer, whose opacity is the glow's level): the ring of
+  /// the accent and its halo around the picture's shape, and the edge in the accent, as `image` draws them at a glow
+  /// of 1. Clear inside the edge, where the picture is, so it looks the same either way up.
+  static func glowRing(accent: NSColor, metrics: Metrics) -> NSImage {
+    let image = NSImage(size: metrics.canvas, flipped: false) { canvas in
+      let place = canvas.insetBy(dx: metrics.margin.width, dy: metrics.margin.height)
+      let shape = NSBezierPath(roundedRect: place.insetBy(dx: 0.5, dy: 0.5), xRadius: metrics.corner, yRadius: metrics.corner)
+      // The halo only outside the shape: `image` draws it under the picture.
+      NSGraphicsContext.saveGraphicsState()
+      let outside = NSBezierPath(rect: canvas)
+      outside.append(NSBezierPath(roundedRect: place, xRadius: metrics.corner, yRadius: metrics.corner))
+      outside.windingRule = .evenOdd
+      outside.addClip()
+      for _ in 0..<2 {
+        NSGraphicsContext.saveGraphicsState()
+        let halo = NSShadow()
+        halo.shadowOffset = .zero
+        halo.shadowBlurRadius = metrics.halo
+        halo.shadowColor = accent.withAlphaComponent(0.9)
+        halo.set()
+        accent.setStroke()
+        shape.lineWidth = 2
+        shape.stroke()
+        NSGraphicsContext.restoreGraphicsState()
+      }
+      NSGraphicsContext.restoreGraphicsState()
+      accent.setStroke()
+      shape.lineWidth = Metrics.edge + 1
+      shape.stroke()
+      return true
+    }
+    image.alignmentRect = metrics.place
     return image
   }
 
@@ -325,8 +492,9 @@ final class LastRecordingButton: ToolbarButton {
     }
   }
   private var drawDue = false
-  /// How many times its picture was made small: for tests.
+  /// How many times its picture was made small on the main thread, and how many pictures it has had: for tests.
   private(set) var picturesMade = 0
+  private(set) var picturesShown = 0
 
   private func resized() {
     if measuring {
@@ -334,6 +502,7 @@ final class LastRecordingButton: ToolbarButton {
       image = Self.blank(metrics)
     } else {
       redraw()
+      if glowing { placeGlow() }
     }
     invalidateIntrinsicContentSize()
   }
@@ -424,24 +593,51 @@ final class LastRecordingButton: ToolbarButton {
     spinning = nil
   }
 
+  #if DEBUG
+    /// Told what it shows as it changes, for the showcase's watch of a save (`Showcase.watchSave`).
+    static var watch: ((String) -> Void)?
+  #else
+    static let watch: ((String) -> Void)? = nil
+  #endif
+
   /// The recording's frame, once read (`RecordingPicture`).
   var picture: CGImage? {
-    didSet { if picture !== oldValue { redraw() } }
+    didSet {
+      guard picture !== oldValue else { return }
+      picturesShown += 1
+      Self.watch?("picture: a frame of \(picture.map { "\($0.width) × \($0.height)" } ?? "none")")
+      redraw()
+    }
   }
 
   /// The size its picture has now.
   var metrics: RecordingThumbnail.Metrics { .current(wide: wide, small: small) }
 
-  /// The frame's part made small for the size it has now, kept while the picture and the size stay: the glow
-  /// draws the button thirty times a second.
-  private var reducedKept: (frame: CGImage, size: NSSize, image: NSImage?)?
+  /// A recording read off the main thread (`RecordingPicture.read`): its frame, made small for each size, shown as
+  /// it is.
+  func show(_ read: RecordingPicture.Read) {
+    prepared = (read.frame, read.prepared)
+    smalls = (read.frame, read.small.mapValues { Optional($0) })
+    picture = read.frame
+  }
+
+  /// The frame made ready for the small picture, its labels found once, for a size not made with it.
+  private var prepared: (frame: CGImage, prepared: RecordingPicture.Prepared?)?
+  /// The frame made small, for each size it has had (`RecordingThumbnail.key`).
+  private var smalls: (frame: CGImage, images: [String: NSImage?])?
+  /// The frame's part made small for the size it has now: as it was read, or made here once for a size it hadn't.
   private func reducedPicture() -> NSImage? {
     guard let picture else { return nil }
     let size = metrics.screen
-    if let kept = reducedKept, kept.frame === picture, kept.size == size { return kept.image }
-    let image = RecordingThumbnail.reduced(picture, to: size)
+    let key = RecordingThumbnail.key(size)
+    if let smalls, smalls.frame === picture, let made = smalls.images[key] { return made }
+    if prepared?.frame !== picture { prepared = (picture, RecordingPicture.prepared(picture)) }
+    let began = ProcessInfo.processInfo.systemUptime
+    let image = prepared?.prepared.flatMap { RecordingThumbnail.reduced($0, to: size) }
+    Self.watch?("picture made small, \(Int(size.width)) × \(Int(size.height)), in \(Int(((ProcessInfo.processInfo.systemUptime - began) * 1000).rounded())) ms")
     picturesMade += 1
-    reducedKept = (picture, size, image)
+    if smalls?.frame !== picture { smalls = (picture, [:]) }
+    smalls?.images[key] = image
     return image
   }
 
@@ -480,7 +676,7 @@ final class LastRecordingButton: ToolbarButton {
       isEnabled = shows == .picture
       if title != "Last recording" { title = "Last recording" }
       let image = RecordingThumbnail.image(
-        frame: picture, reduced: reducedPicture(), glow: glowLevel, accent: accent, dimmed: shows == .opening,
+        frame: picture, reduced: reducedPicture(), glow: drawnGlow, accent: accent, dimmed: shows == .opening,
         metrics: metrics)
       image.accessibilityDescription = accessibilityLabel()
       self.image = image
@@ -537,10 +733,33 @@ final class LastRecordingButton: ToolbarButton {
   /// The level a glow began from: a glow under way when another came carries on from there.
   private var startLevel: CGFloat = 0
   private var still = false
-  private var ticker: Timer?
-  /// Whether its border glows now, and how much (0 to 1).
+  /// The glow's end, once it has run its time.
+  private var ending: Timer?
+  /// Whether its border glows now, and how much (0 to 1), as its animation has it at the last `glowOn`.
   var glowing: Bool { began != nil }
   private(set) var glowLevel: CGFloat = 0
+  /// A level of the glow drawn into the picture itself (`show(glow:)`), for the showcase's pictures of it: a picture
+  /// of the window has no Core Animation in it.
+  private var drawnGlow: CGFloat = 0
+
+  /// The glow over the picture: its fullest glow (`RecordingThumbnail.glowRing`) in a layer whose opacity Core
+  /// Animation takes through the breaths (`ThumbnailGlow`), so nothing the main thread does holds it, and the picture
+  /// isn't drawn again for it. Over the button in the app's own look, and over its segment in macOS 26's. Clicks go
+  /// through it.
+  final class GlowView: NSView {
+    override init(frame: NSRect) {
+      super.init(frame: frame)
+      wantsLayer = true
+      layer?.opacity = 0
+      layer?.contentsGravity = .resize
+    }
+
+    required init?(coder: NSCoder) { fatalError("not from a nib") }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  }
+  private(set) var glowView: GlowView?
+  /// The key of the glow's animation on its layer.
+  static let glowKey = "glow"
 
   /// The colour it glows in: the theme colour (`ThemeColor`), as its appearance has it.
   private var accent: NSColor {
@@ -554,38 +773,91 @@ final class LastRecordingButton: ToolbarButton {
   /// Its border glows: seven breaths in about 15 seconds, then it's as it was (`ThumbnailGlow`). One under way begins
   /// again from where it is, with no dip. Only while it shows the recording's picture.
   func drawAttention() {
-    guard shows == .picture else { return }
-    ticker?.invalidate()
-    began = uptime()
-    startLevel = glowLevel
-    still = reducesMotion()
-    let ticker = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
-      MainActor.assumeIsolated { self?.glowOn() }
-    }
-    RunLoop.main.add(ticker, forMode: .common)  // through a menu's or a resize's own loop too
-    self.ticker = ticker
+    guard shows == .picture, picture != nil else { return }
     glowOn()
+    let from = glowLevel
+    ending?.invalidate()
+    began = uptime()
+    startLevel = from
+    still = reducesMotion()
+    let duration = ThumbnailGlow.duration(reducedMotion: still)
+    if let layer = placeGlow()?.layer {
+      let steps = max(Int((duration * 30).rounded()), 2)
+      let animation = CAKeyframeAnimation(keyPath: "opacity")
+      animation.values = (0...steps).map {
+        NSNumber(value: Float(ThumbnailGlow.level(at: duration * Double($0) / Double(steps), reducedMotion: still, from: from)))
+      }
+      animation.keyTimes = (0...steps).map { NSNumber(value: Double($0) / Double(steps)) }
+      animation.duration = duration
+      animation.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil)
+      animation.isRemovedOnCompletion = true
+      layer.opacity = 0  // as it is once the animation is over
+      layer.add(animation, forKey: Self.glowKey)
+    }
+    let ending = Timer(timeInterval: duration, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated { self?.endAttention() }
+    }
+    RunLoop.main.add(ending, forMode: .common)  // through a menu's or a resize's own loop too
+    self.ending = ending
+    Self.watch?(String(format: "glow begins: Core Animation, %.1f s from %.2f", duration, from))
   }
 
-  /// The glow as it is at this moment, or over.
+  /// The glow over the picture where the picture is now, at its size, made if it isn't there: over its segment,
+  /// or over the button.
+  @discardableResult private func placeGlow() -> GlowView? {
+    let (host, rect): (NSView, NSRect)
+    if let segments {
+      guard let segment = segments.rect(of: self) else { return nil }
+      (host, rect) = (segments, segment)
+    } else {
+      (host, rect) = (self, bounds)
+    }
+    let canvas = metrics.canvas
+    let frame = NSRect(
+      x: (rect.midX - canvas.width / 2).rounded(), y: (rect.midY - canvas.height / 2).rounded(), width: canvas.width,
+      height: canvas.height)
+    let view = glowView ?? GlowView(frame: frame)
+    if view.superview !== host { host.addSubview(view) }
+    view.frame = frame
+    let scale = window?.backingScaleFactor ?? 2
+    let ring = RecordingThumbnail.glowRing(accent: accent, metrics: metrics)
+    var proposed = NSRect(origin: .zero, size: canvas)
+    view.layer?.contents = ring.cgImage(
+      forProposedRect: &proposed, context: nil, hints: [.ctm: NSAffineTransform(transform: AffineTransform(scale: scale))])
+    view.layer?.contentsScale = scale
+    glowView = view
+    return view
+  }
+
+  /// The glow placed again as the segments are laid out: its segment may have moved.
+  override func segmentLaidOut() {
+    if glowing { placeGlow() }
+  }
+
+  /// The glow's level at this moment, as its animation has it (`ThumbnailGlow`), or over once it has run its time.
   func glowOn() {
-    guard let began else { return }
+    guard let began else { return glowLevel = 0 }
     let seconds = uptime() - began
     guard seconds < ThumbnailGlow.duration(reducedMotion: still) else { return endAttention() }
-    show(glow: ThumbnailGlow.level(at: seconds, reducedMotion: still, from: startLevel))
+    glowLevel = ThumbnailGlow.level(at: seconds, reducedMotion: still, from: startLevel)
   }
 
   /// The glow ended, the button as it was: it ran its time, or the button was pressed.
   func endAttention() {
-    ticker?.invalidate()
-    ticker = nil
+    if began != nil { Self.watch?("glow ends") }
+    ending?.invalidate()
+    ending = nil
     began = nil
-    if glowLevel != 0 { show(glow: 0) }
+    glowLevel = 0
+    glowView?.layer?.removeAnimation(forKey: Self.glowKey)
+    glowView?.removeFromSuperview()
+    glowView = nil
+    if drawnGlow != 0 { show(glow: 0) }
   }
 
-  /// The button at a level of the glow (0: none).
+  /// The button drawn at a level of the glow (0: none), in its picture itself: for the showcase's pictures of it.
   func show(glow level: CGFloat) {
-    glowLevel = level
+    drawnGlow = level
     if case .busy = shows { return }
     redraw()
   }

@@ -79,4 +79,31 @@ final class BusiestFrameTests: XCTestCase {
     XCTAssertEqual(Set(some).count, 240)
     XCTAssertEqual(BusiestFrame.sampled(0), [])
   }
+
+  /// Where the labels are is the score, not how many: labels in several places win over a frame with labels
+  /// everywhere, and over one with a few heaped together. What's lit only settles between equals.
+  func testSpreadLabelsWinOverDenseOnes() throws {
+    func spots(_ cells: [(Int, Int)], extra: Int = 0) -> [(x: Double, y: Double)] {
+      let placed = cells.map { (x: (Double($0.0) + 0.5) / Double(BusiestFrame.columns), y: (Double($0.1) + 0.5) / Double(BusiestFrame.rows)) }
+      return placed + (0..<extra).map { placed[$0 % placed.count] }
+    }
+    var frames = [BusiestFrame.Small](repeating: frame(), count: 20)
+    // Dense: 18 labels over 12 cells, and the most lit.
+    frames[6] = frame(burst: 3, tall: 5, waterfall: 12)
+    frames[6].labels = spots((0..<12).map { ($0 % 8, $0 / 8) }, extra: 6)
+    // Heaped: 6 labels in 2 cells.
+    frames[9] = frame(burst: 3, tall: 2)
+    frames[9].labels = spots([(0, 0), (1, 0)], extra: 4)
+    // Spread: 7 labels in 7 cells, fewer lit.
+    frames[12] = frame(burst: 3, tall: 2)
+    frames[12].labels = spots([(0, 0), (2, 0), (3, 1), (5, 0), (6, 2), (7, 0), (1, 1)])
+    XCTAssertGreaterThan(BusiestFrame.spread(frames[12].labels), BusiestFrame.spread(frames[6].labels))
+    XCTAssertGreaterThan(BusiestFrame.spread(frames[12].labels), BusiestFrame.spread(frames[9].labels))
+    XCTAssertEqual(try XCTUnwrap(BusiestFrame.index(frames)), 12)
+    // Two frames as spread: the one with more standing.
+    frames[14] = frame(burst: 5, tall: 5, waterfall: 6)
+    frames[14].labels = frames[12].labels
+    XCTAssertEqual(try XCTUnwrap(BusiestFrame.index(frames)), 14)
+    XCTAssertLessThanOrEqual(BusiestFrame.litCounts, 0.1, "a tiebreaker where there are labels")
+  }
 }

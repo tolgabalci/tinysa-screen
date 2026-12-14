@@ -15,8 +15,13 @@ public struct Graph: Equatable, Sendable {
   public var bottom: Int
   public var gridRows: [Int]
 
-  /// The graph on a screen: nil when there isn't one to find (a menu over it, a screen of another kind).
+  /// The graph on a screen: nil when there isn't one to find (a menu over it, a screen of another kind). Found once
+  /// for a frame, however many look at it (`Snapshot.found`).
   public static func find(on screen: Snapshot) -> Graph? {
+    screen.found.graph { look(on: screen) }
+  }
+
+  private static func look(on screen: Snapshot) -> Graph? {
     let width = screen.width
     let height = screen.height
     // Horizontal grid lines: dotted grey across the graph, a pixel in two or three.
@@ -99,8 +104,12 @@ public struct Graph: Equatable, Sendable {
   /// The same, each column's run of the live trace whole: its top and bottom rows. The firmware draws the trace as a
   /// line from point to point, so a column holds its own point's row and the line's way half toward each neighbour: the
   /// top of a column beside a strong neighbour is the line rising to it, and the point's own row is lower in the run
-  /// (`RollingHold.live`).
+  /// (`RollingHold.live`). Found once for a frame and graph, however many look at it (`Snapshot.found`).
   public func traceRuns(on screen: Snapshot, whiteHidesLive: Bool = false) -> [(top: Int, bottom: Int)?] {
+    screen.found.runs(self, whiteHidesLive: whiteHidesLive) { runs(on: screen, whiteHidesLive: whiteHidesLive) }
+  }
+
+  private func runs(on screen: Snapshot, whiteHidesLive: Bool) -> [(top: Int, bottom: Int)?] {
     let textBottom = min(gridRows.count > 2 ? gridRows[2] : top, bottom)
     var runs = columnRuns(on: screen, whiteHidesLive: whiteHidesLive, textBottom: textBottom)
     // The trace is a line from point to point, so a column's run reaches its neighbours' runs. One in the readouts'

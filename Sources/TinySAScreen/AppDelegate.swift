@@ -714,7 +714,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             // Last recording at a level of its glow, for its pictures (TINYSA_SCREEN_SHOWCASE_GLOW).
             self?.lastGIFButton.endAttention()
             self?.lastGIFButton.show(glow: level)
-          })
+          },
+          making: { [weak self] what in self?.makingChanged(what) })
         return
       }
       // The window alone, pictured, without the analyzer or the control socket: EditorDemo.window.
@@ -2931,7 +2932,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       lastGIFButton.setAccessibilityLabel(what)
       showLastGIFItem(true)
     case .link(let url):
-      showPicture(of: url)
+      // One picture for a recording, once it's read: until then Saving… stays, or for a recording of before the app
+      // started a blank shows, never another recording's picture nor a frame that another takes the place of.
+      let ready = showPicture(of: url) { [weak self] in self?.showLastGIFState(pulsing: pulsing) }
+      if !ready, case .busy = lastGIFButton.shows {
+        showLastGIFItem(true)
+        return
+      }
+      if !ready { lastGIFButton.picture = nil }
       if recordingOpener.opening == url {
         // Being opened: not a button until the app that plays it has it.
         lastGIFButton.shows = .opening
@@ -2946,52 +2954,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         lastGIFButton.setAccessibilityLabel("Open the last recording")
       }
       showLastGIFItem(true)
-      // Once the toolbar has put the button in its place.
-      if pulsing { DispatchQueue.main.async { [weak self] in self?.lastGIFButton.drawAttention() } }
+      // Once the toolbar has put the button in its place, and on the recording's own picture.
+      if pulsing, ready { DispatchQueue.main.async { [weak self] in self?.lastGIFButton.drawAttention() } }
     }
   }
 
-  /// The recording whose picture the button has, or is reading.
-  private var pictured: URL?
+  /// Last recording's picture, read once for each recording (`LastRecordingReader`).
+  private lazy var pictureReader: LastRecordingReader = {
+    let reader = LastRecordingReader()
+    reader.got = { [weak self] url, read in
+      guard let self else { return }
+      self.picturedRecorded = read?.recorded
+      if let read { self.lastGIFButton.show(read) } else { self.lastGIFButton.picture = nil }
+      Self.log.info(
+        "Last recording's picture: frame \(read.map { "\($0.index + 1)" } ?? "none", privacy: .public) of \(url.lastPathComponent, privacy: .public)")
+    }
+    return reader
+  }()
+  /// The recording whose picture the button has.
+  private var pictured: URL? { pictureReader.shown?.url }
 
-  /// The button's picture as `url`'s busiest frame (`RecordingPicture`), read off the main thread: a GIF of minutes
-  /// has hundreds of frames to look at. A recording written again under the same name is read again.
-  private func showPicture(of url: URL) {
+  /// Whether the button has `url`'s picture. If not, it's read off the main thread, and `then` is called once the
+  /// button has it.
+  private func showPicture(of url: URL, then: @escaping () -> Void) -> Bool {
     let stamp = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
-    guard pictured != url || picturedStamp != stamp else { return }
-    pictured = url
-    picturedStamp = stamp
-    picturedRecorded = nil
     #if DEBUG
       // The showcase makes no GIF file: the screen as it is stands for the recording there.
       if Showcase.windowAsked, !FileManager.default.fileExists(atPath: url.path) {
-        lastGIFButton.picture = image
-        picturedRecorded = (Date().addingTimeInterval(-24), Date())
-        return
+        if pictured != url {
+          pictureReader.shown(url, stamp: stamp)
+          lastGIFButton.picture = image
+          picturedRecorded = (Date().addingTimeInterval(-24), Date())
+        }
+        return true
       }
     #endif
-    // The new recording's first frame at once, so the old recording's picture never shows after a save, nor its glow
-    // on it (the busiest frame took 5 to 7 s to read under load): the busiest takes its place once read.
-    if let source = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(source) > 0,
-      let first = CGImageSourceCreateImageAtIndex(source, 0, nil)
-    {
-      lastGIFButton.picture = first
-    }
-    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      let read = RecordingPicture.busiest(of: url)
-      let recorded = GIFComment.text(of: url).flatMap(GIFComment.recorded(in:))
-      DispatchQueue.main.async {
-        MainActor.assumeIsolated {
-          guard let self, self.pictured == url else { return }
-          if let image = read?.image { self.lastGIFButton.picture = image }
-          self.picturedRecorded = recorded
-          Self.log.info(
-            "Last recording's picture: frame \(read.map { "\($0.index + 1)" } ?? "none", privacy: .public) of \(url.lastPathComponent, privacy: .public)")
-        }
-      }
-    }
+    return pictureReader.ready(url, stamp: stamp, sizes: RecordingThumbnail.sizes, then: then)
   }
-  private var picturedStamp: Date?
   /// When that recording began and ended, as its file says (`GIFComment`).
   private var picturedRecorded: (start: Date, end: Date)?
 

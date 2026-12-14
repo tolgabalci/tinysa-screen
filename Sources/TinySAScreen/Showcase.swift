@@ -221,7 +221,8 @@
       _ window: NSWindow, frames folder: URL, show: @escaping (CGImage) -> Void, made: @escaping (URL) -> Void,
       peaks: @escaping (PeakHold.State?) -> Void, say: @escaping (String?) -> Void,
       toolbar: @escaping () -> String = { "" }, status: (Status) -> Void,
-      type: @escaping (NSEvent) -> Void = { _ in }, glow: @escaping (CGFloat) -> Void = { _ in }
+      type: @escaping (NSEvent) -> Void = { _ in }, glow: @escaping (CGFloat) -> Void = { _ in },
+      making: @escaping (String?) -> Void = { _ in }
     ) {
       guard let out = environment["TINYSA_SCREEN_EDITOR_SNAPSHOTS"].map({ URL(fileURLWithPath: $0) }) else { exit(1) }
       let frames = frames(in: folder)
@@ -383,6 +384,11 @@
           glow(0)
           print("Pictured Last recording's glow: \(count + 1) pictures at \(Int(rate)) a second")
         }
+        // A GIF saved as the app saves one (TINYSA_SCREEN_SHOWCASE_SAVE=<a GIF>), what the main thread does printed.
+        if let saved = environment["TINYSA_SCREEN_SHOWCASE_SAVE"] {
+          watchSave(URL(fileURLWithPath: saved), making: making, made: made)
+          return
+        }
         // What the title bar holds, beside the pictures: for a check of them (`AppDelegate.toolbarReport`).
         try? toolbar().write(to: pictures.appendingPathComponent("toolbar.txt"), atomically: true, encoding: .utf8)
         if environment["TINYSA_SCREEN_SHOWCASE_STILL"] != nil, let last = frames.last, let state = hold.state {
@@ -428,6 +434,39 @@
         if onScreen == nil { EditorDemo.drawInFront(window, again: true) }  // on another screen, it may have lost it
         step(0)
       }
+    }
+
+    /// A GIF saved as the app saves one: Saving… for a second, then the GIF written, and Last recording's picture and
+    /// glow. Printed as they come, from when Saving… began: Last recording's pictures, its glow, and each time the main
+    /// thread was held over 50 ms. The app quits a second after the glow ends, or after 90 seconds.
+    static func watchSave(_ url: URL, making: @escaping (String?) -> Void, made: @escaping (URL) -> Void) {
+      let start = ProcessInfo.processInfo.systemUptime
+      func say(_ words: String) {
+        print(String(format: "%6.3f ", ProcessInfo.processInfo.systemUptime - start) + words)
+        fflush(stdout)
+      }
+      var saved = false
+      LastRecordingButton.watch = { words in
+        say(words)
+        if saved, words == "glow ends" { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { exit(0) } }
+      }
+      final class Beat { var last = ProcessInfo.processInfo.systemUptime }
+      let beat = Beat()
+      let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { _ in
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - beat.last > 0.05 { say("the main thread was held \(Int(((now - beat.last) * 1000).rounded())) ms") }
+        beat.last = now
+      }
+      RunLoop.main.add(timer, forMode: .common)
+      say("Saving…")
+      making("Saving…")
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+        say("written: \(url.lastPathComponent)")
+        saved = true
+        made(url)
+        making(nil)
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 90) { exit(0) }
     }
 
     /// What's behind the showcase's window on the screen (TINYSA_SCREEN_SHOWCASE_BACKDROP), kept while it's up.

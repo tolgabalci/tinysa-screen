@@ -111,6 +111,12 @@ final class GlassSegments: NSSegmentedControl {
     if font?.fontName != steady.fontName || font?.pointSize != size { font = steady }
   }
 
+  /// Each button told its segment was laid out again, for what it places over its segment.
+  override func layout() {
+    super.layout()
+    for button in shown { button.segmentLaidOut() }
+  }
+
   /// The toolbar sets the control's size and font as it takes it in: the digits' font again after.
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()

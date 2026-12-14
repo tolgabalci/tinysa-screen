@@ -153,6 +153,10 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   `TINYSA_SCREEN_LOOK_OFFERED` shows Liquid Glass (Dark) among Settings' themes where there's no second copy, for its
   picture, and
   `TINYSA_SCREEN_SHOWCASE_LOOK=app` leaves the showcase's window in the app's own appearance, as Settings has it.
+- `TINYSA_SCREEN_SHOWCASE_SAVE=<a GIF>` saves that GIF after the window's frames as the app saves one (Saving…, then
+  Last recording's picture and glow), and prints as they come Last recording's pictures, its glow and each time the
+  main thread was held over 50 ms. Run it on an optimized build with the showcase compiled in
+  (`swift build -c release -Xswiftc -DDEBUG`): a debug build reads a long recording too slowly.
 - `TINYSA_SCREEN_SHOWCASE_PREVIEW=<a GIF>` pictures what Last recording's preview holds for that GIF, dark and light,
   and says which frame it picked. `TINYSA_SCREEN_SHOWCASE_PREVIEW_PATH` sets the path it shows, such as a long one. The popover's own frame and arrow can't be pictured. A theme colour for a
   picture goes in the binary's own settings (`defaults write tinysa-screen themeColor green`).

@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import ImageIO
 import UniformTypeIdentifiers
 import XCTest
@@ -79,8 +80,8 @@ final class LastRecordingTests: XCTestCase {
     XCTAssertNil(RecordingPicture.busiest(of: URL(fileURLWithPath: "/tmp/no-such-recording.gif")))
   }
 
-  /// A real recording, the guide's 915 MHz inventory: the part its picture shows, and the frame picked for what
-  /// stands in that part's graph.
+  /// A real recording, the guide's 915 MHz inventory: the part its picture shows, and the frame picked for where
+  /// its labels are, not for the most standing.
   func testTheGuides915RecordingsPicture() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent()
@@ -93,18 +94,17 @@ final class LastRecordingTests: XCTestCase {
     XCTAssertEqual(count, 18)
     // The graph from its left edge, and the waterfall (rows 240 to 310 of the screen) down to its middle.
     XCTAssertEqual(crop, ThumbnailPicture.Crop(x: 60, y: 0, width: 900, height: 551, waterfallTop: 480))
-    var tally = BusiestFrame.Tally()
-    for index in 0..<count {
-      let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, index, nil))
-      tally.add(try XCTUnwrap(RecordingPicture.looked(image, crop: crop)))
-    }
+    let looked = try XCTUnwrap(RecordingPicture.looked(source))
+    XCTAssertEqual(looked.indices, Array(0..<18), "every frame of a short recording")
+    let tally = looked.tally
     XCTAssertEqual(tally.lit.max(), tally.lit[15], "frame 16 has the most standing in its graph: labels and peaks")
     XCTAssertLessThan(tally.lit[6], tally.lit[15] * 0.9, "frame 7, which changed the most, has less standing")
-    let read = try XCTUnwrap(RecordingPicture.busiest(of: url))
-    XCTAssertEqual(read.index, 15, "frame 16 of 18")
-    XCTAssertEqual(read.count, 18)
+    XCTAssertEqual(tally.spread.max(), tally.spread[11], "frame 12 has its labels in the most places, nine of them")
+    XCTAssertGreaterThan(tally.spread[11], tally.spread[15], "frame 16's labels heap at the left")
+    XCTAssertEqual(tally.index, 11, "frame 12 of 18")
+    XCTAssertEqual(looked.count, 18)
     // The hover's picture: the screen without the GIF's caption.
-    let screen = RecordingPicture.screen(of: read.image)
+    let screen = RecordingPicture.screen(of: try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 11, nil)))
     XCTAssertEqual(screen.width, 960)
     XCTAssertEqual(screen.height, 640)
   }
@@ -359,9 +359,10 @@ final class LastRecordingTests: XCTestCase {
     XCTAssertEqual(button.image?.size, button.metrics.canvas, "drawn at the size it ended at")
   }
 
-  /// In both looks the border glows as time goes, the button looks different while it does, and after 14.7 seconds it
-  /// is as it was, with nothing left running. Its size never changes. Asked for again, the glow begins again from
-  /// where it is.
+  /// In both looks the border glows as time goes, on a layer over the picture that Core Animation takes through the
+  /// breaths, so nothing the main thread does holds it: the glow begins as it's asked for and lasts 14.7 seconds, read
+  /// back from its animation, and the picture isn't drawn again for it. After 14.7 seconds the button is as it was,
+  /// with nothing left running. Its size never changes. Asked for again, the glow begins again from where it is.
   func testTheButtonGlowsAndEndsAsItWas() throws {
     for glass in [false, true] {
       let name = glass ? "glass" : "own"
@@ -369,20 +370,37 @@ final class LastRecordingTests: XCTestCase {
       let before = try drawn(button)
       let size = button.intrinsicContentSize
       XCTAssertFalse(button.glowing)
+      XCTAssertNil(button.glowView)
+      let asked = CACurrentMediaTime()
       button.drawAttention()
       XCTAssertTrue(button.glowing, name)
+      let layer = try XCTUnwrap(button.glowView?.layer, name)
+      let animation = try XCTUnwrap(layer.animation(forKey: LastRecordingButton.glowKey) as? CAKeyframeAnimation, name)
+      XCTAssertEqual(animation.keyPath, "opacity")
+      XCTAssertEqual(animation.duration, 14.7, accuracy: 1e-9, "\(name): 14.7 seconds")
+      XCTAssertEqual(layer.convertTime(animation.beginTime, to: nil), asked, accuracy: 0.5, "\(name): from when asked")
+      let values = try XCTUnwrap(animation.values as? [NSNumber]).map(\.doubleValue)
+      XCTAssertEqual(values.first ?? -1, 0, accuracy: 1e-6, "\(name): from no glow")
+      XCTAssertEqual(values.max() ?? 0, 1, accuracy: 1e-3, "\(name): to its fullest")
+      XCTAssertEqual(values.last ?? -1, 0, accuracy: 1e-6, "\(name): to none")
+      XCTAssertEqual(layer.opacity, 0, "\(name): none once the animation is over")
+      XCTAssertNotNil(layer.contents, "\(name): the ring")
+      XCTAssertEqual(button.glowView?.frame.size, button.metrics.canvas, "\(name): over the picture")
       for (seconds, level) in [(1.05, 1.0), (2.1, 0.4), (3.15, 1), (4.2, 0.4)] {
         clock = 500 + seconds
         button.glowOn()
         XCTAssertEqual(Double(button.glowLevel), level, accuracy: 1e-6, "\(name) at \(seconds) s")
-        if level > 0 { XCTAssertNotEqual(try drawn(button), before, "\(name) at \(seconds) s: it shows") }
-        XCTAssertEqual(button.image?.size, RecordingThumbnail.Metrics.current().canvas, "\(name): the same size")
+        XCTAssertEqual(try drawn(button), before, "\(name) at \(seconds) s: the picture isn't drawn again")
         XCTAssertEqual(button.intrinsicContentSize, size, "\(name): the button's size never changes")
       }
       clock = 502
       button.glowOn()
       let level = button.glowLevel
       button.drawAttention()
+      let again = try XCTUnwrap(button.glowView?.layer?.animation(forKey: LastRecordingButton.glowKey) as? CAKeyframeAnimation)
+      XCTAssertEqual(
+        try XCTUnwrap(again.values?.first as? NSNumber).doubleValue, Double(level), accuracy: 1e-6,
+        "\(name): begun again from where it was, no dip")
       button.glowOn()
       XCTAssertEqual(button.glowLevel, level, accuracy: 1e-6, "\(name): begun again from where it was, no dip")
       clock = 503.05
@@ -395,6 +413,7 @@ final class LastRecordingTests: XCTestCase {
       button.glowOn()
       XCTAssertFalse(button.glowing, "\(name): over after 14.7 s")
       XCTAssertEqual(button.glowLevel, 0)
+      XCTAssertNil(button.glowView, "\(name): its layer gone")
       XCTAssertEqual(try drawn(button), before, "\(name): exactly as it was")
       clock = 500
     }
@@ -413,6 +432,7 @@ final class LastRecordingTests: XCTestCase {
       XCTAssertEqual(button.glowLevel, 1, accuracy: 1e-6, name)
       _ = button.sendAction(nil, to: nil)
       XCTAssertFalse(button.glowing, "\(name): ended by its press")
+      XCTAssertNil(button.glowView, "\(name): its layer gone")
       XCTAssertEqual(try drawn(button), before, "\(name): as it was at once")
       clock = 500
       button.drawAttention()
@@ -574,5 +594,75 @@ final class LastRecordingTests: XCTestCase {
     XCTAssertEqual(Array(own[(at - 2)...at]), [.record, ToolbarPlan.gap(before: .lastGIF), .lastGIF])
     XCTAssertEqual(ToolbarPlan.gapWidth(ToolbarPlan.gap(before: .lastGIF), narrow: false), 2)
     XCTAssertFalse(ToolbarPlan.items(glass: false).contains(.lastGIF), "not before there's a recording")
+  }
+
+  // MARK: One picture for a recording
+
+  /// A recording is read once however often it's asked for, off the main thread, and the button gets one picture for
+  /// it: none stands in for it meanwhile. The same recording again is ready at once. Written again, it's read again,
+  /// and a read of before that comes late is dropped.
+  func testARecordingIsReadOnceAndPicturedOnce() throws {
+    let button = LastRecordingButton()
+    let reader = LastRecordingReader()
+    var reads: [(url: URL, done: @MainActor (RecordingPicture.Read?) -> Void)] = []
+    reader.read = { url, _, done in reads.append((url, done)) }
+    reader.got = { url, read in if let read { button.show(read) } }
+    let url = URL(fileURLWithPath: "/tmp/tinySA 2026-12-14 at 10.00.00.gif")
+    let stamp = Date(timeIntervalSince1970: 1000)
+    var thens = 0
+    XCTAssertFalse(reader.ready(url, stamp: stamp, sizes: []) { thens += 1 })
+    XCTAssertFalse(reader.ready(url, stamp: stamp, sizes: []) { thens += 1 }, "asked again while it's read")
+    XCTAssertEqual(reads.count, 1, "read once")
+    XCTAssertEqual(button.picturesShown, 0, "no picture stands in for it meanwhile")
+    let (frame, otherFrame) = (try frame(busy: true), try self.frame(busy: false))
+    func read(_ url: URL, _ frame: CGImage) -> RecordingPicture.Read {
+      .init(url: url, frame: frame, index: 3, count: 9, prepared: nil, small: [:], recorded: nil)
+    }
+    reads[0].done(read(url, frame))
+    XCTAssertEqual(button.picturesShown, 1, "one picture")
+    XCTAssertTrue(button.picture === frame)
+    XCTAssertEqual(thens, 1, "told once, the latest asked")
+    XCTAssertTrue(reader.ready(url, stamp: stamp, sizes: []) { thens += 1 }, "ready at once")
+    XCTAssertEqual(reads.count, 1)
+    // Written again under the same name: read again. A read that comes late, of before that, is dropped.
+    XCTAssertFalse(reader.ready(url, stamp: stamp.addingTimeInterval(60), sizes: []) {})
+    XCTAssertEqual(reads.count, 2)
+    let other = URL(fileURLWithPath: "/tmp/tinySA 2026-12-14 at 10.05.00.gif")
+    XCTAssertFalse(reader.ready(other, stamp: stamp, sizes: []) {})
+    reads[1].done(read(url, frame))
+    XCTAssertEqual(button.picturesShown, 1, "the read of before dropped")
+    reads[2].done(read(other, otherFrame))
+    XCTAssertEqual(button.picturesShown, 2)
+    XCTAssertEqual(reader.shown?.url, other)
+  }
+
+  /// A recording read off the main thread comes with its picture made small for every size the button takes in the
+  /// look, so the button makes none on the main thread as its size changes, and its labels are found once.
+  func testAReadRecordingMakesNoPictureOnTheMainThread() throws {
+    let pixels = screen()
+    let image = try XCTUnwrap(
+      pixels.rgba.withUnsafeBytes { bytes -> CGImage? in
+        CGContext(
+          data: UnsafeMutableRawPointer(mutating: bytes.baseAddress), width: 960, height: 640, bitsPerComponent: 8,
+          bytesPerRow: 960 * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage()
+      })
+    for glass in [false, true] {
+      ToolbarLook.glass = glass
+      let prepared = try XCTUnwrap(RecordingPicture.prepared(image))
+      var small: [String: NSImage] = [:]
+      for size in RecordingThumbnail.sizes {
+        small[RecordingThumbnail.key(size)] = try XCTUnwrap(RecordingThumbnail.reduced(prepared, to: size))
+      }
+      let button = LastRecordingButton()
+      button.show(.init(url: URL(fileURLWithPath: "/tmp/a.gif"), frame: image, index: 0, count: 1, prepared: prepared, small: small, recorded: nil))
+      for _ in 0..<3 {
+        button.wide.toggle()
+        if glass { button.small.toggle() }
+      }
+      XCTAssertEqual(button.picturesMade, 0, "glass \(glass): every size came with the recording")
+      XCTAssertEqual(button.picturesShown, 1)
+    }
+    ToolbarLook.glass = false
   }
 }
