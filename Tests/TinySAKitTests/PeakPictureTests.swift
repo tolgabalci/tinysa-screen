@@ -195,6 +195,46 @@ final class PeakPictureTests: XCTestCase {
       peak.label(locale: british, timeZone: utc).first, PeakHold.clock(start, locale: british, timeZone: utc))
   }
 
+  /// The sizes of a label in each form: whole, one line, its frequency, its figures.
+  static let formSizes = [
+    CGSize(width: 60, height: 40), CGSize(width: 90, height: 14), CGSize(width: 50, height: 14),
+    CGSize(width: 24, height: 14),
+  ]
+
+  /// Labels drawn smaller last time, with room all around them now, are all whole again at once, not one a picture
+  /// (up to 1.8.0 only the oldest tried, and while it couldn't, none of the others did).
+  func testEveryLabelDrawnSmallerIsWholeAgainWhereThereIsRoom() {
+    let bounds = CGRect(x: 0, y: 0, width: 480, height: 320)
+    let tops = [CGPoint(x: 80, y: 100), CGPoint(x: 240, y: 100), CGPoint(x: 400, y: 100)]
+    // The oldest has no room for its whole form: the leaving labels around it leave only its figures' width.
+    let taken = [
+      PeakLabels.Taken(rect: CGRect(x: 0, y: 0, width: 62, height: 320)),
+      PeakLabels.Taken(rect: CGRect(x: 98, y: 0, width: 50, height: 320)),
+    ]
+    let placed = PeakLabels.place(
+      forms: Array(repeating: Self.formSizes, count: 3), [.full, .compact, .unit, .tag], at: tops, order: [0, 1, 2],
+      within: bounds, gap: 4, previousForms: [.tag, .unit, .compact], around: taken)
+    XCTAssertEqual(placed.map(\.form), [.tag, .full, .full])
+  }
+
+  /// A label goes as far under its peak as it must to be whole, its arrow up to it, rather than smaller near it.
+  func testALabelGoesFurtherRatherThanSmaller() {
+    let bounds = CGRect(x: 0, y: 0, width: 480, height: 320)
+    let tops = [CGPoint(x: 240, y: 10)]
+    // Labels leaving on both sides, down to 200, with a channel between them too narrow for its whole form.
+    let taken = [
+      PeakLabels.Taken(rect: CGRect(x: 0, y: 0, width: 220, height: 200)),
+      PeakLabels.Taken(rect: CGRect(x: 260, y: 0, width: 220, height: 200)),
+    ]
+    let placed = PeakLabels.place(
+      forms: [Self.formSizes], [.full, .compact, .unit, .tag], at: tops, within: bounds, gap: 4,
+      previousForms: [.compact], around: taken)
+    XCTAssertEqual(placed[0].form, .full)
+    XCTAssertGreaterThan(placed[0].place.rect.minY - tops[0].y, 4.5 * 40, "deeper than up to 1.8.0 allowed")
+    XCTAssertNotNil(placed[0].place.arrowStart)
+    XCTAssertTrue(taken.allSatisfy { $0.clear(of: placed[0].place.rect, start: placed[0].place.arrowStart, top: tops[0], margin: 2) })
+  }
+
   /// Labels go right above their peaks, centred, no arrow; at the graph's edge, shifted to fit with the peak still
   /// right under it; never over one another or a peak's top.
   func testLabelsGoRightAboveTheirPeaks() {

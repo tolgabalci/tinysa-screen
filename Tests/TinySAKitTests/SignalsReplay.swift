@@ -47,6 +47,8 @@ struct SignalsReplay {
     let gif = try DecodedGIF(Data(contentsOf: url))
     var frames: [(Snapshot, Date)] = []
     var t = 0.0
+    let speed = ProcessInfo.processInfo.environment["SIGNALS_SPEED"].flatMap(Double.init) ?? 1
+    let heldAsLive = ProcessInfo.processInfo.environment["SIGNALS_HELD_AS_LIVE"] != nil
     let start = Date(timeIntervalSinceReferenceDate: 0)
     // GIFs made at 2× are taken back to the screen's pixels.
     let k = max(1, gif.width / 480)
@@ -60,8 +62,23 @@ struct SignalsReplay {
           pixels[y * width + x] = Snapshot.pixel(r: UInt8(c & 255), g: UInt8(c >> 8 & 255), b: UInt8(c >> 16 & 255))
         }
       }
+      // SIGNALS_HELD_AS_LIVE: a GIF the app made, its held line (cyan) played as the live trace and its own labels'
+      // words left out, so a hold rebuilds what the app held. The levels at the graph's right edge stay.
+      if heldAsLive {
+        for y in 0..<min(height, 214) {
+          for x in 30..<min(width, 455) {
+            let (r, g, b) = Snapshot.rgb(pixels[y * width + x])
+            if r < 0x70, g > 0xC0, b > 0xE0 {
+              pixels[y * width + x] = Snapshot.pixel(r: 0xFF, g: 0xFF, b: 0)
+            } else if r > 0xC0, g > 0xC0 {
+              pixels[y * width + x] = Snapshot.pixel(r: 0, g: 0, b: 0)
+            }
+          }
+        }
+      }
       frames.append((Snapshot(width: width, height: height, pixels: pixels), start.addingTimeInterval(t)))
-      t += Double(max(image.delay, 1)) / 100
+      // A GIF made faster than it happened plays at its own speed with SIGNALS_SPEED (20 for 20×).
+      t += Double(max(image.delay, 1)) / 100 * speed
     }
     var parts: [Part] = []
     var current: [(Snapshot, Date)] = []
@@ -86,8 +103,9 @@ struct SignalsReplay {
     }
     for frame in frames {
       guard let g = Graph.find(on: frame.0) else { continue }
-      let p = g.labelPrint(on: frame.0)
-      if p != labels || g != graph {
+      // SIGNALS_ONE_PART: one part however the screen's labels read (a GIF with labels drawn over them).
+      let p = ProcessInfo.processInfo.environment["SIGNALS_ONE_PART"] != nil ? 0 : g.labelPrint(on: frame.0)
+      if p != labels || (g != graph && !(heldAsLive && graph != nil)) {
         close()
         current = []
         labels = p

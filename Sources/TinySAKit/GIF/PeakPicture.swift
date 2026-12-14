@@ -556,19 +556,24 @@ struct PeakPicture {
     let labels = state.peaks.map {
       $0.label(locale: locale, timeZone: timeZone, hours24: look.hours24, unit: state.unit)
     }
-    // Each in every form it may take: whole, and smaller where it doesn't fit whole near its peak.
     let forms = PeakLabels.forms
-    let sizes = labels.indices.map { k in
+    let sizes = labelSizes(labels, forms: forms)
+    let (tops, places, chosen) = place(
+      sizes, forms, for: state, gap: PeakLabels.labelGap, memory: memory, taken: taken)
+    let lines = labels.indices.map { PeakLabels.lines(labels[$0], in: chosen[$0]) }
+    return (lines, tops, places, padding)
+  }
+
+  /// Each label's size in every form it may take: whole, and smaller where it doesn't fit whole near its peak.
+  func labelSizes(_ labels: [[String]], forms: [PeakLabels.Form]) -> [[CGSize]] {
+    let padding = 2 * scale + (labelEdge - 1)
+    return labels.indices.map { k in
       forms.map { form in
         let lines = PeakLabels.lines(labels[k], in: form)
         return CGSize(
           width: (lines.map(measure).max() ?? 0) + 2 * padding, height: lines.count * lineHeight + 2 * padding)
       }
     }
-    let (tops, places, chosen) = place(
-      sizes, forms, for: state, gap: PeakLabels.labelGap, memory: memory, taken: taken)
-    let lines = labels.indices.map { PeakLabels.lines(labels[$0], in: chosen[$0]) }
-    return (lines, tops, places, padding)
   }
 
   /// Where boxes of `sizes` go, one for each of `state`'s peaks, in the picture's pixels, and the peaks' tops: as
@@ -579,32 +584,10 @@ struct PeakPicture {
     _ sizes: [[CGSize]], _ forms: [PeakLabels.Form], for state: PeakHold.State, gap: Int, memory: LabelMemory?,
     taken: [PeakLabels.Taken] = []
   ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form]) {
-    let tops = state.peaks.map { peak in
-      let top = center(peak.column, peak.row)
-      return CGPoint(x: top.x, y: top.y)
-    }
-    // Inside the graph, a few pixels clear of the left panel's words, whose lines run up to the graph.
-    let inset = PeakLabels.panelClearance
-    let graph = CGRect(
-      x: (state.graph.left + inset) * scale, y: state.graph.top * scale,
-      width: (state.graph.right - state.graph.left - inset) * scale,
-      height: (state.graph.bottom - state.graph.top) * scale)
-    let words = state.words.map {
-      CGRect(x: $0.x * scale, y: $0.y * scale, width: $0.width * scale, height: $0.height * scale)
-    }
+    let (tops, graph, words, trace, others) = labelSurroundings(state)
     let order = state.peaks.indices.sorted {
       (state.peaks[$0].time ?? .distantPast, state.peaks[$0].number)
         < (state.peaks[$1].time ?? .distantPast, state.peaks[$1].number)
-    }
-    // The held line, which labels keep off where they can.
-    let trace = state.lineRows.enumerated().map { i, row -> CGPoint? in
-      guard let row else { return nil }
-      let point = center(state.graph.left + i, row)
-      return CGPoint(x: point.x, y: point.y)
-    }
-    let others = PeakHold.unlabelled(in: state).map { peak in
-      let top = center(peak.column, peak.row)
-      return CGPoint(x: top.x, y: top.y)
     }
     let formed = PeakLabels.place(
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap * scale), trace: trace,
@@ -613,6 +596,29 @@ struct PeakPicture {
     let places = formed.map(\.place)
     memory?.remember(places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
     return (tops, places, formed.map(\.form))
+  }
+
+  /// What the labels are placed among, in the picture's pixels: the peaks' tops, the graph they stay inside (a few
+  /// pixels clear of the left panel's words, whose lines run up to the graph), the tinySA's own words on it, the held
+  /// line (which labels keep off where they can) and the line's tops without a label.
+  func labelSurroundings(_ state: PeakHold.State) -> (
+    tops: [CGPoint], bounds: CGRect, words: [CGRect], trace: [CGPoint?], others: [CGPoint]
+  ) {
+    func point(_ column: Int, _ row: Int) -> CGPoint {
+      let p = center(column, row)
+      return CGPoint(x: p.x, y: p.y)
+    }
+    let inset = PeakLabels.panelClearance
+    let bounds = CGRect(
+      x: (state.graph.left + inset) * scale, y: state.graph.top * scale,
+      width: (state.graph.right - state.graph.left - inset) * scale,
+      height: (state.graph.bottom - state.graph.top) * scale)
+    let words = state.words.map {
+      CGRect(x: $0.x * scale, y: $0.y * scale, width: $0.width * scale, height: $0.height * scale)
+    }
+    let trace = state.lineRows.enumerated().map { i, row in row.map { point(state.graph.left + i, $0) } }
+    let others = PeakHold.unlabelled(in: state).map { point($0.column, $0.row) }
+    return (state.peaks.map { point($0.column, $0.row) }, bounds, words, trace, others)
   }
 
   /// A line in the labels' colour from a label to its peak's top, its head there.

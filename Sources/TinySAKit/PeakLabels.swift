@@ -194,12 +194,19 @@ public enum PeakLabels {
   /// The smaller forms a label takes where it doesn't fit whole near its peak, in turn: one line, its frequency, the
   /// frequency's figures. None lays the labels out as up to 1.8.0 (a replay's comparison).
   nonisolated(unsafe) public static var smaller: [Form]? = [.compact, .unit, .tag]
-  /// How far under its peak a label may go, in its whole form's heights: the deepest labels went at 10 peaks on
-  /// recordings of RFID traffic, so a layout of 10 peaks that's clean as it was stays as it was.
+  /// How far under its peak, in its whole form's heights, a label at its smallest with no clean spot looks for the
+  /// labels in its way, which take a smaller form to make room. A label itself goes as far as it must, whole: further
+  /// away with an arrow is better than smaller.
   nonisolated(unsafe) public static var heightsBelow: CGFloat = 4.5
   /// The most labels left with no clean spot that the first try still moves about to find room (`Layout.settle`): a
   /// bigger crowd takes smaller forms at once, which costs a fraction of the time.
   static let settleAtMost = 3
+  /// The most times a call lays the labels out again to make room for one drawn smaller to be whole.
+  static let relayoutsAtMost = 2
+  /// The most labels side by side in a row a label drawn smaller takes its whole form back in.
+  static let rowAtMost = 12
+  /// Says why each label took its form (a replay's measure): the label's number in the call, and what happened.
+  nonisolated(unsafe) public static var explain: ((Int, String) -> Void)?
 
   /// The forms a label is tried in: whole first, then the smaller ones `smaller` gives.
   public static var forms: [Form] { smaller.map { [.full] + $0 } ?? [.full] }
@@ -218,12 +225,13 @@ public enum PeakLabels {
 
 
   /// Places for labels that can each be drawn in `forms` (the whole first, `sizes[i][k]` the size of label i in
-  /// `forms[k]`): each in the first form with a clean spot no further than `heightsBelow` of its whole form under
-  /// its peak, clean meaning clear of every other label and arrow and of the labels leaving (`taken`), no arrow
-  /// crossing another or behind a label. A label that finds none takes its next form, the newest first (the oldest
+  /// `forms[k]`): each whole wherever a clean spot for it is, anywhere in the graph and however far from its peak,
+  /// clean meaning clear of every other label and arrow and of the labels leaving (`taken`), no arrow crossing another
+  /// or behind a label. Laid out together, a label that finds none takes its next form, the newest first (the oldest
   /// keep theirs); one that finds none even as its figures makes the labels around its peak smaller, the newest
-  /// first, so every label shows. A label keeps its form of last time (`previousForms`) and takes a bigger one back,
-  /// one label a picture, the oldest first, once that's clean. Without smaller forms, `place` as it was.
+  /// first, so every label shows. Then every label drawn smaller, the oldest first, takes the biggest form that has a
+  /// clean spot with the others where they are, or whole with the others laid out again around it, until none can:
+  /// a label is smaller only where no clean spot for a bigger form is found. Without smaller forms, `place` as it was.
   public static func place(
     forms sizes: [[CGSize]], _ forms: [Form], at tops: [CGPoint], order: [Int]? = nil, within bounds: CGRect,
     gap: CGFloat, trace: [CGPoint?] = [], previous: [CGRect?] = [], previousForms: [Form?] = [],
@@ -248,15 +256,14 @@ public enum PeakLabels {
     order += (0..<count).filter { !listed[$0] }
     var rank = [Int](repeating: 0, count: count)
     for (k, i) in order.enumerated() { rank[i] = k }
-    let deepest = (0..<count).map { heightsBelow * sizes[$0][0].height }
+    let line = Line(trace, within: bounds, words: words)
     var level = (0..<count).map { i -> Int in
       guard i < previousForms.count, let was = previousForms[i] else { return 0 }
       return min(forms.firstIndex(of: was) ?? 0, last)
     }
     // The labels at `level`, and those in a fault (the newer of two, or one with no clean spot).
     var tries = 0
-    // `capped`: no spot further under a peak than its limit (the first try, the layout as it was, has none).
-    func layout(_ level: [Int], capped: Bool = true) -> (places: [Place?], bad: Set<Int>) {
+    func layout(_ level: [Int], settles: Bool = false) -> (places: [Place?], bad: Set<Int>) {
       tries += 1
       let shown = order.filter { level[$0] < placeable }
       var places = [Place?](repeating: nil, count: count)
@@ -265,15 +272,20 @@ public enum PeakLabels {
       let placed = place(
         shown.map { sizes[$0][level[$0]] }, at: shown.map { tops[$0] }, within: bounds, gap: gap, trace: trace,
         previous: shown.map { $0 < previous.count ? previous[$0] : nil }, others: others, words: words,
-        below: capped ? shown.map { deepest[$0] }.max() ?? .infinity : .infinity,
-        settles: tries == 1, settleAtMost: settleAtMost, around: taken)
+        settles: settles || tries == 1, settleAtMost: settleAtMost, around: taken)
       for (k, i) in shown.enumerated() { places[i] = placed[k] }
       var bad = Set<Int>()
       for (k, i) in shown.enumerated() {
         let p = placed[k]
         let margin = max(1, gap / 2)
         let clear = taken.allSatisfy { $0.clear(of: p.rect, start: p.arrowStart, top: tops[i], margin: margin) }
-        if p.unclear || !clear || p.rect.minY > tops[i].y + deepest[i] + 1e-6 { bad.insert(i) }
+        if p.unclear || !clear { bad.insert(i) }
+        if let explain {
+          var why: [String] = []
+          if p.unclear { why.append("no clean spot") }
+          if !clear { why.append("over a label leaving") }
+          if !why.isEmpty { explain(i, "try \(tries) as \(forms[level[i]]): " + why.joined(separator: ", ")) }
+        }
       }
       for (a, i) in shown.enumerated() {
         for (b, j) in shown.enumerated() where b != a {
@@ -283,21 +295,28 @@ public enum PeakLabels {
             if crosses(s, tops[i], q.rect) { fault = true }
             if b > a, let t = q.arrowStart, intersects(s, tops[i], t, tops[j]) { fault = true }
           }
-          if fault, !bad.contains(i), !bad.contains(j) { bad.insert(rank[i] > rank[j] ? i : j) }
+          if fault, !bad.contains(i), !bad.contains(j) {
+            bad.insert(rank[i] > rank[j] ? i : j)
+            explain?(rank[i] > rank[j] ? i : j, "try \(tries): fault with \(rank[i] > rank[j] ? j : i) (older)")
+          }
         }
       }
       return (places, bad)
     }
     // Every label whole as last time: laid out as it was, and where that's clean, it stands as it was. Smaller forms
-    // last time: from there, a bigger one back below where that's clean.
+    // last time: from there, bigger ones back below where they're clean.
     let whole = [Int](repeating: 0, count: count)
-    var result = level == whole ? layout(whole, capped: false) : layout(level)
+    if let explain { for i in 0..<count where level[i] > 0 { explain(i, "starts as \(forms[level[i]]), its form of last time") } }
+    var result = layout(level)
     var rounds = 0
     while !result.bad.isEmpty, rounds < count * forms.count + 4 {
       rounds += 1
       // The newest of those in a fault first, a form smaller: half of them a round, at least one, all after a few.
       let newest = result.bad.filter { level[$0] < last }.sorted { rank[$0] > rank[$1] }
-      for i in newest.prefix(rounds > 3 ? newest.count : max(1, (newest.count + 1) / 2)) { level[i] += 1 }
+      for i in newest.prefix(rounds > 3 ? newest.count : max(1, (newest.count + 1) / 2)) {
+        level[i] += 1
+        explain?(i, "round \(rounds): smaller, to \(forms[level[i]])")
+      }
       // One already at its smallest that still has no clean spot: the labels around its peak make room, the newest a
       // form smaller (twenty bare figures fit across the graph, so room comes).
       for i in result.bad where level[i] == last {
@@ -309,21 +328,121 @@ public enum PeakLabels {
           guard j != i, level[j] < last, let p = result.places[j] else { return false }
           return p.rect.intersects(room) || p.arrowStart.map { crosses($0, tops[j], room) } == true
         }
-        if let j = around.max(by: { rank[$0] < rank[$1] }) { level[j] += 1 }
+        if let j = around.max(by: { rank[$0] < rank[$1] }) {
+          level[j] += 1
+          explain?(j, "round \(rounds): smaller, to \(forms[level[j]]), making room for \(i)")
+        }
       }
       result = layout(level)
     }
-    // A bigger form back for the oldest label that's smaller, where that's clean.
-    if level != whole, let i = order.first(where: { level[$0] > 0 }) {
-      var bigger = level
-      bigger[i] -= 1
-      let tried = layout(bigger)
-      if tried.bad.isEmpty {
-        level = bigger
-        result = tried
+    // Every label drawn smaller, the oldest first, in the biggest form with a clean spot: the others where they are
+    // first, anywhere in the graph; else whole, the others laid out again around it, where a whole spot is clear of
+    // all but the other labels (a few a call: a layout costs). Again while one grows, since the room one leaves or a
+    // new arrangement can let another grow. Those still in a fault stay as they are.
+    var relayouts = 0
+    let across = order.sorted { (tops[$0].x, $0) < (tops[$1].x, $1) }
+    // Label `i` whole in a row with its nearest neighbours across, whole too, each run of up to `rowAtMost` labels
+    // around it, the shortest first: their spots, or nil where none is clean with the others where they are.
+    func row(around i: Int, level: [Int], places: [Place?]) -> ([Int], [Spot])? {
+      guard let at = across.firstIndex(of: i) else { return nil }
+      for length in 1...min(rowAtMost, across.count) {
+        for first in max(0, at - length + 1)...at where first + length <= across.count {
+          let members = Array(across[first..<(first + length)])
+          guard !members.contains(where: { result.bad.contains($0) }) else { continue }
+          var trial = Layout(tops: tops, gap: gap, count: count)
+          trial.taken = taken
+          for (j, place) in places.enumerated() where !members.contains(j) {
+            guard let place else { continue }
+            trial.chosen[j] = Spot(rect: place.rect, start: place.arrowStart, cost: 0)
+          }
+          trial.row(members, sizes: (0..<count).map { sizes[$0][0] }, within: bounds, line: line, others: others)
+          let spots = members.compactMap { trial.chosen[$0] }
+          if spots.count == members.count { return (members, spots) }
+        }
       }
+      return nil
+    }
+    for _ in 0..<(count + 1) where level != whole {
+      var grew = false
+      for i in order where level[i] > 0 && !result.bad.contains(i) {
+        let was = i < previous.count ? previous[i] : nil
+        func clean(_ k: Int, among placed: [Place?]) -> Spot? {
+          Self.spot(
+            for: i, size: sizes[i][k], tops: tops, among: placed, within: bounds, gap: gap, line: line, was: was,
+            others: others, around: taken)
+        }
+        if let found = (0..<level[i]).lazy.compactMap({ k in clean(k, among: result.places).map { (k, $0) } }).first {
+          let (k, spot) = found
+          explain?(i, "bigger, to \(forms[k]): a clean spot, the others where they are")
+          level[i] = k
+          result.places[i] = Place(rect: spot.rect, arrowStart: spot.start)
+          grew = true
+          continue
+        }
+        // Whole, with its nearest neighbours whole beside it in a row, in the order of their peaks (no arrows
+        // crossing), the others where they are.
+        if let (members, spots) = row(around: i, level: level, places: result.places) {
+          explain?(i, "whole, in a row with \(members.filter { $0 != i }.sorted())")
+          for (j, spot) in zip(members, spots) {
+            level[j] = 0
+            result.places[j] = Place(rect: spot.rect, arrowStart: spot.start)
+          }
+          grew = true
+          continue
+        }
+        guard relayouts < relayoutsAtMost else { continue }
+        guard clean(0, among: []) != nil else {
+          explain?(i, "whole: no spot even without the other labels")
+          continue
+        }
+        relayouts += 1
+        var bigger = level
+        bigger[i] = 0
+        let tried = layout(bigger, settles: true)
+        let better = tried.bad.isSubset(of: result.bad)
+        explain?(i, "whole, the others laid out again: \(better ? "clean" : "not clean, bad \(tried.bad.sorted())")")
+        if better {
+          level = bigger
+          result = tried
+          grew = true
+        }
+      }
+      if !grew { break }
     }
     return (0..<count).map { i in (result.places[i] ?? Place(rect: .zero), forms[level[i]]) }
+  }
+
+  /// The cheapest clean spot for label `i` in a box of `size`, the other labels where they are (`placed`, nil for
+  /// those not placed): its spots near its peak first, then any in the graph, a gap apart, however far from it.
+  static func spot(
+    for i: Int, size: CGSize, tops: [CGPoint], among placed: [Place?], within bounds: CGRect, gap: CGFloat,
+    line: Line, was: CGRect?, others: [CGPoint], around taken: [Taken]
+  ) -> Spot? {
+    var layout = Layout(tops: tops, gap: gap, count: tops.count)
+    layout.taken = taken
+    for (j, place) in placed.enumerated() where j != i && j < tops.count {
+      guard let place else { continue }
+      layout.chosen[j] = Spot(rect: place.rect, start: place.arrowStart, cost: 0)
+    }
+    let near = spots(i, size: size, tops: tops, within: bounds, gap: gap, line: line, was: was, others: others).all
+    if let spot = near.first(where: { layout.fits($0, for: i) }) { return spot }
+    var best: Spot?
+    let step = max(2, gap)
+    var y = bounds.minY
+    while y + size.height <= bounds.maxY + 1e-6 {
+      var x = bounds.minX
+      while x + size.width <= bounds.maxX + 1e-6 {
+        let rect = CGRect(x: x, y: y, width: size.width, height: size.height)
+        x += step
+        guard
+          let spot = Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others),
+          spot.cost < best?.cost ?? .infinity, layout.fits(spot, for: i)
+        else { continue }
+        best = spot
+      }
+      y += step
+    }
+    return best
   }
 
   /// The labels in groups of neighbours (peaks closer than their labels' widths, one to the next), in the order of
@@ -510,7 +629,10 @@ public enum PeakLabels {
     /// The labels of `group` side by side in a row, in the order of their peaks across the graph and centred on them,
     /// each with its arrow from the middle of the edge facing them: no two arrows can cross. The nearest row clear of
     /// the other labels: above the group's highest peak, else below its lowest. Left as they were when none is clear.
-    mutating func row(_ group: [Int], sizes: [CGSize], within bounds: CGRect, line: Line, deepest: CGFloat = .infinity) {
+    mutating func row(
+      _ group: [Int], sizes: [CGSize], within bounds: CGRect, line: Line, deepest: CGFloat = .infinity,
+      others: [CGPoint] = []
+    ) {
       let across = group.sorted { (tops[$0].x, $0) < (tops[$1].x, $1) }
       let spacing = margin + 1
       let width = across.reduce(CGFloat(0)) { $0 + sizes[$1].width } + CGFloat(across.count - 1) * spacing
@@ -539,7 +661,8 @@ public enum PeakLabels {
           let rect = CGRect(x: x, y: top, width: sizes[i].width, height: sizes[i].height)
           x += sizes[i].width + spacing
           guard
-            let spot = PeakLabels.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, deepest: deepest),
+            let spot = PeakLabels.spot(
+              rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others, deepest: deepest),
             fits(spot, for: i)
           else { break }
           chosen[i] = spot
