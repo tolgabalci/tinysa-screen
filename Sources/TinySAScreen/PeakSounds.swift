@@ -426,6 +426,12 @@ final class PeakSounds {
     guard let buffer = form ?? Self.buffer(url) else { return }
     let voice = voice(k)
     if !engine.isRunning {
+      #if DEBUG
+        // The showcase's CPU measurement plays every sound, unheard.
+        if ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE_CPU"] != nil {
+          engine.mainMixerNode.outputVolume = 0
+        }
+      #endif
       do { try engine.start() } catch { return }
     }
     voice.player.stop()

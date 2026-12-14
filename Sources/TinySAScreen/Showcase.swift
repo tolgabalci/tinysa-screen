@@ -222,7 +222,8 @@
       peaks: @escaping (PeakHold.State?) -> Void, say: @escaping (String?) -> Void,
       toolbar: @escaping () -> String = { "" }, status: (Status) -> Void,
       type: @escaping (NSEvent) -> Void = { _ in }, glow: @escaping (CGFloat) -> Void = { _ in },
-      making: @escaping (String?) -> Void = { _ in }
+      making: @escaping (String?) -> Void = { _ in },
+      peakRowsCount: @escaping () -> Int = { 0 }
     ) {
       guard let out = environment["TINYSA_SCREEN_EDITOR_SNAPSHOTS"].map({ URL(fileURLWithPath: $0) }) else { exit(1) }
       let frames = frames(in: folder)
@@ -428,11 +429,91 @@
         }
         exit(0)
       }
+      // The app's CPU time while the frames play at their own pace (TINYSA_SCREEN_SHOWCASE_CPU=<seconds>), with no
+      // pictures: the recording played once at once for a long list (TINYSA_SCREEN_SHOWCASE_CPU_LOOPS times, 3),
+      // then at its pace (_CPU_SPEED times faster, 1) for that long, then the last frame left still for _CPU_QUIET
+      // seconds (30). Peak hold time is _CPU_HOLD seconds (10), and Peak sounds play as it's measured, silent, unless
+      // _CPU_SOUNDS=0. It prints the process's CPU seconds and the main thread's for each part.
+      func cpuRun(_ seconds: TimeInterval) {
+        hold.window = Double(environment["TINYSA_SCREEN_SHOWCASE_CPU_HOLD"] ?? "") ?? 10
+        Preferences.peakSounds = false
+        let loops = Int(environment["TINYSA_SCREEN_SHOWCASE_CPU_LOOPS"] ?? "") ?? 3
+        let quiet = Double(environment["TINYSA_SCREEN_SHOWCASE_CPU_QUIET"] ?? "") ?? 30
+        let speed = Double(environment["TINYSA_SCREEN_SHOWCASE_CPU_SPEED"] ?? "") ?? 1
+        let length = (frames.last?.time.timeIntervalSince(first.time) ?? 0) + 0.5
+        // A frame of loop `k`, at its time moved on by the loops before.
+        func feed(_ frame: Frame, loop k: Int) {
+          show(frame.image)
+          let time = frame.time.addingTimeInterval(Double(k) * length)
+          hold.add(frame.screen, at: time, labels: labels.scale(of: frame.screen))
+          peaks(hold.state)
+        }
+        for k in 0..<loops { for frame in frames { feed(frame, loop: k) } }
+        let mainThread = mach_thread_self()
+        func used() -> (process: Double, main: Double) {
+          var usage = rusage()
+          getrusage(RUSAGE_SELF, &usage)
+          func seconds(_ t: timeval) -> Double { Double(t.tv_sec) + Double(t.tv_usec) / 1e6 }
+          var info = thread_basic_info()
+          var count = mach_msg_type_number_t(MemoryLayout<thread_basic_info>.size / MemoryLayout<integer_t>.size)
+          _ = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+              thread_info(mainThread, thread_flavor_t(THREAD_BASIC_INFO), $0, &count)
+            }
+          }
+          func seconds(_ t: time_value_t) -> Double { Double(t.seconds) + Double(t.microseconds) / 1e6 }
+          let process = seconds(usage.ru_utime) + seconds(usage.ru_stime)
+          return (process, seconds(info.user_time) + seconds(info.system_time))
+        }
+        func report(_ what: String, from start: (process: Double, main: Double), over wall: TimeInterval) {
+          let now = used()
+          print(
+            String(
+              format: "CPU %@: %.2f s in %.0f s (%.1f%%), main thread %.2f s (%.1f%%), %d rows", what,
+              now.process - start.process, wall, 100 * (now.process - start.process) / wall, now.main - start.main,
+              100 * (now.main - start.main) / wall, peakRowsCount()))
+        }
+        // Settled a moment after the long list's marks, then measured.
+        DispatchQueue.main.asyncAfter(deadline: .now() + NewMark.barEnds + 1) {
+          MainActor.assumeIsolated { measure() }
+        }
+        func measure() {
+          Preferences.peakSounds = environment["TINYSA_SCREEN_SHOWCASE_CPU_SOUNDS"] != "0"
+          let began = Date()
+          let start = used()
+          // A file made as it's measured (_CPU_MARK), for a sample of that part.
+          if let mark = environment["TINYSA_SCREEN_SHOWCASE_CPU_MARK"] {
+            FileManager.default.createFile(atPath: mark, contents: nil)
+          }
+          @MainActor func play(_ i: Int, loop k: Int) {
+            let elapsed = Date().timeIntervalSince(began)
+            guard elapsed < seconds else {
+              report("playing", from: start, over: elapsed)
+              let still = used()
+              let stillBegan = Date()
+              DispatchQueue.main.asyncAfter(deadline: .now() + quiet) {
+                MainActor.assumeIsolated {
+                  report("still", from: still, over: Date().timeIntervalSince(stillBegan))
+                  exit(0)
+                }
+              }
+              return
+            }
+            feed(frames[i], loop: k)
+            let (next, loop) = i + 1 < frames.count ? (i + 1, k) : (0, k + 1)
+            let wait = i + 1 < frames.count ? frames[i + 1].time.timeIntervalSince(frames[i].time) : 0.5
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(wait / speed, 0.01)) {
+              MainActor.assumeIsolated { play(next, loop: loop) }
+            }
+          }
+          play(0, loop: loops)
+        }
+      }
       // The Last recording link's pulse over, the labels of the first frame read (the first read takes a while).
       DispatchQueue.main.asyncAfter(deadline: .now() + (onScreen == nil ? 5.5 : 0.5)) {
         _ = labels.scale(of: first.screen)
         if onScreen == nil { EditorDemo.drawInFront(window, again: true) }  // on another screen, it may have lost it
-        step(0)
+        if let cpu = environment["TINYSA_SCREEN_SHOWCASE_CPU"].flatMap(Double.init) { cpuRun(cpu) } else { step(0) }
       }
     }
 

@@ -727,7 +727,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self?.lastGIFButton.endAttention()
             self?.lastGIFButton.show(glow: level)
           },
-          making: { [weak self] what in self?.makingChanged(what) })
+          making: { [weak self] what in self?.makingChanged(what) },
+          peakRowsCount: { [weak self] in self?.peakList.rows.count ?? 0 })
         return
       }
       // The window alone, pictured, without the analyzer or the control socket: EditorDemo.window.
