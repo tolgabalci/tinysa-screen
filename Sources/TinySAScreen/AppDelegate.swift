@@ -2999,11 +2999,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case shortDecay
     /// The Trace buttons say T1 to T4.
     case shortTraces
+    /// The window's title short: "tinySA Screen" over its version, which takes the tagline's place
+    /// (`TitleBar.compact`). What other programs do with the tinySA stays the subtitle. Before the traces join: each
+    /// trace in sight matters more than the title's tagline.
+    case shortTitle
     /// One Traces button for the four.
     case tracesTogether
-    /// The window's title short: "tinySA Screen" over its version, which takes the tagline's place
-    /// (`TitleBar.compact`). What other programs do with the tinySA stays the subtitle.
-    case shortTitle
     /// Last recording's picture no longer three times as wide as tall: the last thing given up before a button
     /// loses its words.
     case narrowLink
@@ -3037,7 +3038,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// How many of the buttons with words show their pictures alone at this step, the first in `Worded`'s order.
     var pictures: Int {
       switch self {
-      case .full, .shortClear, .shortDecay, .shortTraces, .tracesTogether, .shortTitle, .narrowLink: 0
+      case .full, .shortClear, .shortDecay, .shortTraces, .shortTitle, .tracesTogether, .narrowLink: 0
       case .pictureDecay: 2
       case .pictureBand: 3
       case .pictureReplay, .noTitle: 4

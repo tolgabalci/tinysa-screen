@@ -122,6 +122,36 @@ final class TraceNoteTests: XCTestCase {
     XCTAssertEqual(shown(), ["Trace 1", "Trace 2", "Trace 3", "Trace 4"])
   }
 
+  /// The one Traces button's menu says which traces show: each that's on has its item on, a dot in the theme colour
+  /// for its mark (VoiceOver hears it checked), and follows as the traces change. The menu bar's Traces stay the Mac's.
+  func testTheTracesMenuMarksTheTracesThatShow() throws {
+    let look = ToolbarLook.glass
+    defer { ToolbarLook.glass = look }
+    for glass in [false, true] {
+      ToolbarLook.glass = glass
+      let view = ScreenView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
+      let session = Session()
+      let bar = NSMenu(title: "Traces")
+      let traces = TraceController(session: session, keeper: SetupKeeper(session: session), view: view, menuBarMenu: bar)
+      let menu = try XCTUnwrap(traces.togetherButton.menuOnPress)
+      func marks(_ menu: NSMenu) -> [NSControl.StateValue] { menu.items.filter { $0.submenu != nil }.map(\.state) }
+      XCTAssertEqual(marks(menu), [.off, .off, .off, .off], "not read yet")
+
+      func set(_ on: [Bool]) { traces.pictured = AnalyzerTraces.State(on.map { .init(on: $0, mode: .live) }) }
+      set([true, true, false, false])
+      XCTAssertEqual(marks(menu), [.on, .on, .off, .off])
+      XCTAssertEqual(marks(traces.overflowMenu), [.on, .on, .off, .off])
+      set([true, false, true, true])
+      XCTAssertEqual(marks(menu), [.on, .off, .on, .on], "follows the traces")
+      XCTAssertEqual(marks(bar), [.off, .off, .off, .off], "the menu bar's stay as they were")
+      XCTAssertFalse(bar.items.contains { $0 is DotMenuItem })
+
+      MenuLook.adopt(menu)
+      let item = try XCTUnwrap(menu.items.first { $0 is DotMenuItem })
+      XCTAssertTrue(item.onStateImage === MenuLook.dot(), "a dot, not a checkmark, glass \(glass)")
+    }
+  }
+
   /// The same in macOS 26's look, where the four are segments of one system control on one glass platter, each with
   /// its menu, and the one Traces button's segment takes their place.
   func testTheFourTraceSegmentsGiveWayToOneTracesSegment() throws {

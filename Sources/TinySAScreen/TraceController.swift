@@ -92,7 +92,7 @@ final class TraceController: NSObject, NSMenuDelegate {
       buttons.append(button)
     }
     listMenus = [menuBarMenu, NSMenu(title: "Traces"), NSMenu(title: "Traces")].compactMap { $0 }
-    for menu in listMenus { fillList(menu) }
+    for menu in listMenus { fillList(menu, dots: menu !== menuBarMenu) }
     togetherButton.title = "Traces"
     togetherButton.bezelStyle = .texturedRounded
     togetherButton.imagePosition = .imageLeading
@@ -369,8 +369,10 @@ final class TraceController: NSObject, NSMenuDelegate {
     return item
   }
 
-  /// View › Traces, or the overflow menu's: Reset tinySA Setup, then each trace's menu.
-  private func fillList(_ menu: NSMenu) {
+  /// View › Traces, or the overflow menu's: Reset tinySA Setup, then each trace's menu. In the toolbar's (`dots`), each
+  /// trace that shows has a dot in the theme colour (`DotMenuItem`), so the one Traces button's menu says which show
+  /// without opening each. The menu bar's stay the Mac's.
+  private func fillList(_ menu: NSMenu, dots: Bool) {
     menu.removeAllItems()
     let reset = NSMenuItem(title: "Reset tinySA Setup", action: #selector(resetChosen(_:)), keyEquivalent: "")
     Shortcut.reset.apply(to: reset)
@@ -379,7 +381,9 @@ final class TraceController: NSObject, NSMenuDelegate {
     menu.addItem(reset)
     menu.addItem(.separator())
     for n in 1...AnalyzerTraces.count {
-      let holder = NSMenuItem(title: "Trace \(n)", action: nil, keyEquivalent: "")
+      let holder = dots ? DotMenuItem(title: "Trace \(n)", action: nil, keyEquivalent: "") : NSMenuItem(
+        title: "Trace \(n)", action: nil, keyEquivalent: "")
+      holder.tag = n
       holder.submenu = makeTraceMenu(n)
       menu.addItem(holder)
     }
@@ -400,6 +404,7 @@ final class TraceController: NSObject, NSMenuDelegate {
   func refresh() {
     for menu in traceMenus { update(menu) }
     for (i, button) in buttons.enumerated() { update(button, trace: i + 1) }
+    updateDots()
     updateTogether()
     updateDecay()
   }
@@ -468,6 +473,19 @@ final class TraceController: NSObject, NSMenuDelegate {
     image.accessibilityDescription = "Max Decay"
     return image
   }()
+
+  /// Each trace's item in the toolbar's Traces menus on (its dot) while the trace shows, off while it's off or not
+  /// known. Set as the traces change, from the toolbar, the analyzer or a program, so an open menu follows too.
+  private func updateDots() {
+    for menu in listMenus {
+      for case let item as DotMenuItem in menu.items {
+        let state: NSControl.StateValue = self.state?[item.tag].on == true ? .on : .off
+        guard item.state != state else { continue }
+        item.state = state
+        item.view?.needsDisplay = true
+      }
+    }
+  }
 
   /// The one Traces button: Trace 1's warning when it isn't live, else the live trace and the green; each trace's
   /// state in its tooltip.

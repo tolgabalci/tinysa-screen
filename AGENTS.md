@@ -268,9 +268,9 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 - **Recordings never change with the look.** Recordings, GIFs and screenshots take the analyzer's own pictures, black
   and all.
 - **No overflow menu in the toolbar.** As room runs out, `ToolbarFit` shortens Clear Peaks to Clear, then Max Decay to
-  Decay, then the trace buttons to T1 to T4, then joins them into one Traces button, then shortens the window's title
-  to "tinySA Screen" over its version (`TitleBar.compact`: what other programs do with the tinySA stays the subtitle),
-  then narrows Last recording's picture, then shows Decay and Waterfall as icons, then Band, then Replay, then hides
+  Decay, then the trace buttons to T1 to T4, then shortens the window's title to "tinySA Screen" over its version
+  (`TitleBar.compact`: what other programs do with the tinySA stays the subtitle), then joins the trace buttons into
+  one Traces button, since each trace in sight matters more than the title, then narrows Last recording's picture, then shows Decay and Waterfall as icons, then Band, then Replay, then hides
   the title, then shows icons only for the rest, one button at a time (Reset, Clear, Record, Traces, Peaks). A
   button with its icon alone keeps its hover, press and tooltip. The title is the toolbar's first item, drawn by the
   app as wide as its words (`WindowTitleView`), since the title bar keeps its own title the same room however short

@@ -551,10 +551,11 @@ large as it is: the picture gives the list its room. Only a window too narrow fo
 side of the screen.
 
 In a narrower window the title bar's buttons give way in steps, as far as each window needs and back as it widens,
-never into a » menu: **Clear Peaks** says **Clear**, **Max Decay** says **Decay**, the Trace buttons say **T1** to
-**T4**, then the four become one **Traces** button (each trace's menu in it). The window's title shortens to
-**tinySA Screen** with its version under it, where the tagline was (what other programs are doing with the tinySA
-stays under the title), and **Last recording**'s picture narrows from three times as wide as tall to a small one.
+never into a » menu: **Clear Peaks** says **Clear**, **Max Decay** says **Decay**, and the Trace buttons say **T1** to
+**T4**. The window's title shortens to **tinySA Screen** with its version under it, where the tagline was (what other
+programs are doing with the tinySA stays under the title). Then the four traces become one **Traces** button (each
+trace's menu in it, a dot in the theme colour beside each trace that's shown), and **Last recording**'s picture
+narrows from three times as wide as tall to a small one.
 Then buttons show their pictures alone: Decay and Waterfall, then Band, then Replay. The title goes, and the rest show
 their pictures alone one at a time: Reset, Clear, Record, Traces, and Peaks. A button with its picture alone keeps its
 tooltip, and its hover and press. At the narrowest (Actual Size) the gaps between them narrow and every button sits

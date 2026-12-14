@@ -821,7 +821,17 @@
       let colours = SettingPopup<String>.menu(
         PeakColor.fixed.map { PopupChoice($0.rawValue, $0.name, image: $0.swatch) },
         chosen: PeakColor.cyan.rawValue, target: target)
-      let menus: [(String, NSMenu, Int)] = [("peaks", peaks, 3), ("hold-time", hold, 2), ("line-color", colours, 1)]
+      // The one Traces button's menu, Traces 1 and 2 shown and the pointer over Trace 2.
+      let session = Session()
+      let traces = TraceController(
+        session: session, keeper: SetupKeeper(session: session), view: ScreenView(frame: .zero), menuBarMenu: nil)
+      traces.pictured = AnalyzerTraces.State([
+        .init(on: true, mode: .live), .init(on: true, mode: .maxDecay), .init(on: false, mode: .live),
+        .init(on: false, mode: .live),
+      ])
+      var menus: [(String, NSMenu, Int)] = [("peaks", peaks, 3), ("hold-time", hold, 2), ("line-color", colours, 1)]
+      if let list = traces.togetherButton.menuOnPress { menus.append(("traces", list, 3)) }
+      dotsPictured(folder)
       for (name, menu, highlighted) in menus {
         for (look, lookName) in [(NSAppearance.Name.darkAqua, "dark"), (.aqua, "light")] {
           let picture = MenuPicture(menu, highlighted: highlighted)
@@ -830,6 +840,49 @@
       }
       print("Pictured \(menus.count) menus")
       exit(0)
+    }
+
+    /// The Traces menu's dot (`MenuLook.dot`) as each look draws it, for macOS 26's look whose menus can't be pictured
+    /// (`dots.png`): on the app's own menu in light and dark, then on macOS 26's dark menu and on its highlighted row,
+    /// each row in every theme colour.
+    static func dotsPictured(_ folder: String) {
+      let scale: CGFloat = 4
+      let cell: CGFloat = 20
+      let size = NSSize(width: cell * CGFloat(ThemeColor.allCases.count), height: cell * 4)
+      let was = (Preferences.themeColor, ToolbarLook.glass)
+      defer {
+        Preferences.themeColor = was.0
+        ToolbarLook.glass = was.1
+      }
+      let rows: [(glass: Bool, look: NSAppearance.Name, back: NSColor?)] = [
+        (false, .aqua, nil), (false, .darkAqua, nil), (true, .darkAqua, NSColor(white: 0.17, alpha: 1)),
+        (true, .darkAqua, .controlAccentColor),
+      ]
+      let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0)
+      guard let rep, let context = NSGraphicsContext(bitmapImageRep: rep) else { return }
+      NSGraphicsContext.saveGraphicsState()
+      NSGraphicsContext.current = context
+      context.cgContext.scaleBy(x: scale, y: scale)
+      for (r, row) in rows.enumerated() {
+        NSAppearance(named: row.look)?.performAsCurrentDrawingAppearance {
+          let y = size.height - cell * CGFloat(r + 1)
+          (row.back ?? Look.raised).setFill()
+          NSRect(x: 0, y: y, width: size.width, height: cell).fill()
+          ToolbarLook.glass = row.glass
+          for (c, colour) in ThemeColor.allCases.enumerated() {
+            Preferences.themeColor = colour
+            let dot = MenuLook.dot()
+            dot.draw(in: NSRect(
+              x: CGFloat(c) * cell + (cell - dot.size.width) / 2, y: y + (cell - dot.size.height) / 2,
+              width: dot.size.width, height: dot.size.height))
+          }
+        }
+      }
+      NSGraphicsContext.restoreGraphicsState()
+      save(rep.cgImage, URL(fileURLWithPath: folder).appendingPathComponent("dots.png"))
     }
 
     /// Help › Keyboard Shortcuts pictured in dark and light (`shortcuts-dark.png`, `shortcuts-light.png`), its window

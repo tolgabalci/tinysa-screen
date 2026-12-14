@@ -11,8 +11,9 @@ enum MenuLook {
   static let rowHeight: CGFloat = 26
   static let inset: CGFloat = 5
   static let padding: CGFloat = 9
-  /// The room at a row's right for its checkmark, or its submenu's chevron.
+  /// The room at a row's right for its checkmark, or its submenu's chevron, and for a `DotMenuItem`'s dot before it.
   static let markWidth: CGFloat = 22
+  static let dotWidth: CGFloat = 14
   static var font: NSFont { .systemFont(ofSize: Look.textSize) }
   static var keyFont: NSFont { .systemFont(ofSize: Look.smallTextSize) }
 
@@ -47,6 +48,7 @@ enum MenuLook {
     var rows: [MenuRow] = []
     for item in menu.items where !item.isSeparatorItem {
       if let submenu = item.submenu { adopt(submenu) }
+      if item is DotMenuItem, item.onStateImage !== dot() { item.onStateImage = dot() }
       if item.view == nil {
         let row = MenuRow(frame: NSRect(x: 0, y: 0, width: 120, height: rowHeight))
         row.autoresizingMask = [.width]
@@ -66,12 +68,40 @@ enum MenuLook {
   /// In macOS 26's look, the system's menus with their checkmarks in a theme colour chosen for tinySA Screen alone
   /// (Settings › Appearance › Theme color), as every other option that's on is: the system drew them white. With
   /// macOS Theme Color they stay the system's, which shows on the system's highlight, itself in the Mac's colour.
+  /// A `DotMenuItem` has its dot instead.
   static func glassChecks(_ menu: NSMenu) {
     let check = glassCheck(ThemeColor.chosen)
     for item in menu.items where !item.isSeparatorItem {
       if let submenu = item.submenu { adopt(submenu) }
-      if item.onStateImage !== check { item.onStateImage = check }
+      let mark = item is DotMenuItem ? dot() : check
+      if item.onStateImage !== mark { item.onStateImage = mark }
     }
+  }
+
+  private static var dots: [String: NSImage] = [:]
+
+  /// A `DotMenuItem`'s mark while it's on: a small dot in the theme colour, taken towards the ink until it stands 3 to
+  /// 1 against the menu (`Look.checkmark`, as the checkmarks are), with a thin dark rim that keeps it in sight on a row
+  /// highlighted in the same colour. Made again for another theme colour or look.
+  static func dot() -> NSImage {
+    let key = "\(ThemeColor.chosen) \(ToolbarLook.glass)"
+    if let made = dots[key] { return made }
+    let glass = ToolbarLook.glass
+    let image = NSImage(size: NSSize(width: 12, height: 12), flipped: false) { rect in
+      // The system's menus in macOS 26's look are dark whatever the Mac's appearance.
+      let fill = glass ? Look.legible(ThemeColor.color, on: NSColor(white: 0.17, alpha: 1)) : Look.checkmark
+      let dot = NSBezierPath(ovalIn: NSRect(x: rect.midX - 3.5, y: rect.midY - 3.5, width: 7, height: 7))
+      fill.setFill()
+      dot.fill()
+      NSColor(white: 0, alpha: 0.35).setStroke()
+      dot.lineWidth = 0.75
+      dot.stroke()
+      return true
+    }
+    image.isTemplate = false
+    image.accessibilityDescription = "On"
+    dots[key] = image
+    return image
   }
 
   /// The system's own checkmark, as a menu item has it before it's given another.
@@ -189,6 +219,11 @@ final class MenuKeeper: NSObject, NSMenuDelegate {
   }
 }
 
+/// A menu item whose mark while it's on is a small dot in the theme colour (`MenuLook.dot`), where a checkmark goes:
+/// in the system's state column in macOS 26's look, beside a submenu's chevron in the app's own. Its state is the
+/// item's own, so VoiceOver hears it checked. The one Traces button's traces that show.
+final class DotMenuItem: NSMenuItem {}
+
 /// A menu item's row, drawn by the app: an icon if the item has one, its words, its shortcut in the lighter ink, and at
 /// the right a checkmark in the accent while it's on, or a chevron for a submenu. The row under the pointer, or the
 /// one the keyboard is on, has a grey fill with round corners.
@@ -214,6 +249,7 @@ final class MenuRow: NSView {
     guard let item else { return 0 }
     return MainActor.assumeIsolated {
       var width = 2 * (MenuLook.inset + MenuLook.padding) + MenuLook.markWidth
+      if item is DotMenuItem { width += MenuLook.dotWidth }
       width += CGFloat(item.indentationLevel) * 12
       if let image = item.image { width += image.size.width + 8 }
       width += ceil(MenuLook.words(item, ink: .black, lighter: .black).size().width)
@@ -260,6 +296,19 @@ final class MenuRow: NSView {
           in: pixelAligned(place), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
       }
       right -= MenuLook.markWidth
+      if item is DotMenuItem {
+        // Its dot while it's on, before the chevron: the same place in every row, as a checkmark's.
+        if item.state == .on {
+          let dot = MenuLook.dot()
+          let place = NSRect(
+            x: right - dot.size.width + 4, y: bounds.midY - dot.size.height / 2, width: dot.size.width,
+            height: dot.size.height)
+          dot.draw(
+            in: pixelAligned(place), from: .zero, operation: .sourceOver, fraction: enabled ? 1 : Look.dimmed,
+            respectFlipped: true, hints: nil)
+        }
+        right -= MenuLook.dotWidth
+      }
       if let key = MenuLook.keyText(item) {
         let text = NSAttributedString(string: key, attributes: [.font: MenuLook.keyFont, .foregroundColor: lighter])
         let size = text.size()
