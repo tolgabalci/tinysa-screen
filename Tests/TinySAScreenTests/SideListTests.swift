@@ -544,10 +544,14 @@
         XCTAssertLessThan(abs(now.wash - before.wash) + abs(now.bar - before.bar), 0.02, "no jump at \(k)")
         before = now
       }
-      XCTAssertNil(NewMark.nextChange(age: 13), "at rest: nothing more to draw")
-      XCTAssertEqual(try XCTUnwrap(NewMark.nextChange(age: 2)), 1.0 / 60, accuracy: 1e-9,
-        "fading: the next frame, at 60 a second")
-      XCTAssertEqual(try XCTUnwrap(NewMark.nextChange(age: 5)), 5, accuracy: 1e-9)
+      XCTAssertNil(NewMark.nextPhase(age: 13), "at rest: nothing more to draw")
+      XCTAssertNil(NewMark.nextPhase(age: -1), "waiting for its sound: nothing until it lights")
+      XCTAssertEqual(
+        try XCTUnwrap(NewMark.nextPhase(age: 2)), 2, accuracy: 1e-9, "fading: drawn again as the wash ends")
+      XCTAssertEqual(try XCTUnwrap(NewMark.nextPhase(age: 5)), 7, accuracy: 1e-9, "then as the bar ends")
+      let sound = LabelWash(held: 0, fade: 1, strength: 1, color: .init(red: 0, green: 0, blue: 0))
+      let ping = NewMark.nextPhase(age: 0.5, wash: sound)
+      XCTAssertEqual(try XCTUnwrap(ping), 0.5, accuracy: 1e-9, "a sound's wash ends with its curve")
     }
 
     /// Rows that come with one update share one arrival, and every batch washes, one a second after the last too; a

@@ -34,7 +34,7 @@ final class PeakList: ObservableObject {
   }
 
   /// The window can't be seen (covered, the display asleep, the screen locked): the list isn't drawn, and its marks'
-  /// clock stops. Seen again, it's drawn once as it is now, and the marks go on from their ages.
+  /// phases wait. Seen again, it's drawn once as it is now, and the marks go on from their ages.
   var drawingPaused = false {
     didSet {
       guard drawingPaused != oldValue else { return }
@@ -43,7 +43,7 @@ final class PeakList: ObservableObject {
         markTimer = nil
       } else {
         heldBack = false
-        markClock = now()  // which tells the view, through the gate, once for everything held back
+        objectWillChange.send()  // through the gate, once for everything held back
         scheduleMarks()
         updateNewOutOfView()
       }
@@ -333,7 +333,6 @@ final class PeakList: ObservableObject {
     guard let k = held.removeValue(forKey: label), let arrival = arrivals[k] else { return }
     let time = now()
     arrivals[k] = Arrival(at: time, batch: arrival.batch, wash: wash)
-    markClock = time
     scheduleMarks()
   }
 
@@ -347,8 +346,9 @@ final class PeakList: ObservableObject {
   /// The rows the lists have had, by id: a row's arrival is let go once its mark ends, and it stays known.
   private var seen: Set<Int> = []
   private var batches = 0
-  /// The clock the marks are drawn by, moved on while one changes (`NewMark.nextChange`), and still otherwise.
-  @Published private(set) var markClock = Date()
+  /// When each row's mark is at: its wash showing (`washing`), its bar showing (`barred`), by key. The list is drawn
+  /// again only as these change, a mark beginning or ending: Core Animation runs each fade between (`RowMarks`).
+  private var phases = MarkPhases()
   private var markTimer: Timer?
   /// The time: tests give their own.
   var now: () -> Date = Date.init
@@ -386,7 +386,6 @@ final class PeakList: ObservableObject {
     let time = now()
     batches += 1
     for id in fresh { arrivals[id] = Arrival(at: time, batch: batches) }
-    markClock = time
     scheduleMarks()
     DispatchQueue.main.async { [weak self] in self?.updateNewOutOfView() }  // once the rows are laid out
   }
@@ -400,11 +399,18 @@ final class PeakList: ObservableObject {
   /// A row's new mark now (nothing for a row with none), by its id in the list shown.
   func mark(_ id: Int) -> NewMark.Shown {
     guard marksShown, let arrival = arrivals[key(id)] else { return .none }
-    let age = markClock.timeIntervalSince(arrival.at)
+    let age = now().timeIntervalSince(arrival.at)
     var shown = NewMark.shown(age: age)
     if let wash = arrival.wash, age >= 0 { shown.wash = wash.amount(at: age) }
     return shown
   }
+
+  /// Whether row `id`'s wash shows now, from its start to its end, as the list was last drawn (`phases`).
+  func washing(_ id: Int) -> Bool { marksShown && phases.washing.contains(key(id)) }
+  /// Whether row `id`'s bar shows now, steady or fading.
+  func barred(_ id: Int) -> Bool { marksShown && phases.barred.contains(key(id)) }
+  /// Row `id`'s arrival, for its mark's curves (`RowMarks`).
+  func arrival(_ id: Int) -> Arrival? { marksShown ? arrivals[key(id)] : nil }
 
   /// Marked rows wholly out of view (`NewMark`): how many, whether the newest of them is above what shows, and its id.
   struct NewOutOfView: Equatable {
@@ -430,7 +436,7 @@ final class PeakList: ObservableObject {
     var shown = scroll.documentVisibleRect
     if !document.isFlipped { shown.origin.y = document.frame.height - shown.maxY }
     var out: [(id: Int, above: Bool, at: Date)] = []
-    for (i, row) in rows.enumerated() where mark(row.id).bar > 0 {
+    for (i, row) in rows.enumerated() where barred(row.id) {
       let rowTop = top + CGFloat(i) * height
       guard let came = arrivals[key(row.id)]?.at else { continue }
       if rowTop + height <= shown.minY + 1 {
@@ -446,32 +452,28 @@ final class PeakList: ObservableObject {
   /// Whether the rows `a` and `b` came in one update and both show the bar: their bars join.
   func sameBatch(_ a: Int, _ b: Int) -> Bool {
     guard let first = arrivals[key(a)], let second = arrivals[key(b)] else { return false }
-    return first.batch == second.batch && mark(a).bar > 0 && mark(b).bar > 0
+    return first.batch == second.batch && barred(a) && barred(b)
   }
 
-  /// The clock moved on, at once while a wash or a bar fades, else at the next moment one changes; stopped once no
-  /// row is marked. Old arrivals are let go.
+  /// The marks' phases as they are now, the list drawn again where they changed, and a timer for the next moment one
+  /// begins or ends (`NewMark.nextPhase`); none once no row is marked. Old arrivals are let go.
   private func scheduleMarks() {
     markTimer?.invalidate()
     markTimer = nil
     guard !drawingPaused else { return }  // from their ages once the window is seen again
     let time = now()
     arrivals = arrivals.filter { time.timeIntervalSince($0.value.at) < NewMark.barEnds + 1 }
-    let next = arrivals.values.compactMap { arrival -> TimeInterval? in
-      let age = time.timeIntervalSince(arrival.at)
-      guard age >= 0 else { return nil }  // held for its label's sound
-      // A wash that follows its sound changes all along.
-      if let wash = arrival.wash, age < wash.total { return 1.0 / 60 }
-      return NewMark.nextChange(age: age)
-    }.min()
-    guard let next else { return }
-    let timer = Timer(timeInterval: max(next, 1.0 / 60), repeats: false) { [weak self] _ in
-      MainActor.assumeIsolated {
-        guard let self else { return }
-        self.markClock = self.now()
-        self.scheduleMarks()
-        self.updateNewOutOfView()
-      }
+    let next = MarkPhases(arrivals, at: time)
+    if next != phases {
+      phases = next
+      objectWillChange.send()
+      updateNewOutOfView()
+    }
+    let due = arrivals.values.compactMap { NewMark.nextPhase(age: time.timeIntervalSince($0.at), wash: $0.wash) }.min()
+    guard let due else { return }
+    // A moment past it, so the phase has changed by then.
+    let timer = Timer(timeInterval: due + 0.001, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated { self?.scheduleMarks() }
     }
     RunLoop.main.add(timer, forMode: .common)
     markTimer = timer
@@ -482,6 +484,7 @@ final class PeakList: ObservableObject {
     log.clear()
     markerLog.clear()
     arrivals = [:]
+    phases = MarkPhases()
     seen = []
     highlighted = []
     fitColumns(afresh: true)
@@ -1219,7 +1222,7 @@ struct PeakListView: View {
         }
       }
       .accessibilityElement(children: .ignore)
-      .accessibilityLabel(Self.spoken(entry, list: list, new: list.mark(entry.id).bar > 0))
+      .accessibilityLabel(Self.spoken(entry, list: list, new: list.barred(entry.id)))
       .accessibilityValue(Self.spokenState(entry, list: list))
       .accessibilityAction(named: "Copy") { copy(from: entry) }
       .accessibilityAction(named: "Copy Frequency") { copyFrequency(from: entry) }
@@ -1246,8 +1249,7 @@ struct PeakListView: View {
     let colour = look.rowFill(highlighted, flashing, hovered == entry.id)
     var above = false
     var below = false
-    let mark = list.mark(entry.id)
-    let washes = mark.wash > 0 && !highlighted && !flashing
+    let washes = list.washing(entry.id) && !highlighted && !flashing
     if highlighted || flashing || washes {
       let rows = list.rows
       if let at = list.place(of: entry.id) {
@@ -1255,7 +1257,7 @@ struct PeakListView: View {
         func joins(_ i: Int) -> Bool {
           guard rows.indices.contains(i) else { return false }
           return washes
-            ? list.sameBatch(entry.id, rows[i].id) && list.mark(rows[i].id).wash > 0 && !self.lit(rows[i])
+            ? list.sameBatch(entry.id, rows[i].id) && list.washing(rows[i].id) && !self.lit(rows[i])
             : self.lit(rows[i])
         }
         above = joins(at - 1)
@@ -1264,15 +1266,18 @@ struct PeakListView: View {
     }
     let corner = look.rowCorner * s
     let shape = RowFill(top: above ? 0 : corner, bottom: below ? 0 : corner)
-    return ZStack(alignment: .leading) {
-      shape.fill(colour)
-      // A new row's wash passes through, never on a highlighted or flashing row, so it never looks highlighted.
-      if washes {
-        shape.fill(Color(nsColor: ThemeColor.color).opacity(NewMark.washStrength * mark.wash))
+    // A new row's wash passes through, never on a highlighted or flashing row, so it never looks highlighted.
+    let arrival = list.arrival(entry.id)
+    let wash = washes ? arrival.map {
+      RowMarks.Wash(
+        began: $0.at, shape: $0.wash, top: above ? 0 : corner, bottom: below ? 0 : corner, inset: look.rowInset * s)
+    } : nil
+    let bar = list.barred(entry.id) ? arrival.map { newBar(entry, began: $0.at, highlighted: highlighted || flashing) } : nil
+    return shape.fill(colour)
+      .padding(.horizontal, look.rowInset * s)
+      .overlay {
+        if wash != nil || bar != nil { RowMarks(wash: wash, bar: bar) }
       }
-    }
-    .padding(.horizontal, look.rowInset * s)
-    .overlay(alignment: .trailing) { if mark.bar > 0 { newBar(entry, mark: mark, highlighted: highlighted || flashing) } }
   }
 
   /// A new row's bar at its trailing edge, away from the picture (`NewMark`): in the inset right of the row's fill, a
@@ -1280,7 +1285,7 @@ struct PeakListView: View {
   /// list is no wider. Rows of one update one after another share one bar, round
   /// at its ends only. In the highlight's words' colour on a highlighted row, so it still shows. Wider and opaque with
   /// Increase Contrast.
-  private func newBar(_ entry: PeakLog.Entry, mark: NewMark.Shown, highlighted: Bool) -> some View {
+  private func newBar(_ entry: PeakLog.Entry, began: Date, highlighted: Bool) -> RowMarks.Bar {
     let rows = list.rows
     var above = false
     var below = false
@@ -1290,15 +1295,11 @@ struct PeakListView: View {
     }
     let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
     let width = (contrast ? 4 : NewMark.barWidth) * s
-    let end = 2 * s  // the row's height less 4 points, at either end not joined
-    let colour = highlighted ? look.rowInk(true, false, entry.held) : Color(nsColor: ThemeColor.color)
-    return RowFill(top: above ? 0 : width / 2, bottom: below ? 0 : width / 2)
-      .fill(colour)
-      .frame(width: width)
-      .padding(.top, above ? 0 : end)
-      .padding(.bottom, below ? 0 : end)
-      .opacity(mark.bar)
-      .padding(.trailing, max(2 * s, (look.rowInset * s - width) / 2))
+    return RowMarks.Bar(
+      began: began, above: above, below: below, width: width,
+      end: 2 * s,  // the row's height less 4 points, at either end not joined
+      trailing: max(2 * s, (look.rowInset * s - width) / 2),
+      ink: highlighted ? look.rowInk(true, false, entry.held) : nil)
   }
 
   /// A row's right-click menu: Copy and Copy Frequency (every highlighted row when it's one of them), and Copy Rows
@@ -1678,6 +1679,186 @@ struct NewRowsButton: View {
   }
 }
 
+/// A side list row's new mark drawn by Core Animation (`NewMark`): its wash over the row's fill and its bar at its
+/// trailing edge, each a layer whose opacity follows its curve from the row's arrival, so a fade runs at the display's
+/// rate with no work for the list. SwiftUI draws it again only as a mark begins or ends, when the shapes of rows that
+/// join change. Scrolled away and back mid-fade, it carries on from where its curve is now.
+struct RowMarks: NSViewRepresentable {
+  struct Wash: Equatable {
+    /// When the row lit, and the curve its wash follows (nil: the usual hold and fade, `NewMark`).
+    var began: Date
+    var shape: LabelWash?
+    /// Its corners' radii, none where it joins the row above or below, and how far in from the row's sides.
+    var top: CGFloat
+    var bottom: CGFloat
+    var inset: CGFloat
+  }
+
+  struct Bar: Equatable {
+    var began: Date
+    /// Joined to the bar of the row above or below: square at that end and as tall as the row there.
+    var above: Bool
+    var below: Bool
+    var width: CGFloat
+    /// How far in from the row's top and bottom at an end not joined, and from its trailing edge.
+    var end: CGFloat
+    var trailing: CGFloat
+    /// Its colour on a highlighted row (the highlight's words'), else the theme colour.
+    var ink: Color?
+  }
+
+  var wash: Wash?
+  var bar: Bar?
+
+  func makeNSView(context: Context) -> MarksView { MarksView() }
+
+  func updateNSView(_ view: MarksView, context: Context) {
+    view.set(wash: wash, bar: bar)
+  }
+
+  /// The two layers, laid out with the row.
+  final class MarksView: NSView {
+    private let washLayer = CAShapeLayer()
+    private let barLayer = CAShapeLayer()
+    private var wash: Wash?
+    private var bar: Bar?
+
+    override init(frame: NSRect) {
+      super.init(frame: frame)
+      wantsLayer = true
+      layer?.addSublayer(washLayer)
+      layer?.addSublayer(barLayer)
+      for sublayer in [washLayer, barLayer] {
+        sublayer.actions = ["opacity": NSNull(), "path": NSNull(), "fillColor": NSNull(), "frame": NSNull(),
+          "bounds": NSNull(), "position": NSNull(), "hidden": NSNull()]
+      }
+    }
+
+    required init?(coder: NSCoder) { fatalError("not from a coder") }
+
+    override var isFlipped: Bool { true }
+    // Its layers are its own: AppKit draws nothing into it, but for a picture of the window (`draw`).
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {}
+    // Clicks and the pointer go through to the row.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func set(wash: Wash?, bar: Bar?) {
+      let washChanged = wash?.began != self.wash?.began || wash?.shape != self.wash?.shape
+      let barChanged = bar?.began != self.bar?.began
+      self.wash = wash
+      self.bar = bar
+      layOut()
+      if washChanged { animate(washLayer, began: wash?.began, total: wash.map(Self.washTotal), amount: washAmount) }
+      if barChanged { animate(barLayer, began: bar?.began, total: NewMark.barEnds, amount: barAmount) }
+    }
+
+    override func layout() {
+      super.layout()
+      layOut()
+    }
+
+    // Sized by SwiftUI after it's made, with no layout asked: its shapes follow its size at once.
+    override func setFrameSize(_ newSize: NSSize) {
+      super.setFrameSize(newSize)
+      layOut()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+      super.viewDidChangeEffectiveAppearance()
+      layOut()
+    }
+
+    /// The shapes, their colours and their frames, as the row is now.
+    private func layOut() {
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      defer { CATransaction.commit() }
+      let bounds = self.bounds
+      washLayer.isHidden = wash == nil
+      if let wash {
+        let rect = bounds.insetBy(dx: wash.inset, dy: 0)
+        washLayer.frame = bounds
+        washLayer.path = RowFill(top: wash.top, bottom: wash.bottom).path(in: rect).cgPath
+        washLayer.fillColor = resolved(Color(nsColor: ThemeColor.color).opacity(NewMark.washStrength))
+      }
+      barLayer.isHidden = bar == nil
+      if let bar {
+        let top = bar.above ? 0 : bar.end
+        let bottom = bar.below ? 0 : bar.end
+        let rect = CGRect(
+          x: bounds.maxX - bar.trailing - bar.width, y: top, width: bar.width,
+          height: max(0, bounds.height - top - bottom))
+        barLayer.frame = bounds
+        barLayer.path = RowFill(top: bar.above ? 0 : bar.width / 2, bottom: bar.below ? 0 : bar.width / 2)
+          .path(in: rect).cgPath
+        barLayer.fillColor = resolved(bar.ink ?? Color(nsColor: ThemeColor.color))
+      }
+    }
+
+    private func resolved(_ color: Color) -> CGColor {
+      var out = NSColor(color).cgColor
+      effectiveAppearance.performAsCurrentDrawingAppearance { out = NSColor(color).cgColor }
+      return out
+    }
+
+    private static func washTotal(_ wash: Wash) -> TimeInterval {
+      wash.shape?.total ?? NewMark.washHeld + NewMark.washFade
+    }
+
+    private func washAmount(_ age: TimeInterval) -> Double {
+      guard let wash else { return 0 }
+      return wash.shape?.amount(at: age) ?? NewMark.shown(age: age).wash
+    }
+
+    private func barAmount(_ age: TimeInterval) -> Double { NewMark.shown(age: age).bar }
+
+    /// `layer`'s opacity following `amount` from `began` for `total` seconds, on Core Animation's clock: at the
+    /// display's rate, nothing asked of the list meanwhile. Its model value is where the curve is now.
+    private func animate(
+      _ layer: CALayer, began: Date?, total: TimeInterval?, amount: (TimeInterval) -> Double
+    ) {
+      layer.removeAnimation(forKey: "mark")
+      guard let began, let total, total > 0 else { return }
+      let age = Date().timeIntervalSince(began)
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      layer.opacity = Float(amount(age))
+      CATransaction.commit()
+      guard age < total else { return }
+      // 60 steps a second at least, as the list's clock drew it, or a sound's curve at its own steps.
+      let steps = max(Int((total * 60).rounded(.up)), 2)
+      let times = (0...steps).map { total * Double($0) / Double(steps) }
+      let curve = CAKeyframeAnimation(keyPath: "opacity")
+      curve.values = times.map { amount($0) }
+      curve.keyTimes = times.map { NSNumber(value: $0 / total) }
+      curve.beginTime = layer.convertTime(CACurrentMediaTime() - max(age, 0), from: nil)
+      curve.duration = total
+      curve.fillMode = .both
+      curve.isRemovedOnCompletion = false
+      layer.add(curve, forKey: "mark")
+    }
+
+    /// Drawn into a picture of the window (the showcase's), where layers' animations don't show: each as it is now.
+    override func draw(_ dirtyRect: NSRect) {
+      guard let context = NSGraphicsContext.current else { return }
+      for (layer, amount) in [
+        (washLayer, wash.map { washAmount(Date().timeIntervalSince($0.began)) }),
+        (barLayer, bar.map { barAmount(Date().timeIntervalSince($0.began)) }),
+      ] {
+        guard let amount, amount > 0, let path = layer.path, let fill = layer.fillColor else { continue }
+        let cg = context.cgContext
+        cg.saveGState()
+        cg.setAlpha(CGFloat(amount))
+        cg.addPath(path)
+        cg.setFillColor(fill)
+        cg.fillPath()
+        cg.restoreGState()
+      }
+    }
+  }
+}
+
 /// A side list row's new mark, worked out from its age: a wash of the theme colour over the row that holds 0.8 s and
 /// fades over 3.2 s, every new row's, a burst's too, so a list of new rows reads as one at a glance, and a bar
 /// at its trailing edge, steady for 10 s and fading over 2 s. Every fade eases in and out. Reduce Motion keeps them: a
@@ -1719,15 +1900,30 @@ enum NewMark {
     return Shown(wash: wash, bar: bar)
   }
 
-  /// How long from `age` until the mark changes: at once (a frame) while something fades, else the time to the next
-  /// fade; nil once it's at rest for good.
-  static func nextChange(age: TimeInterval) -> TimeInterval? {
-    let frame = 1.0 / 60  // a fade drawn at 60 frames a second: smooth over its 3.2 s
-    if age >= barEnds { return nil }
-    if age < washHeld { return washHeld - age }
-    if age < washHeld + washFade { return frame }
-    if age < barHeld { return barHeld - age }
-    return frame
+  /// How long from `age` until a row's mark begins or ends a part, its wash or its bar (`wash` the curve its sound
+  /// gave its wash, nil the usual one): nil while it waits for its sound, and once it's at rest for good. Core
+  /// Animation draws each fade between (`RowMarks`).
+  static func nextPhase(age: TimeInterval, wash: LabelWash? = nil) -> TimeInterval? {
+    guard age >= 0 else { return nil }
+    let washEnds = wash?.total ?? washHeld + washFade
+    return [washEnds, barEnds].filter { $0 > age }.min().map { $0 - age }
+  }
+}
+
+/// Which rows' marks show, by key: the washes and the bars, from their start to their end.
+struct MarkPhases: Equatable {
+  var washing: Set<Int> = []
+  var barred: Set<Int> = []
+
+  init() {}
+
+  init(_ arrivals: [Int: PeakList.Arrival], at time: Date) {
+    for (key, arrival) in arrivals {
+      let age = time.timeIntervalSince(arrival.at)
+      guard age >= 0 else { continue }
+      if age < (arrival.wash?.total ?? NewMark.washHeld + NewMark.washFade) { washing.insert(key) }
+      if age < NewMark.barEnds { barred.insert(key) }
+    }
   }
 }
 
