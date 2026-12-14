@@ -110,19 +110,20 @@ final class PeakSoundsTests: XCTestCase {
   }
 
   /// A Leave volume saved for a sonar return before the returns were evened, 20 dB louder, goes 4 steps down once,
-  /// never under 1, so the return sounds as it did. One for another sound, an Enter volume, or one moved from the one
-  /// Volume stays.
+  /// never under 1, to its key of now, so the return sounds as it did. One for another sound, an Enter volume, or one
+  /// moved from the one Volume stays. One set since is never moved, and settings with none get nothing written.
   func testALeaveVolumeForAReturnGoesDownOnce() throws {
     func moved(leave step: Int?, sound: String?, enter: Int? = nil, volume: String? = nil) throws -> (Int, Int?) {
       let suite = "tinysa-screen-tests-\(UUID().uuidString)"
       let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
       defer { defaults.removePersistentDomain(forName: suite) }
-      if let step { defaults.set(step, forKey: Preferences.Key.peakLeaveVolume) }
+      if let step { defaults.set(step, forKey: Preferences.Key.peakLeaveVolumeBefore) }
       if let sound { defaults.set(sound, forKey: Preferences.Key.peakLeaveSound) }
       if let enter { defaults.set(enter, forKey: Preferences.Key.peakEnterVolume) }
       if let volume { defaults.set(volume, forKey: Preferences.Key.peakSoundVolume) }
       Preferences.migrateSounds(in: defaults)
       Preferences.migrateSounds(in: defaults)  // once
+      XCTAssertNil(defaults.object(forKey: Preferences.Key.peakLeaveVolumeBefore), "gone")
       let enterStep = defaults.object(forKey: Preferences.Key.peakEnterVolume).map { _ in
         defaults.integer(forKey: Preferences.Key.peakEnterVolume)
       }
@@ -136,6 +137,26 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertEqual(try moved(leave: 7, sound: "Pop").0, 7, "another sound")
     XCTAssertEqual(try moved(leave: nil, sound: nil).0, 0, "none saved: the default")
     XCTAssertEqual(try moved(leave: nil, sound: nil, volume: "high").0, PeakSoundLevel.leave, "from the one Volume")
+    // With the defaults registered first, as at a second start: none of these, nothing written, Leave 3; set since,
+    // never moved; a trial build's 7 for a return, 3.
+    let suite = "tinysa-screen-tests-\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.register(defaults: [
+      Preferences.Key.peakLeaveVolume: PeakSoundLevel.leave, Preferences.Key.peakLeaveSound: "Sonar Return",
+    ])
+    Preferences.migrateSounds(in: defaults)
+    XCTAssertTrue((defaults.persistentDomain(forName: suite) ?? [:]).isEmpty, "nothing written")
+    XCTAssertEqual(defaults.integer(forKey: Preferences.Key.peakLeaveVolume), 3, "the default, not moved")
+    defaults.set(5, forKey: Preferences.Key.peakLeaveVolume)
+    Preferences.migrateSounds(in: defaults)
+    XCTAssertEqual(defaults.integer(forKey: Preferences.Key.peakLeaveVolume), 5, "set since")
+    defaults.removeObject(forKey: Preferences.Key.peakLeaveVolume)
+    defaults.set(7, forKey: Preferences.Key.peakLeaveVolumeBefore)
+    Preferences.migrateSounds(in: defaults)
+    Preferences.migrateSounds(in: defaults)
+    XCTAssertEqual(defaults.integer(forKey: Preferences.Key.peakLeaveVolume), 3, "7 for a return, once")
+    XCTAssertEqual(Array((defaults.persistentDomain(forName: suite) ?? [:]).keys), [Preferences.Key.peakLeaveVolume])
   }
 
   func testEveryFileIsListedAndCredited() throws {
