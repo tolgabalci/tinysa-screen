@@ -4,7 +4,7 @@ import XCTest
 
 /// The peaks' sounds (`PeakSoundQueue`), one at a time, none skipped: a batch's enters first, then enters and leaves
 /// in turn, each when the one before has finished (a sonar one rung down) and no sooner than 0.25 s after it began,
-/// catching up in quick runs when behind, a return alone at half, a ping cut short, versions and nudges never the same
+/// catching up in quick runs when behind, every return at one level, a ping cut short, versions and nudges never the same
 /// twice; and which labels left and went for good (`NewLabels`).
 final class PeakSoundQueueTests: XCTestCase {
   private let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)
@@ -141,20 +141,14 @@ final class PeakSoundQueueTests: XCTestCase {
     XCTAssertNil(other.nextStart)
   }
 
-  /// A return alone, after the queue was idle a second and with none waiting after it, plays at half; one in a run, or
-  /// just after another sound, as it is.
-  func testALoneReturnPlaysAtHalf() {
+  /// Every return plays at one level, on its own or in a run.
+  func testAReturnPlaysAtOneLevel() {
     var queue = PeakSoundQueue(random: { 0 })  // no nudge down
     queue.add([(back, leave(1))])
-    XCTAssertEqual(queue.start(now: 0).start?.decibels ?? 0, -6.02, accuracy: 0.01, "alone")
-    queue.add([(back, leave(2))])
-    XCTAssertEqual(queue.start(now: 2.0).start?.decibels ?? -9, 0, accuracy: 1e-9, "just after another")
-    queue.add([(back, leave(3))])
-    XCTAssertEqual(queue.start(now: 10).start?.decibels ?? 0, -6.02, accuracy: 0.01, "alone again after a while")
+    XCTAssertEqual(queue.start(now: 0).start?.decibels ?? -9, 0, accuracy: 1e-9, "on its own")
     var run = PeakSoundQueue(random: { 0 })
     run.add([(back, leave(1)), (back, leave(2))])
-    XCTAssertEqual(run.start(now: 0).start?.decibels ?? -9, 0, accuracy: 1e-9, "another waits")
-    XCTAssertEqual(PeakSoundQueue.lone, -6.02, accuracy: 0.01)
+    XCTAssertEqual(run.start(now: 0).start?.decibels ?? -9, 0, accuracy: 1e-9, "in a run")
   }
 
   /// A ping whose label leaves while it rings is cut: where it is in its version, and the next waits for the ending.

@@ -322,7 +322,7 @@ struct SettingsView: View {
         "Volume", played($peakSoundVolume, sound: currentEnterSound),
         PeakSoundVolume.allCases.map { PopupChoice($0.rawValue, $0.name) },
         help: "Sets how loud the peak sounds play under your Mac's own volume. High plays them 7 dB lower than they "
-          + "were made, Medium 18 dB lower and Low 30 dB lower, a sonar return at Low 24 dB, so it's still heard.",
+          + "were made, Medium 18 dB lower and Low 30 dB lower, a sonar return 6 dB lower again at High and Medium.",
         enabled: peakSounds)
       SettingRow("Sounds", help: Self.soundsTip, enabled: peakSounds) {
         SettingSegments(

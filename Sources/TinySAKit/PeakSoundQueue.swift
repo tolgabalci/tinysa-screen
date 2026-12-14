@@ -16,7 +16,6 @@ import Foundation
 ///   still gone. One left out leaves no gap.
 /// - Each play is nudged in pitch and level at random, never as the last, and a sound with versions plays one at
 ///   random, never the one just played.
-/// - A return alone, after the queue was idle a second and with none waiting after it, plays at half (`lone`).
 /// - A ping whose label leaves while it rings is cut short with an ending (`cut`), which is that label's leave, and the
 ///   next sound waits for the ending.
 ///
@@ -106,13 +105,9 @@ public struct PeakSoundQueue {
     return random < 0.35 ? 2 : random < 0.7 ? 3 : random < 0.85 ? 4 : 5
   }
 
-  /// How long the queue was idle before a return plays alone.
-  public static let idle: TimeInterval = 1
   /// The nudges, at most: the playback rate by this share either way, and the level down by this many decibels.
   public static let nudge = (rate: 0.015, decibels: 1.0)
   public static let sonarNudge = (rate: 0.004, decibels: 1.2)
-  /// A sonar return played alone: at half (−6 dB).
-  public static let lone = 20 * log10(0.5)
 
   /// The sounds waiting, each with when its label came or went.
   private var enters: [(sound: Sound, event: Event, at: TimeInterval)] = []
@@ -270,10 +265,8 @@ public struct PeakSoundQueue {
     var nudge = (rate: 1 + (random() * 2 - 1) * most.rate, decibels: -random() * most.decibels)
     if let before = lastNudge[sound.name], before == nudge { nudge.rate = before.rate == 1 ? 1 + most.rate / 2 : 1 }
     lastNudge[sound.name] = nudge
-    // A return alone: the queue idle a second before it, and none waiting after it.
-    let idle = last.map { now - $0.finish >= Self.idle } ?? true
-    var decibels = nudge.decibels
-    if sound.sonar == .return, idle, waitingCount == 0 { decibels += Self.lone }
+    // Every return at one level, in a run or on its own.
+    let decibels = nudge.decibels
     // A free voice, else the one that started first.
     playing = playing.filter { now < $0.value.at + 4 }
     let voice =
@@ -422,14 +415,14 @@ public enum PeakSoundVolume: String, CaseIterable, Sendable {
     }
   }
 
-  /// How many decibels down the player plays a sound at this volume, on top of its file: a sonar return's apart,
-  /// as its files sit 30 dB under their pings and at Low would be all but lost. A return is 30 dB under its ping at
-  /// High and Medium, and 24 dB under it at Low. Every other sound, the Mac's and the app's own, goes by the ping's.
+  /// How many decibels down the player plays a sound at this volume, on top of its file: a sonar return's apart, its
+  /// files 30 dB under their pings. A return plays 36 dB under its ping at High and Medium, and 30 dB under it at Low,
+  /// in a run or on its own. Every other sound, the Mac's and the app's own, goes by the ping's.
   public var decibels: (ping: Double, return: Double) {
     switch self {
-    case .high: (-7, -7)
-    case .medium: (-18, -18)
-    case .low: (-30, -24)
+    case .high: (-7, -13)
+    case .medium: (-18, -24)
+    case .low: (-30, -30)
     }
   }
 

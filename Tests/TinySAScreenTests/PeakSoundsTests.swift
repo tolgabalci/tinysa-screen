@@ -116,20 +116,21 @@ final class PeakSoundsTests: XCTestCase {
     Preferences.defaults.removeObject(forKey: Preferences.Key.sonarType)
   }
 
-  /// High 7 dB under a sound's file, Medium 18 and Low 30, a sonar return 24 at Low, the Mac's own volume over all.
+  /// High 7 dB under a sound's file, Medium 18 and Low 30, a sonar return 13, 24 and 30, the Mac's own volume over all.
   func testTheVolume() throws {
     func decibels(_ volume: PeakSoundVolume, _ sonar: PeakSoundList.Sonar?) -> Double {
       20 * log10(Double(volume.level(for: sonar)))
     }
     // The table: a ping's (and every other sound's), and a sonar return's, on top of their files.
-    for (volume, ping, back) in [(PeakSoundVolume.high, -7.0, -7.0), (.medium, -18, -18), (.low, -30, -24)] {
+    for (volume, ping, back) in [(PeakSoundVolume.high, -7.0, -13.0), (.medium, -18, -24), (.low, -30, -30)] {
       XCTAssertEqual(decibels(volume, .ping), ping, accuracy: 0.01, volume.name)
       XCTAssertEqual(decibels(volume, nil), ping, accuracy: 0.01, "\(volume.name): the others as the ping")
       XCTAssertEqual(decibels(volume, .return), back, accuracy: 0.01, volume.name)
     }
-    // A return 30 dB under its ping in its files: 30 under at High and Medium, 24 at Low.
-    XCTAssertEqual(PeakSoundVolume.medium.decibels.ping - PeakSoundVolume.medium.decibels.return, 0)
-    XCTAssertEqual(PeakSoundVolume.low.decibels.return - PeakSoundVolume.low.decibels.ping, 6)
+    // A return 30 dB under its ping in its files: 36 under at High and Medium, 30 at Low.
+    XCTAssertEqual(PeakSoundVolume.high.decibels.ping - PeakSoundVolume.high.decibels.return, 6)
+    XCTAssertEqual(PeakSoundVolume.medium.decibels.ping - PeakSoundVolume.medium.decibels.return, 6)
+    XCTAssertEqual(PeakSoundVolume.low.decibels.ping - PeakSoundVolume.low.decibels.return, 0)
     XCTAssertNil(PeakSounds.queued(""), "None")
   }
 
@@ -305,7 +306,7 @@ final class PeakSoundsTests: XCTestCase {
   }
 
   /// A label added by hand sounds at once, jumping the queue, and the sounds waiting carry on after it; one taken away
-  /// gives its leave sound, alone at half. No light of its own.
+  /// gives its leave sound, at a return's one level. No light of its own.
   func testALabelByHandSoundsAtOnce() {
     let sounds = PeakSounds()
     var played: [(Int, Bool, Double)] = []
@@ -318,7 +319,7 @@ final class PeakSoundsTests: XCTestCase {
     sounds.byHand(enter: false)
     XCTAssertEqual(played.count, 1)
     XCTAssertEqual(played[0].0, PeakSoundQueue.byHand)
-    XCTAssertLessThan(played[0].2, -5, "a return alone: at half")
+    XCTAssertGreaterThan(played[0].2, -1.3, "a return on its own at its one level, only nudged")
     sounds.picture(entered: [1, 2], gone: [])
     XCTAssertEqual(played.count, 1, "the queue waits for the hand-made sound to ring down")
     sounds.byHand(enter: true)
