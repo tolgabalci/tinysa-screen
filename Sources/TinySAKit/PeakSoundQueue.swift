@@ -1,34 +1,54 @@
 import Foundation
 
-/// When and how the peaks' sounds play (Settings › Peaks › Peak sounds): every label that comes gives its enter sound
-/// and every one that goes its leave sound, in the order they happened, a picture's enters before its leaves, the
-/// labels on the graph alone (`NewLabels`), never the side list's rows. None is cut short for another, but a busy
-/// screen keeps at most `mostWaiting` waiting, and a sound plays only if its reason holds at its turn: a label that
-/// came and went before its sound played gets neither.
+/// When and how the peaks' sounds play (Settings › Peaks › Peak sounds), one at a time, none skipped: every label
+/// that comes gives its enter sound and every one that leaves its leave sound, the labels on the graph alone
+/// (`NewLabels`), never the side list's rows. A batch's enters come first, then enters and leaves alternate (enter,
+/// leave, enter, leave), each kind in the order it happened. A sound starts when the one before has finished, never
+/// sooner than `run` after it started: a sound has finished as it ends, a sonar sound as it has rung down (its light
+/// settled, `Sound.finishes`).
 ///
-/// - A sound starts no sooner than `run` after the one before started, so a burst plays as a quick run, and sounds
-///   overlap freely, `voices` at most: one more stops the one that started first. Each one playing makes a new one 2 dB
-///   softer (`softer`), and each play is nudged in pitch and level at random, never as the last.
-/// - Two sonar sounds in a row are spaced as sonar is heard, a ping's echo given its time (`gap`), and each rings out
-///   with no softening. Each plays one of its versions at random, never the one just played, nudged a little. A return
-///   alone plays at half (`lone`). A ping whose label goes while it rings is cut short with an ending (`cut`), which is
-///   that label's leave.
+/// - Behind (a sound waiting would start more than `late` after its label came or went, at the natural pace), it
+///   catches up as sonar is heard: runs of 2 or 3 quick sounds, then one at the natural pace, again and again, until
+///   none would be late. Three new labels and three gone never hurry. A quick sonar sound
+///   starts 0.55 to 0.9 s after the one before started, not waiting for it to ring down, and a quick other sound after
+///   half the one before's length, `run` at the least.
+/// - A sound plays only if its reason holds at its turn: an enter while its label shows, a leave while its label is
+///   still gone. One left out leaves no gap.
+/// - Each play is nudged in pitch and level at random, never as the last, and a sound with versions plays one at
+///   random, never the one just played.
+/// - A return alone, after the queue was idle a second and with none waiting after it, plays at half (`lone`).
+/// - A ping whose label leaves while it rings is cut short with an ending (`cut`), which is that label's leave, and the
+///   next sound waits for the ending.
 ///
+/// The model plays nothing itself: the app starts what `start(now:)` gives, on the voice it names, and asks again at
+/// `nextStart`.
 public struct PeakSoundQueue {
-  /// A sound to play: its name, whether it's a sonar sound, and how long each of its versions lasts.
+  /// A sound to play: its name, whether it's a sonar sound, how long each of its versions lasts, and when each has
+  /// finished (rung down, for a sonar sound; its end, for the others), played at the natural pace and played quick
+  /// (`quickFinishes`, where a quick one is cut shorter; as at the natural pace when nil).
   public struct Sound: Hashable, Sendable {
     public var name: String
     public var sonar: PeakSoundList.Sonar?
     public var durations: [TimeInterval]
+    public var finishes: [TimeInterval]
+    public var quickFinishes: [TimeInterval]?
 
-    public init(name: String, sonar: PeakSoundList.Sonar? = nil, durations: [TimeInterval]) {
+    public init(
+      name: String, sonar: PeakSoundList.Sonar? = nil, durations: [TimeInterval], finishes: [TimeInterval]? = nil,
+      quickFinishes: [TimeInterval]? = nil
+    ) {
       self.name = name
       self.sonar = sonar
       self.durations = durations
+      self.finishes = finishes ?? durations
+      self.quickFinishes = quickFinishes
     }
+
+    /// How long it takes at the natural pace, on the whole: its versions' finishes' mean.
+    var pace: TimeInterval { finishes.isEmpty ? 0 : finishes.reduce(0, +) / Double(finishes.count) }
   }
 
-  /// What a sound is for: label `label` (`NewLabels`' own number) came, or went.
+  /// What a sound is for: label `label` (`NewLabels`' own number) came, or left.
   public struct Event: Hashable, Sendable {
     public var label: Int
     public var enter: Bool
@@ -39,8 +59,8 @@ public struct PeakSoundQueue {
     }
   }
 
-  /// A sound to start now: on `voice` (0 to `voices` − 1, stopping whatever plays there), which version, at what
-  /// playback rate (its pitch) and how many decibels under its level, and what for.
+  /// A sound to start now: on `voice` (stopping whatever plays there), which version, at what playback rate (its
+  /// pitch) and how many decibels under its level, whether it's a quick one catching up, and what for.
   public struct Start: Equatable, Sendable {
     public var sound: String
     public var event: Event
@@ -49,6 +69,7 @@ public struct PeakSoundQueue {
     public var version: Int
     public var rate: Double
     public var decibels: Double
+    public var quick = false
   }
 
   /// A queue's turn: the sound started, if one was due and its reason held, and the sounds left out at their turn as
@@ -58,47 +79,45 @@ public struct PeakSoundQueue {
     public var dropped: [Event] = []
   }
 
-  /// A ping cut short as its label went: the voice it plays on, how far into its version it is, in the file's own
-  /// seconds, and which version at what rate.
+  /// A ping cut short as its label left: the voice it plays on, how far into its version it is, in the file's own
+  /// seconds, which version at what rate, and whether it was a quick one.
   public struct Cut: Equatable, Sendable {
     public var sound: String
     public var voice: Int
     public var version: Int
     public var position: TimeInterval
     public var rate: Double
+    public var quick: Bool
   }
 
-  /// The most sounds waiting: past them, events add none until the queue catches up. A hopping reader gives many a
-  /// minute, and the sonar's spacing would fall far behind.
-  public static let mostWaiting = 4
-  /// The most sounds playing at once.
+  /// The voices sounds take: quick sonar sounds ring on under the next ones.
   public static let voices = 4
-  /// The least time between two sounds' starts, sonar apart.
+  /// The least time between two sounds' starts.
   public static let run: TimeInterval = 0.25
-  /// How much softer a sound plays for each one already playing.
-  public static let softer = 2.0
+  /// How late a sound may start after its label came or went, at the natural pace, before the queue catches up.
+  public static let late: TimeInterval = 12
+  /// How soon a quick sonar sound starts after the one before started.
+  public static let quickSonar: ClosedRange<TimeInterval> = 0.55...0.9
+  /// How long the queue was idle before a return plays alone.
+  public static let idle: TimeInterval = 1
   /// The nudges, at most: the playback rate by this share either way, and the level down by this many decibels.
   public static let nudge = (rate: 0.015, decibels: 1.0)
   public static let sonarNudge = (rate: 0.004, decibels: 1.2)
-  /// A sonar return played alone, with no sound ringing or waiting: at half (−6 dB).
+  /// A sonar return played alone: at half (−6 dB).
   public static let lone = 20 * log10(0.5)
 
-  /// The time from one sonar sound's start to the next's, as sonar is heard: a ping to a ping 2 s, a ping to its
-  /// return 1.1 s, a return to a ping 1.6 s, a return to a return 1.5 s.
-  public static func gap(_ from: PeakSoundList.Sonar, _ to: PeakSoundList.Sonar) -> TimeInterval {
-    switch (from, to) {
-    case (.ping, .ping): 2.0
-    case (.ping, .return): 1.1
-    case (.return, .ping): 1.6
-    case (.return, .return): 1.5
-    }
-  }
-
-  private var waiting: [(sound: Sound, event: Event)] = []
-  /// The last sound started, and when.
-  private var last: (sound: Sound, at: TimeInterval)?
-  /// What plays on each voice: its start, when it ends, and what it is.
-  private var playing: [Int: (at: TimeInterval, until: TimeInterval, start: Start)] = [:]
+  /// The sounds waiting, each with when its label came or went.
+  private var enters: [(sound: Sound, event: Event, at: TimeInterval)] = []
+  private var leaves: [(sound: Sound, event: Event, at: TimeInterval)] = []
+  /// The last sound started: when, when it finishes, its length, and what it was.
+  private var last: (at: TimeInterval, finish: TimeInterval, length: TimeInterval, start: Start)?
+  /// What plays on each voice: its start, when it has finished, and what it is.
+  private var playing: [Int: (at: TimeInterval, finish: TimeInterval, start: Start)] = [:]
+  /// Whether a batch begins: none waited after the last start, so the next starts with an enter.
+  private var batch = true
+  /// Catching up: how many quick sounds are left in this run, and the next quick sonar sound's gap.
+  private var quickLeft = 0
+  private var quickGap: TimeInterval = 0.7
   /// Each sound's last version and nudge, never played twice in a row.
   private var lastVersion: [String: Int] = [:]
   private var lastNudge: [String: (rate: Double, decibels: Double)] = [:]
@@ -110,85 +129,116 @@ public struct PeakSoundQueue {
   }
 
   /// How many sounds wait.
-  public var waitingCount: Int { waiting.count }
+  public var waitingCount: Int { enters.count + leaves.count }
 
-  /// Events' sounds, in the order they happened: kept while fewer than `mostWaiting` wait, else left out. The events
-  /// left out.
-  @discardableResult
-  public mutating func add(_ sounds: [(Sound, Event)]) -> [Event] {
-    var out: [Event] = []
-    for (sound, event) in sounds {
-      if waiting.count < Self.mostWaiting { waiting.append((sound, event)) } else { out.append(event) }
+  /// Whether a sound waiting would start more than `late` after its label came or went, the rest played at the
+  /// natural pace from the last sound's start, in their order.
+  public var isBehind: Bool {
+    guard let last else { return false }
+    var time = max(last.at + Self.run, last.finish)
+    var (enters, leaves) = (self.enters, self.leaves)
+    var (lastEnter, batch) = (last.start.event.enter, self.batch)
+    while !enters.isEmpty || !leaves.isEmpty {
+      let enterNext = batch || !lastEnter
+      let next = enterNext && !enters.isEmpty || leaves.isEmpty ? enters.removeFirst() : leaves.removeFirst()
+      if time - next.at > Self.late { return true }
+      (lastEnter, batch) = (next.event.enter, false)
+      time += max(Self.run, next.sound.pace)
     }
-    return out
+    return false
   }
 
-  /// Sounds with no reason, for the tests: each for a label of its own, as it came.
+  /// Events' sounds, in the order they happened at `at`, every one kept.
+  public mutating func add(_ sounds: [(Sound, Event)], at: TimeInterval = 0) {
+    for (sound, event) in sounds {
+      if event.enter { enters.append((sound, event, at)) } else { leaves.append((sound, event, at)) }
+    }
+  }
+
+  /// Sounds with no reason, for the tests: each an enter for a label of its own, as it came.
   public mutating func add(_ sounds: [Sound]) {
     add(sounds.enumerated().map { ($1, Event(label: -1 - $0, enter: true)) })
   }
 
-  /// Label `label`'s enter sound taken out while it waits: whether one was. Its label went before it played.
+  /// Label `label`'s enter sound taken out while it waits: whether one was. Its label left before it played.
   public mutating func removeEnter(of label: Int) -> Bool {
-    guard let k = waiting.firstIndex(where: { $0.event == Event(label: label, enter: true) }) else { return false }
-    waiting.remove(at: k)
+    guard let k = enters.firstIndex(where: { $0.event.label == label }) else { return false }
+    enters.remove(at: k)
     return true
   }
 
-  /// Label `label`'s sonar ping cut short at `now`, if it's still ringing, its ending lasting `ending`: the next sound
-  /// keeps its time, counted from the ping's start.
+  /// Label `label`'s sonar ping cut short at `now`, if it still rings, its ending lasting `ending`: when it was the
+  /// last to start, the next sound waits for the ending.
   public mutating func cut(_ label: Int, now: TimeInterval, ending: TimeInterval) -> Cut? {
     guard
       let (voice, ringing) = playing.first(where: {
         $0.value.start.event == Event(label: label, enter: true) && $0.value.start.sonar == .ping
-          && $0.value.until > now
+          && now < $0.value.finish
       })
     else { return nil }
-    playing[voice]?.until = now + ending
+    playing[voice]?.finish = now + ending
     playing[voice]?.start.sonar = nil  // its ending plays: cut once
     let start = ringing.start
+    if last?.start == start { last?.finish = now + ending }
     return Cut(
       sound: start.sound, voice: voice, version: start.version, position: (now - ringing.at) * start.rate,
-      rate: start.rate)
+      rate: start.rate, quick: start.quick)
   }
 
   /// Nothing waiting (Peak sounds turned off, a replay begins).
-  public mutating func clear() { waiting = [] }
+  public mutating func clear() {
+    enters = []
+    leaves = []
+    batch = true
+    quickLeft = 0
+  }
+
+  /// The next to play: a batch starts with an enter, then the kinds alternate.
+  private var upNext: (sound: Sound, event: Event, at: TimeInterval)? {
+    let enterNext = batch || last?.start.event.enter != true
+    if enterNext, let first = enters.first { return first }
+    return leaves.first ?? enters.first
+  }
+
+  private mutating func takeNext() -> (sound: Sound, event: Event, at: TimeInterval)? {
+    guard let next = upNext else { return nil }
+    if next.event.enter { enters.removeFirst() } else { leaves.removeFirst() }
+    return next
+  }
+
+  /// Whether the next sound plays quick: in a run of quick ones, while behind (judged as the one before started).
+  private var quickNext: Bool { quickLeft > 0 }
 
   /// When the next sound waiting may start, nil for none waiting.
   public var nextStart: TimeInterval? {
-    guard let next = waiting.first?.sound else { return nil }
+    guard let next = upNext else { return nil }
     guard let last else { return -.infinity }
-    if let a = last.sound.sonar, let b = next.sonar { return last.at + Self.gap(a, b) }
-    return last.at + Self.run
+    if quickNext {
+      return next.sound.sonar != nil ? last.at + quickGap : last.at + max(Self.run, last.length / 2)
+    }
+    return max(last.at + Self.run, last.finish)
   }
 
-  /// The sound to start by `now`, if one is due, on its voice. One late (a timer's lag) starts now, and the next is
-  /// spaced from it. A sound plays only if its reason still holds (`holds`: an enter while its label shows, a leave
-  /// while its label is still gone); one that doesn't is left out, and leaves no gap: the next takes its time from the
-  /// last that played.
+  /// The sound to start by `now`, if one is due, on its voice. A sound plays only if its reason still holds (`holds`);
+  /// one that doesn't is left out, and leaves no gap: the next takes its time from the last that played.
   public mutating func start(now: TimeInterval, holds: (Event) -> Bool = { _ in true }) -> Turn {
     var turn = Turn()
     while let due = nextStart, due <= now + 0.001 {
-      let (sound, event) = waiting.removeFirst()
+      let quick = quickNext
+      guard let (sound, event, _) = takeNext() else { break }
+      batch = false
       guard holds(event) else {
         turn.dropped.append(event)
+        if waitingCount == 0 { batch = true }
         continue
       }
-      turn.start = begin(sound, event, at: now)
+      turn.start = begin(sound, event, at: now, quick: quick)
       break
     }
     return turn
   }
 
-  private mutating func begin(_ sound: Sound, _ event: Event, at now: TimeInterval) -> Start {
-    playing = playing.filter { $0.value.until > now }
-    // A free voice, or the one that started first.
-    let voice =
-      (0..<Self.voices).first { playing[$0] == nil }
-      ?? playing.min { $0.value.at < $1.value.at }!.key
-    playing[voice] = nil
-    let others = playing.count
+  private mutating func begin(_ sound: Sound, _ event: Event, at now: TimeInterval, quick: Bool) -> Start {
     let versions = max(sound.durations.count, 1)
     var version = Int(random() * Double(versions)) % versions
     if versions > 1, version == lastVersion[sound.name] {
@@ -199,16 +249,33 @@ public struct PeakSoundQueue {
     var nudge = (rate: 1 + (random() * 2 - 1) * most.rate, decibels: -random() * most.decibels)
     if let before = lastNudge[sound.name], before == nudge { nudge.rate = before.rate == 1 ? 1 + most.rate / 2 : 1 }
     lastNudge[sound.name] = nudge
-    // Sonar rings out as it is, a return alone (none ringing, none waiting) at half; the others play softer for each
-    // sound playing.
-    var decibels = nudge.decibels - (sound.sonar == nil ? Self.softer * Double(others) : 0)
-    if sound.sonar == .return, others == 0, waiting.isEmpty { decibels += Self.lone }
-    let length = sound.durations.isEmpty ? 0 : sound.durations[version]
+    // A return alone: the queue idle a second before it, and none waiting after it.
+    let idle = last.map { now - $0.finish >= Self.idle } ?? true
+    var decibels = nudge.decibels
+    if sound.sonar == .return, idle, waitingCount == 0 { decibels += Self.lone }
+    // A free voice, else the one that started first.
+    playing = playing.filter { now < $0.value.at + 4 }
+    let voice =
+      (0..<Self.voices).first { playing[$0] == nil || now >= playing[$0]!.finish && $0 != last?.start.voice }
+      ?? playing.min { $0.value.at < $1.value.at }!.key
     let start = Start(
       sound: sound.name, event: event, sonar: sound.sonar, voice: voice, version: version, rate: nudge.rate,
-      decibels: decibels)
-    playing[voice] = (now, now + length / nudge.rate, start)
-    last = (sound, now)
+      decibels: decibels, quick: quick)
+    let finishes = quick ? (sound.quickFinishes ?? sound.finishes) : sound.finishes
+    let finish = finishes.isEmpty ? 0 : finishes[min(version, finishes.count - 1)]
+    let length = sound.durations.isEmpty ? 0 : sound.durations[min(version, sound.durations.count - 1)]
+    last = (now, now + finish / nudge.rate, length / nudge.rate, start)
+    playing[voice] = (now, now + finish / nudge.rate, start)
+    // Catching up, judged again as each sound starts: after one at the natural pace, a run of 2 or 3 quick ones.
+    if !isBehind {
+      quickLeft = 0
+    } else if quick {
+      quickLeft -= 1
+    } else {
+      quickLeft = random() < 0.5 ? 2 : 3
+    }
+    quickGap = Self.quickSonar.lowerBound + random() * (Self.quickSonar.upperBound - Self.quickSonar.lowerBound)
+    if waitingCount == 0 { batch = true }
     return start
   }
 }

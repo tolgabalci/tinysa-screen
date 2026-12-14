@@ -93,7 +93,8 @@ final class PeakOverlay {
   /// on it, for the peaks' sounds: none while the hold is off or hidden (nil), whose labels didn't go.
   @discardableResult
   func noteLabels(
-    _ state: PeakHold.State?, continuing: Bool = true, speed: Double = 1, at moment: Date = Date(), waits: Bool = false
+    _ state: PeakHold.State?, continuing: Bool = true, speed: Double = 1, at moment: Date = Date(), waits: Bool = false,
+    leavesWait: Bool = false
   ) -> LabelChanges {
     let now = CACurrentMediaTime()
     let wash = Self.gifWash.at(speed: speed)
@@ -102,6 +103,7 @@ final class PeakOverlay {
       washStarts = [:]
       shapes = [:]
       ids = [:]
+      ghosts = [:]
       return LabelChanges()
     }
     let peaks = state.peaks
@@ -110,6 +112,18 @@ final class PeakOverlay {
       peaks, nearby: nearby, continuing: continuing, now: moment, clock: now, lasting: wash.total,
       since: state.since, waits: waits)
     ids = picture.ids
+    // A label leaving stays where it was and fades out whole: at once (`fade`), or with its leave sound (`startFade`).
+    // One back is itself again, and one gone with its hold (another span, Clear Peaks) goes at once.
+    let shownIDs = Set(picture.ids.values)
+    ghosts = ghosts.filter { !shownIDs.contains($0.key) && !$0.value.over(at: now) }
+    if continuing {
+      for label in picture.leftLabels {
+        guard let look = drawn[label.id] else { continue }
+        ghosts[label.id] = Ghost(look: look, since: now, fade: leavesWait ? nil : (now, Self.fade(speed: speed)))
+      }
+    } else {
+      ghosts = [:]
+    }
     let changes = LabelChanges(
       entered: picture.newIDs, left: picture.leftLabels, gone: picture.goneLabels, ids: picture.ids)
     // Each wash as it began (a replay's speed may have changed since), a new one as now.
@@ -143,6 +157,101 @@ final class PeakOverlay {
     return true
   }
 
+  /// A label leaving, shown as it was last drawn: waiting for its leave sound at full (`fade` nil), or fading out.
+  struct Ghost {
+    struct Look {
+      var frame: CGRect
+      var words: String
+      var byHand: Bool
+      var arrow: (CGPoint, CGPoint)?
+    }
+
+    var look: Look
+    /// When it left, and when its fade began and its shape (from 1 to 0).
+    var since: CFTimeInterval
+    var fade: (start: CFTimeInterval, shape: LabelWash)?
+
+    /// Whether it has faded out, or waited longer than any sound would keep it (`waitsAtMost`).
+    func over(at now: CFTimeInterval) -> Bool {
+      if let fade { return now - fade.start >= fade.shape.total }
+      return now - since > PeakOverlay.waitsAtMost
+    }
+
+    /// How much of it shows `age` seconds into its fade.
+    func shown(at now: CFTimeInterval) -> Double {
+      guard let fade else { return 1 }
+      return fade.shape.amount(at: max(0, now - fade.start))
+    }
+  }
+
+  /// The standard fade of a label leaving: as long as a new label's wash at `speed` (4 s at the speed it happened),
+  /// easing out.
+  nonisolated static func fade(speed: Double = 1) -> LabelWash {
+    LabelWash(held: 0, fade: LabelWash.onScreen(speed: speed), strength: 1, color: PeakLook.Color(red: 0, green: 0, blue: 0))
+  }
+  /// The longest a label leaving waits for its sound: past it, it fades out anyway.
+  nonisolated static let waitsAtMost: CFTimeInterval = 30
+
+  /// The labels leaving, by their own numbers, and every label's look as last drawn.
+  private var ghosts: [Int: Ghost] = [:]
+  private var drawn: [Int: Ghost.Look] = [:]
+
+  /// Label `id`, leaving, fades out now in `shape` (its leave sound's: a return's follows the return), or the standard
+  /// way (nil). Whether it was leaving.
+  @discardableResult
+  func startFade(_ id: Int, _ shape: LabelWash? = nil) -> Bool {
+    guard ghosts[id] != nil else { return false }
+    ghosts[id]?.fade = (CACurrentMediaTime(), shape ?? Self.fade())
+    return true
+  }
+
+  /// Every label leaving that waits for its sound fades out now (the sounds turned off, a replay begins).
+  func fadeWaiting() {
+    for (id, ghost) in ghosts where ghost.fade == nil { startFade(id) }
+  }
+
+  #if DEBUG
+    /// The labels leaving, by their own numbers: whether each fades, and how long (the tests).
+    var leaving: [Int: TimeInterval?] { ghosts.mapValues { $0.fade.map(\.shape.total) } }
+  #endif
+
+  /// The labels leaving, drawn as they were, beneath the others, each fading as its fade says.
+  private func drawGhosts(font: NSFont, padding: CGFloat, scale: CGFloat, contentsScale: CGFloat) {
+    let now = CACurrentMediaTime()
+    let onFill = PeakColor.words(on: labelColor)
+    for ghost in ghosts.values where !ghost.over(at: now) {
+      let group = CALayer()
+      group.frame = layer.bounds
+      if let (from, to) = ghost.look.arrow { group.addSublayer(arrow(from: from, to: to, scale: scale)) }
+      let box = ghost.look.byHand ? filledBox(scale: scale) : labelBox(ghost.look.frame.size, scale: scale)
+      box.frame = ghost.look.frame
+      let words = text(
+        ghost.look.words, font: font, color: ghost.look.byHand ? onFill : .white, contentsScale: contentsScale,
+        centred: true)
+      words.frame = CGRect(
+        x: padding, y: padding, width: ghost.look.frame.width - 2 * padding,
+        height: ghost.look.frame.height - 2 * padding)
+      box.addSublayer(words)
+      group.addSublayer(box)
+      group.opacity = Float(ghost.shown(at: now))
+      if let fade = ghost.fade {
+        // Run by Core Animation from its fade's start, as a wash is.
+        let total = fade.shape.total
+        let steps = max(40, fade.shape.curve?.count ?? 0)
+        let times = (0...steps).map { total * Double($0) / Double(steps) }
+        let out = CAKeyframeAnimation(keyPath: "opacity")
+        out.values = times.map { fade.shape.amount(at: $0) }
+        out.keyTimes = times.map { NSNumber(value: $0 / total) }
+        out.beginTime = fade.start
+        out.duration = total
+        out.fillMode = .both
+        out.isRemovedOnCompletion = false
+        group.add(out, forKey: "fade")
+      }
+      marks.addSublayer(group)
+    }
+  }
+
   /// Each label washing's wash, by its own number, and its labels' own numbers by their numbers, as last shown.
   private var shapes: [Int: LabelWash] = [:]
   private var ids: [Int: Int] = [:]
@@ -164,6 +273,10 @@ final class PeakOverlay {
   var nextLabelGone: Date? { newLabels.leaving }
   /// Whether label `id` still shows, or is away a moment; whether one gone shows again.
   func shows(_ id: Int) -> Bool { newLabels.shows(id) }
+  func onGraph(_ id: Int) -> Bool { newLabels.onGraph(id) }
+
+  /// Label `id`, leaving, goes at once: another shows at its place.
+  func dropGhost(_ id: Int) { ghosts[id] = nil }
   func showsAgain(_ gone: NewLabels.Gone) -> Bool { newLabels.showsAgain(gone, nearby: nearby) }
 
   #if DEBUG
@@ -278,6 +391,17 @@ final class PeakOverlay {
         return CGSize(width: size.width + 2 * padding, height: size.height + 2 * padding)
       }
       let (tops, places) = place(sizes, for: state, scale: scale, gap: PeakLabels.labelGap, memory: labelMemory)
+      // Labels leaving, beneath the others, the layout not counting them (`Ghost`).
+      drawGhosts(font: font, padding: padding, scale: scale, contentsScale: contentsScale)
+      drawn = [:]
+      for (peak, (place, top)) in zip(state.peaks, zip(places, tops)) {
+        guard let id = ids[peak.number] else { continue }
+        let r = place.rect
+        drawn[id] = Ghost.Look(
+          frame: CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height),
+          words: peak.label(hours24: hours24, unit: state.unit).joined(separator: "\n"), byHand: peak.byHand,
+          arrow: place.arrowStart.map { (inLayer($0), inLayer(top)) })
+      }
       for (place, top) in zip(places, tops) {
         if let start = place.arrowStart {
           marks.addSublayer(arrow(from: inLayer(start), to: inLayer(top), scale: scale))

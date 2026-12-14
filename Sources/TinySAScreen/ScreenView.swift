@@ -293,10 +293,12 @@ final class ScreenView: NSView {
   /// What came and went on the picture, for the peaks' sounds (`PeakOverlay.noteLabels`).
   @discardableResult
   func showPeaks(
-    _ state: PeakHold.State?, continuing: Bool = true, speed: Double = 1, at moment: Date = Date(), waits: Bool = false
+    _ state: PeakHold.State?, continuing: Bool = true, speed: Double = 1, at moment: Date = Date(), waits: Bool = false,
+    leavesWait: Bool = false
   ) -> PeakOverlay.LabelChanges {
     peakState = state
-    let changes = peaks.noteLabels(state, continuing: continuing, speed: speed, at: moment, waits: waits)
+    let changes = peaks.noteLabels(
+      state, continuing: continuing, speed: speed, at: moment, waits: waits, leavesWait: leavesWait)
     labelsShown &+= 1
     drawPeaks()
     setAccessibilityValue(accessibilityText)
@@ -308,7 +310,26 @@ final class ScreenView: NSView {
   func labelsGone() -> [NewLabels.Gone] { peaks.labelsGone() }
   var nextLabelGone: Date? { peaks.nextLabelGone }
   func labelShows(_ id: Int) -> Bool { peaks.shows(id) }
+  func labelOnGraph(_ id: Int) -> Bool { peaks.onGraph(id) }
+
+  /// Label `id`, leaving, goes at once (`PeakOverlay.dropGhost`).
+  func dropGhost(_ id: Int) {
+    peaks.dropGhost(id)
+    drawPeaks()
+  }
   func labelShowsAgain(_ gone: NewLabels.Gone) -> Bool { peaks.showsAgain(gone) }
+
+  /// Label `id`, leaving, fades out now, with its sound or the standard way (`PeakOverlay.startFade`).
+  func startFade(_ id: Int, _ shape: LabelWash? = nil) {
+    guard peaks.startFade(id, shape) else { return }
+    drawPeaks()
+  }
+
+  /// Every label leaving that waits for its sound fades out now.
+  func fadeWaiting() {
+    peaks.fadeWaiting()
+    drawPeaks()
+  }
 
   /// Label `id`'s wash begins now, with its sound (`PeakOverlay.startWash`): whether it shows.
   @discardableResult

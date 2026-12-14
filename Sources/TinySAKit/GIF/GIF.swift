@@ -297,13 +297,24 @@ public enum GIF {
           width: canvasWidth, height: screenHeight, scale: scale, look: look, locale: options.locale,
           timeZone: options.timeZone) : nil
     }
-    var peaks: (state: PeakHold.State?, pixels: [UInt32]?, drawing: Int, washes: [Int: Double]) = (nil, nil, 0, [:])
+    var peaks:
+      (state: PeakHold.State?, pixels: [UInt32]?, drawing: Int, washes: [Int: Double], leaving: [PeakPicture.Leaving]) =
+        (nil, nil, 0, [:], [])
     // New labels washed as they come (`LabelWash`), timed by the GIF's playing, shorter the faster it plays: when each
     // began, by its number on the picture, each followed on its own label (`NewLabels`). The labels on its first picture
     // were there before, so none of them is new.
     let wash = options.peaks?.readouts == .labels ? options.peaks?.wash?.at(speed: options.playingSpeed) : nil
     var newLabels = NewLabels()
     var washStarts: [Int: TimeInterval] = [:]
+    // Labels leaving stay where they were and dissolve out over the wash's time (`PeakPicture.Leaving`): each as last
+    // drawn, by its own number, and when it left, in playing time.
+    let fadeOut = wash.map {
+      LabelWash(held: 0, fade: LabelWash.onScreen(speed: options.playingSpeed), strength: 1, color: $0.color)
+    }
+    let drawnLabels = PeakPicture.DrawnLabels()
+    var drawnByID: [Int: PeakPicture.Drawn] = [:]
+    var ids: [Int: Int] = [:]
+    var leavingSince: [Int: (drawn: PeakPicture.Drawn, at: TimeInterval)] = [:]
     // The frame's state over the graph (a keypad, a menu): how far across the hold is drawn over it.
     var covered = (frame: -1, across: canvasWidth)
     var drawnPeaks: (drawing: Int, across: Int, pixels: [UInt32]?) = (0, canvasWidth, nil)
@@ -330,21 +341,38 @@ public enum GIF {
       if let peakPicture {
         let state = clip.peaks(at: event.caption.clock)
         var washes: [Int: Double] = [:]
-        if let wash {
+        var leaving: [PeakPicture.Leaving] = []
+        if let wash, let fadeOut {
           if state != peaks.state {
-            washStarts =
-              newLabels.next(
-                state?.peaks ?? [], nearby: state.map { PeakLog.nearby($0.graph) } ?? 0, continuing: k > 0,
-                now: event.caption.clock, clock: event.time, lasting: wash.total
-              ).washes
+            let picture = newLabels.next(
+              state?.peaks ?? [], nearby: state.map { PeakLog.nearby($0.graph) } ?? 0, continuing: k > 0,
+              now: event.caption.clock, clock: event.time, lasting: wash.total)
+            washStarts = picture.washes
+            for label in picture.leftLabels {
+              if let drawn = drawnByID[label.id] { leavingSince[label.id] = (drawn, event.time) }
+            }
+            let shown = Set(picture.ids.values)
+            leavingSince = k > 0 ? leavingSince.filter { !shown.contains($0.key) } : [:]
+            ids = picture.ids
           }
           washStarts = washStarts.filter { event.time - $0.value < wash.total }
           washes = washStarts.mapValues { wash.level(at: event.time - $0) }.filter { $0.value > 0 }
+          // In sixteenths: the dither's own steps.
+          leavingSince = leavingSince.filter { event.time - $0.value.at < fadeOut.total }
+          leaving = leavingSince.keys.sorted().compactMap { id in
+            guard let label = leavingSince[id] else { return nil }
+            let shown = (fadeOut.amount(at: event.time - label.at) * 16).rounded() / 16
+            return shown > 0 ? PeakPicture.Leaving(drawn: label.drawn, shown: shown) : nil
+          }
         }
-        if state != peaks.state || washes != peaks.washes {
+        if state != peaks.state || washes != peaks.washes || leaving != peaks.leaving {
           peaks = (
-            state, state.map { peakPicture.pixels(for: $0, memory: labels, washes: washes) }, peaks.drawing + 1, washes
+            state,
+            state.map {
+              peakPicture.pixels(for: $0, memory: labels, washes: washes, leaving: leaving, drawn: drawnLabels)
+            }, peaks.drawing + 1, washes, leaving
           )
+          for (number, drawn) in drawnLabels.byNumber { if let id = ids[number] { drawnByID[id] = drawn } }
         }
         // None over a keypad, and only the graph left of a menu, as the window draws it.
         if event.frame != covered.frame,

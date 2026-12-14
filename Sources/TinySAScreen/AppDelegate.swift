@@ -2755,6 +2755,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     guard replay != nil else { return }
     PeakSounds.shared.stopWatching()  // the peaks' sounds are the live picture's
     peakList.releaseAll()
+    view.fadeWaiting()
     replayRun?.shown += 1
     if replayRun?.first == nil { replayRun?.first = frame.time }
     replayRun?.last = frame.time
@@ -5255,7 +5256,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// The live picture's peaks shown with their sounds: on the live screen with Peak sounds on, a new label's wash, and
-  /// its new row's, waits for its enter sound (`PeakSounds`), and lights with it. A row lights with its label only when
+  /// its new row's, waits for its enter sound (`PeakSounds`), and lights with it, and a label leaving stays at full
+  /// until its leave sound, and fades with it. A row lights with its label only when
   /// it's that label's alone, new with it. Every other new row lights at once, and the side list never sounds.
   private func soundPeaks(_ timed: PeakHold.State?) {
     let sounds = PeakSounds.shared
@@ -5266,9 +5268,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         self.peakList.release(id, wash: shape?.curve == nil ? nil : shape)
       }
       sounds.leftOut = { [weak self] id in self?.peakList.release(id) }
+      sounds.fades = { [weak self] id, shape in self?.view.startFade(id, shape) }
+      sounds.unleft = { [weak self] id in self?.view.dropGhost(id) }
     }
     let waits = sounds.timesWashes
-    let changes = view.showPeaks(timed, waits: waits)
+    let leavesWait = sounds.timesFades
+    let changes = view.showPeaks(timed, waits: waits, leavesWait: leavesWait)
+    if !leavesWait { view.fadeWaiting() }
     if waits {
       let numbers = Dictionary(changes.ids.map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
       for id in changes.entered {

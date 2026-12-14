@@ -91,6 +91,38 @@ final class LabelWashTests: XCTestCase {
     XCTAssertEqual(step(66, rest + [peak(9, column: 400, time: -100)]).new, [9], "back on its row's time")
   }
 
+  /// A GIF's label leaving dissolves: drawn as it was, a share of its own pixels kept by an ordered dither, so it
+  /// brings no colour it didn't have, and beneath the labels shown.
+  func testALabelLeavingDissolvesWithItsOwnColours() throws {
+    let graph = Graph(left: 30, right: 480, top: 0, bottom: 290, gridRows: Array(stride(from: 0, through: 290, by: 29)))
+    let scale = GraphScale(level0: 10, perRow: -10.0 / 29, start: 902_000_000, stop: 928_000_000)
+    var rows = [Int?](repeating: 250, count: 450)
+    for d in -6...6 { rows[300 - 30 + d] = 200 + abs(d) * 8 }
+    var peak = PeakHold.Peak(column: 300, row: 200, time: t0)
+    peak.number = 1
+    peak.frequency = scale.frequency(column: 300, of: graph)
+    peak.level = scale.level(atRow: 200)
+    var with = PeakHold.State(
+      graph: graph, rows: rows, times: Array(repeating: t0, count: 450), scale: scale, peaks: [peak], since: t0,
+      window: 60)
+    with.peaks = [peak]
+    var without = with
+    without.peaks = []
+    let picture = PeakPicture(width: 480, height: 320, scale: 1, look: PeakLook(readouts: .labels, wash: wash))
+    let drawn = PeakPicture.DrawnLabels()
+    _ = picture.pixels(for: with, drawn: drawn)
+    let label = try XCTUnwrap(drawn.byNumber[1])
+    let none = picture.pixels(for: without)
+    let whole = picture.pixels(for: without, leaving: [.init(drawn: label, shown: 1)])
+    let half = picture.pixels(for: without, leaving: [.init(drawn: label, shown: 0.5)])
+    let own = whole.indices.filter { whole[$0] != none[$0] }
+    XCTAssertGreaterThan(own.count, 100)
+    let kept = own.filter { half[$0] == whole[$0] }.count
+    XCTAssertEqual(Double(kept) / Double(own.count), 0.5, accuracy: 0.1, "about half")
+    XCTAssertTrue(Set(half).isSubset(of: Set(whole).union(none)), "no colour of its own")
+    XCTAssertEqual(picture.pixels(for: without, leaving: [.init(drawn: label, shown: 0)]), none)
+  }
+
   /// Held at its fullest, then eased out: half way through its fade, half of it; none after. A GIF draws it in
   /// eighths.
   func testTheWashsStrengthByItsAge() {

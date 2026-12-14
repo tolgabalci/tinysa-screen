@@ -76,12 +76,59 @@ final class PeakSounds {
     return out
   }
 
-  /// A sound as the queue takes it: its name, whether it's sonar, and how long each version lasts.
+  /// A sound as the queue takes it: its name, whether it's sonar, how long each version lasts, and when each has
+  /// finished: a sonar sound as it has rung down (its light settled, `curve` at 0), the others as they end.
   static func queued(_ name: String) -> PeakSoundQueue.Sound? {
-    let durations = files(of: name).compactMap { buffer($0).map { Double($0.frameLength) / format.sampleRate } }
-    guard !durations.isEmpty else { return nil }
-    return PeakSoundQueue.Sound(name: name, sonar: list.sound(named: name)?.sonar, durations: durations)
+    let urls = files(of: name)
+    let durations = urls.compactMap { buffer($0).map { Double($0.frameLength) / format.sampleRate } }
+    guard !durations.isEmpty, durations.count == urls.count else { return nil }
+    let sonar = list.sound(named: name)?.sonar
+    var finishes = durations
+    if sonar != nil {
+      finishes = zip(urls, durations).map { url, length in
+        guard let curve = curve(url), let last = curve.lastIndex(where: { $0 > 0 }) else { return length }
+        return min(length, Double(last + 1) * curveStep)
+      }
+    }
+    var quick: [TimeInterval]?
+    if quickTailsShorten {
+      quick = urls.map { url in
+        guard let short = shortened(url), let curve = curve(of: short), let last = curve.lastIndex(where: { $0 > 0 })
+        else { return 0 }
+        return Double(last + 1) * curveStep
+      }
+    }
+    return PeakSoundQueue.Sound(
+      name: name, sonar: sonar, durations: durations, finishes: finishes, quickFinishes: quick)
   }
+
+  /// Whether a quick sound, catching up, dies away sooner than it would (its tail × exp(−(t − 0.12 s) / 0.3 s) after
+  /// its strike), its light following that, or rings out under the next as it is.
+  static let quickTailsShorten = false
+
+  private static var shortBuffers: [URL: AVAudioPCMBuffer] = [:]
+  private static var shortCurves: [URL: [Double]] = [:]
+
+  /// A sound file's quick form: the same strike, its tail dying sooner.
+  static func shortened(_ url: URL) -> AVAudioPCMBuffer? {
+    if let had = shortBuffers[url] { return had }
+    guard let buffer = buffer(url), let source = buffer.floatChannelData,
+      let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: buffer.frameLength), let target = out.floatChannelData
+    else { return nil }
+    let strike = Int(0.12 * format.sampleRate)
+    for channel in 0..<Int(format.channelCount) {
+      for i in 0..<Int(buffer.frameLength) {
+        let gain = i < strike ? 1 : Float(exp(-Double(i - strike) / (0.3 * format.sampleRate)))
+        target[channel][i] = source[channel][i] * gain
+      }
+    }
+    out.frameLength = buffer.frameLength
+    shortBuffers[url] = out
+    return out
+  }
+
+  /// A buffer's curve (`curve`), its quick form's cached by its file.
+  private static func curve(of buffer: AVAudioPCMBuffer) -> [Double]? { loudness(buffer, from: 0, strike: nil) }
 
   /// The window in which a sound's loudness is measured for a wash that follows it, and how far under its strike the
   /// wash is gone.
@@ -149,10 +196,15 @@ final class PeakSounds {
   /// Plays a start (tests note it instead, and play nothing).
   var play: ((PeakSoundQueue.Start) -> Void)?
   /// A label's wash begins: with its enter sound, in the sound's shape, or at once the usual way (nil) where its sound
-  /// won't play (more than `PeakSoundQueue.mostWaiting` waiting, a sound that can't be read).
+  /// won't play (one that can't be read, or None).
   var washes: ((Int, LabelWash?) -> Void)?
+  /// A label leaving fades out: with its leave sound, in the sound's shape (a return's follows the return, a ping cut
+  /// short its ending), or at once the standard way (nil).
+  var fades: ((Int, LabelWash?) -> Void)?
   /// A label's enter sound was left out, its label gone before its turn: its rows light at once.
   var leftOut: ((Int) -> Void)?
+  /// A label's leave sound was left out at its turn, the label shown again (another of it at its place): it goes.
+  var unleft: ((Int) -> Void)?
 
   #if DEBUG
     /// How many sounds wait (the tests).
@@ -161,18 +213,24 @@ final class PeakSounds {
 
   /// Whether new labels' washes wait for their sounds: Peak sounds on, with an enter sound that plays.
   var timesWashes: Bool { Preferences.peakSounds && Self.queued(Preferences.peakEnterSound) != nil }
+  /// Whether leaving labels' fades wait for their sounds: Peak sounds on, with a leave sound that plays.
+  var timesFades: Bool { Preferences.peakSounds && Self.queued(Preferences.peakLeaveSound) != nil }
 
-  /// The ending of a ping cut short (Quick fade, while others are tried): from where it was, fading out in 0.22 s.
-  static let ending: TimeInterval = 0.22
+  /// The ending of a ping cut short, made from the ping where it's cut (`from`, a frame of its buffer): Breaks up,
+  /// while the owner of the sounds picks among its kind. One function, to swap for another, and how long it lasts.
+  static let ending: TimeInterval = 0.45
+  static var makeEnding: (AVAudioPCMBuffer, Int) -> AVAudioPCMBuffer? = { breaksUp($0, from: $1, over: ending) }
 
-  /// A live picture's labels: each that came (`entered`) queues its enter sound, then each gone for good its leave
-  /// sound. A ping still ringing as its label leaves the graph (`left`) is cut short at once, and its ending stands for
-  /// that label's leave if it's gone for good; one back within `NewLabels.back` isn't new, and nothing more plays. A
-  /// label gone before its ping played has neither. Nothing with Peak sounds off.
-  func picture(entered: [Int], left: [NewLabels.Gone] = [], gone departed: [NewLabels.Gone]) {
+  /// A live picture's labels, one sound at a time, none skipped (`PeakSoundQueue`): each that came (`entered`) queues
+  /// its enter sound, and each that left the graph (`left`) its leave sound, its label shown at full until then. A
+  /// ping still ringing as its label leaves is cut short at once, its label fading over the ending, which is its
+  /// leave. A label that leaves still waiting for its enter sound never has a sound, and fades out at once. A role
+  /// with no sound has its event at once: the label lights, or fades. Nothing sounds with Peak sounds off.
+  func picture(entered: [Int], left: [NewLabels.Gone] = [], gone departed: [NewLabels.Gone] = []) {
     guard Preferences.peakSounds else {
       queue.clear()
       for id in entered { washes?(id, nil) }
+      for label in left { fades?(label.id, nil) }
       return
     }
     let now = ProcessInfo.processInfo.systemUptime
@@ -182,32 +240,31 @@ final class PeakSounds {
     } else {
       for id in entered { washes?(id, nil) }
     }
-    for label in left {
-      guard let cut = queue.cut(label.id, now: now, ending: Self.ending) else { continue }
-      end(cut)
-      cutAt[label.id] = label.at
-    }
     let leave = Self.queued(Preferences.peakLeaveSound)
-    for label in departed {
-      if let at = cutAt.removeValue(forKey: label.id), at == label.at {
-        continue  // its ping's ending was its leave
+    for label in left {
+      if let cut = queue.cut(label.id, now: now, ending: Self.ending) {
+        fades?(label.id, end(cut))  // its ending is its leave
       } else if queue.removeEnter(of: label.id) {
-        leftOut?(label.id)  // came and went before its sound: neither
+        leftOut?(label.id)  // left before its sound: none, gone at once
+        fades?(label.id, nil)
       } else if let leave {
         gone[label.id] = label
         events.append((leave, PeakSoundQueue.Event(label: label.id, enter: false)))
+      } else {
+        fades?(label.id, nil)
       }
     }
-    for event in queue.add(events) where event.enter { washes?(event.label, nil) }
+    queue.add(events, at: now)
     playDue()
   }
 
-  /// Whether a sound's reason holds at its turn: its label shows (an enter), or is still gone (a leave).
+  /// Whether a sound's reason holds at its turn: its label shows (an enter), or is still off the graph, none shown
+  /// again at its place (a leave).
   private func holds(_ event: PeakSoundQueue.Event) -> Bool {
     guard let view else { return true }
     if event.enter { return view.labelShows(event.label) }
     guard let label = gone[event.label] else { return true }
-    return !view.labelShowsAgain(label)
+    return !view.labelOnGraph(event.label) && !view.labelShowsAgain(label)
   }
 
   /// Starts what's due, and asks again when the next is.
@@ -217,12 +274,21 @@ final class PeakSounds {
     let now = ProcessInfo.processInfo.systemUptime
     let turn = queue.start(now: now, holds: holds)
     for event in turn.dropped {
-      if event.enter { leftOut?(event.label) } else { gone[event.label] = nil }
+      if event.enter {
+        leftOut?(event.label)
+      } else {
+        gone[event.label] = nil
+        unleft?(event.label)
+      }
     }
     if let start = turn.start {
-      if !start.event.enter { gone[start.event.label] = nil }
       if let play { play(start) } else { output(start) }
-      if start.event.enter { washes?(start.event.label, wash(for: start)) }
+      if start.event.enter {
+        washes?(start.event.label, shape(for: start))
+      } else {
+        gone[start.event.label] = nil
+        fades?(start.event.label, shape(for: start))
+      }
     }
     guard let due = queue.nextStart else { return }
     nextCheck = Timer.scheduledTimer(withTimeInterval: max(0.01, due - now), repeats: false) { [weak self] _ in
@@ -230,13 +296,30 @@ final class PeakSounds {
     }
   }
 
-  /// The wash an enter sound gives its label: a sonar ping's follows the version heard, as long as it plays at its
-  /// rate; the others' the usual one.
-  private func wash(for start: PeakSoundQueue.Start) -> LabelWash? {
-    guard start.sonar == .ping else { return nil }
+  /// The light a sound gives its label: a sonar sound's follows the version heard, as long as it plays at its rate (a
+  /// ping's wash brightest on its strike, a return's fade from full to gone); the others' the standard one (nil),
+  /// begun with the sound and running its own course.
+  private func shape(for start: PeakSoundQueue.Start) -> LabelWash? {
+    guard start.sonar != nil else { return nil }
     let files = Self.files(of: start.sound)
-    guard files.indices.contains(start.version), let curve = Self.curve(files[start.version]) else { return nil }
+    guard files.indices.contains(start.version),
+      var curve = start.quick && Self.quickTailsShorten
+        ? Self.shortened(files[start.version]).flatMap { Self.curve(of: $0) } : Self.curve(files[start.version])
+    else { return nil }
+    if !start.event.enter { curve = Self.fallingOnly(curve) }
     return PeakOverlay.gifWash.following(curve, step: Self.curveStep / start.rate)
+  }
+
+  /// A curve that only falls, each point the most of what follows it: a fade out from full that dims as the sound does.
+  static func fallingOnly(_ curve: [Double]) -> [Double] {
+    var most = 0.0
+    var out = curve
+    for k in out.indices.reversed() {
+      most = max(most, curve[k])
+      out[k] = most
+    }
+    let top = out.first ?? 1
+    return top > 0 ? out.map { $0 / top } : out
   }
 
   /// A live picture of `view`'s: sounds for what came and went on it (`changes`), then a leave sounded for labels
@@ -292,8 +375,8 @@ final class PeakSounds {
   }
 
   /// Plays `url` on voice `k`, stopping what played there, at `rate` and `decibels` under the chosen volume.
-  private func play(_ url: URL, on k: Int, rate: Double, decibels: Double) {
-    guard let buffer = Self.buffer(url) else { return }
+  private func play(_ url: URL, on k: Int, rate: Double, decibels: Double, buffer form: AVAudioPCMBuffer? = nil) {
+    guard let buffer = form ?? Self.buffer(url) else { return }
     let voice = voice(k)
     if !engine.isRunning {
       do { try engine.start() } catch { return }
@@ -313,41 +396,53 @@ final class PeakSounds {
   private func output(_ start: PeakSoundQueue.Start) {
     let files = Self.files(of: start.sound)
     guard files.indices.contains(start.version) else { return }
-    play(files[start.version], on: start.voice, rate: start.rate, decibels: start.decibels)
+    let quickForm = start.quick && Self.quickTailsShorten ? Self.shortened(files[start.version]) : nil
+    play(files[start.version], on: start.voice, rate: start.rate, decibels: start.decibels, buffer: quickForm)
   }
 
-  /// A ping cut short: the rest of it replaced, with no gap, by its ending made from its own sound where it is (Quick
-  /// fade). Its label's wash is gone with its label.
-  private func end(_ cut: PeakSoundQueue.Cut) {
+  /// A ping cut short: the rest of it replaced, with no gap, by its ending made from its own sound where it is
+  /// (`makeEnding`). The fade its label takes, following the ending.
+  @discardableResult
+  private func end(_ cut: PeakSoundQueue.Cut) -> LabelWash? {
     let files = Self.files(of: cut.sound)
-    guard voices.indices.contains(cut.voice), files.indices.contains(cut.version),
-      let buffer = Self.buffer(files[cut.version])
-    else { return }
-    let voice = voices[cut.voice]
+    guard files.indices.contains(cut.version),
+      let buffer = cut.quick && Self.quickTailsShorten ? Self.shortened(files[cut.version]) : Self.buffer(files[cut.version])
+    else { return nil }
     // Where it is: the voice's own count of the frames it has played, a render's worth ahead, else the queue's
     // reckoning from its start.
     var frame = Int(cut.position * Self.format.sampleRate)
-    if let render = voice.player.lastRenderTime, let time = voice.player.playerTime(forNodeTime: render) {
+    if voices.indices.contains(cut.voice), play == nil, let render = voices[cut.voice].player.lastRenderTime,
+      let time = voices[cut.voice].player.playerTime(forNodeTime: render)
+    {
       frame = Int(time.sampleTime) + 512
     }
-    guard let ending = Self.quickFade(buffer, from: frame, over: Self.ending) else { return }
-    voice.player.scheduleBuffer(ending, at: nil, options: .interrupts)
-    if !voice.player.isPlaying { voice.player.play() }
+    guard let ending = Self.makeEnding(buffer, frame) else { return nil }
+    if play == nil, voices.indices.contains(cut.voice) {
+      let voice = voices[cut.voice]
+      voice.player.scheduleBuffer(ending, at: nil, options: .interrupts)
+      if !voice.player.isPlaying { voice.player.play() }
+    }
+    let curve = Self.fallingOnly(Self.loudness(ending, from: 0, strike: nil))
+    return PeakOverlay.gifWash.following(curve, step: Self.curveStep / cut.rate)
   }
 
-  /// `buffer` from frame `frame` on for `seconds`, fading out on a raised cosine: a ping's Quick fade ending.
-  static func quickFade(_ buffer: AVAudioPCMBuffer, from frame: Int, over seconds: TimeInterval) -> AVAudioPCMBuffer? {
+  /// `buffer` from frame `frame` on for `seconds`, breaking up as it fades out on a raised cosine: a full-depth
+  /// flutter, (0.5 + 0.5 cos φ)^1.5, its rate rising from 11 to 31 Hz, as if the signal were lost. A ping's Breaks up
+  /// ending.
+  static func breaksUp(_ buffer: AVAudioPCMBuffer, from frame: Int, over seconds: TimeInterval) -> AVAudioPCMBuffer? {
     let n = Int(seconds * format.sampleRate)
     let frames = Int(buffer.frameLength)
     guard frame >= 0, frame < frames, let source = buffer.floatChannelData,
       let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n)), let target = out.floatChannelData
     else { return nil }
-    for channel in 0..<Int(format.channelCount) {
-      for i in 0..<n {
-        let j = frame + i
-        let fade = Float(0.5 + 0.5 * cos(Double.pi * Double(i) / Double(n)))
-        target[channel][i] = (j < frames ? source[channel][j] : 0) * fade
-      }
+    var phase = 0.0
+    for i in 0..<n {
+      let x = Double(i) / Double(n)
+      phase += 2 * Double.pi * (11 + 20 * x) / format.sampleRate
+      let flutter = pow(0.5 + 0.5 * cos(phase), 1.5)
+      let gain = Float(flutter * (0.5 + 0.5 * cos(Double.pi * x)))
+      let j = frame + i
+      for channel in 0..<Int(format.channelCount) { target[channel][i] = (j < frames ? source[channel][j] : 0) * gain }
     }
     out.frameLength = AVAudioFrameCount(n)
     return out

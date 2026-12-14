@@ -242,7 +242,10 @@ struct PeakPicture {
   /// What the hold covers, in its colours; 0 where it leaves the screen as it is. `memory`: where the labels went in
   /// the picture before (a GIF's moment before), which they keep where they can. `washes`: how much of the look's
   /// wash each new label shows, by its number (`LabelWash.level`).
-  func pixels(for state: PeakHold.State, memory: LabelMemory? = nil, washes: [Int: Double] = [:]) -> [UInt32] {
+  func pixels(
+    for state: PeakHold.State, memory: LabelMemory? = nil, washes: [Int: Double] = [:], leaving: [Leaving] = [],
+    drawn: DrawnLabels? = nil
+  ) -> [UInt32] {
     var pixels = [UInt32](repeating: 0, count: width * height)
     drawLine(state, into: &pixels)
     switch look.readouts {
@@ -250,9 +253,58 @@ struct PeakPicture {
       drawTags(state, memory: memory, into: &pixels)
       if look.readouts == .box { drawReadouts(state, into: &pixels) }
     case .labels:
-      drawLabels(state, memory: memory, washes: washes, into: &pixels)
+      for label in leaving { dissolve(label, into: &pixels) }
+      drawLabels(state, memory: memory, washes: washes, drawn: drawn, into: &pixels)
     }
     return pixels
+  }
+
+  /// A label as it was drawn: its words, where its box was, and its arrow, for it to fade out as it leaves.
+  struct Drawn: Equatable {
+    var lines: [String]
+    var rect: CGRect
+    var arrow: (from: CGPoint, to: CGPoint)?
+    var byHand: Bool
+
+    static func == (a: Drawn, b: Drawn) -> Bool {
+      a.lines == b.lines && a.rect == b.rect && a.byHand == b.byHand && a.arrow?.from == b.arrow?.from
+        && a.arrow?.to == b.arrow?.to
+    }
+  }
+
+  /// The labels a picture drew, by their numbers.
+  final class DrawnLabels {
+    var byNumber: [Int: Drawn] = [:]
+  }
+
+  /// A label leaving, drawn as it was and `shown` of it (from 1 to 0) as it fades out.
+  struct Leaving: Equatable {
+    var drawn: Drawn
+    var shown: Double
+  }
+
+  /// The ordered dither's thresholds (a 4 × 4 Bayer matrix): a fading label keeps a pixel where its share shown is
+  /// over the pixel's threshold. A dissolve of the label's own pixels brings no colour of its own, where a blend over
+  /// the analyzer's picture brings new ones at every step, and a GIF holds 256.
+  static let bayer: [Double] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map { (Double($0) + 0.5) / 16 }
+
+  /// A label leaving, dissolved into `pixels` as much as it shows: its own pixels kept by the ordered dither.
+  private func dissolve(_ label: Leaving, into pixels: inout [UInt32]) {
+    guard label.shown > 0 else { return }
+    var own = [UInt32](repeating: 0, count: width * height)
+    if let arrow = label.drawn.arrow { drawArrow(arrow, into: &own) }
+    let rect = label.drawn.rect
+    let padding = 2 * scale + (labelEdge - 1)
+    drawBox(
+      label.drawn.lines, x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), padding: padding,
+      edge: label.drawn.byHand ? look.labelColor.pixel : look.labelColor.pixel(alpha: look.labelColor.markAlpha),
+      centred: true, filled: label.drawn.byHand, darkWords: look.labelColor.takesDarkWords, edgeWidth: labelEdge,
+      clear: !label.drawn.byHand, wash: 0, into: &own)
+    for y in 0..<height {
+      for x in 0..<width where own[y * width + x] != 0 && Self.bayer[(y % 4) * 4 + x % 4] < label.shown {
+        pixels[y * width + x] = own[y * width + x]
+      }
+    }
   }
 
   /// The middle of one of the screen's pixels, in the picture's.
@@ -340,9 +392,19 @@ struct PeakPicture {
 
   /// Each peak's label by it (above it, where there's room), inside the graph.
   private func drawLabels(
-    _ state: PeakHold.State, memory: LabelMemory?, washes: [Int: Double] = [:], into pixels: inout [UInt32]
+    _ state: PeakHold.State, memory: LabelMemory?, washes: [Int: Double] = [:], drawn: DrawnLabels? = nil,
+    into pixels: inout [UInt32]
   ) {
     let layout = labelLayout(state, memory: memory)
+    if let drawn {
+      drawn.byNumber = [:]
+      for (k, peak) in state.peaks.enumerated() {
+        let place = layout.places[k]
+        drawn.byNumber[peak.number] = Drawn(
+          lines: layout.lines[k], rect: place.rect, arrow: place.arrowStart.map { ($0, layout.tops[k]) },
+          byHand: peak.byHand)
+      }
+    }
     for (place, top) in zip(layout.places, layout.tops) {
       if let start = place.arrowStart { drawArrow((start, top), into: &pixels) }
     }

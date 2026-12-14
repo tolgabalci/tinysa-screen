@@ -156,6 +156,9 @@ public struct NewLabels: Sendable {
   /// How many labels went away for good by `now` (`goneLabels`).
   public mutating func gone(now: Date) -> Int { goneLabels(now: now).count }
 
+  /// Whether the label `id` is on the last picture.
+  public func onGraph(_ id: Int) -> Bool { last.contains { $0.id == id } }
+
   /// Whether the label `id` still shows, or is away for less than `back`.
   public func shows(_ id: Int) -> Bool { last.contains { $0.id == id } || left.contains { $0.label.id == id } }
 
