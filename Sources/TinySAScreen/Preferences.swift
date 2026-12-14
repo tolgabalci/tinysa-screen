@@ -71,6 +71,8 @@ enum Preferences {
     static let peakLeaveVolume = "peakLeaveLevel"
     /// The trial builds' Leave volume, before that: moved across once by migrateSounds.
     static let peakLeaveVolumeBefore = "peakLeaveVolume"
+    /// Set by the trial builds that had already moved it to the evened scale: then it moves as it is.
+    static let peakSonarEvenedBefore = "peakSonarEvened"
     static let peakSoundKind = "peakSoundKind"
     static let sonarType = "sonarType"
     static let peakEnterSound = "peakEnterSound"
@@ -336,7 +338,8 @@ enum Preferences {
   /// Volume becomes the two sliders' steps (`PeakSoundVolume.steps`). Once, as each is found, and they go. Sonar Deep
   /// Water Return chosen becomes Sonar Abyss, its new name. A Leave volume of the trial builds'
   /// (`peakLeaveVolumeBefore`) moves to its key of now, 4 steps down, never under 1, when it was for a sonar return, as
-  /// the returns were evened with the pings, 20 dB louder: so it sounds as it did. Nothing is written for settings that
+  /// the returns were evened with the pings, 20 dB louder: so it sounds as it did. A trial build that had moved it
+  /// already (`peakSonarEvenedBefore`) leaves it as it is. Nothing is written for settings that
   /// hold none of these. Only what's stored decides: the trial key has no registered default, and the leave sound's is
   /// the one read when none is stored, so defaults registered before this runs change nothing.
   static func migrateSounds(in defaults: UserDefaults) {
@@ -350,9 +353,14 @@ enum Preferences {
     if defaults.object(forKey: Key.peakLeaveVolumeBefore) != nil {
       var step = defaults.integer(forKey: Key.peakLeaveVolumeBefore)
       let sound = defaults.string(forKey: Key.peakLeaveSound) ?? defaultPeakLeaveSound
-      if sonarReturns.contains(sound) { step = max(step - 4, PeakSoundLevel.steps.lowerBound) }
+      if sonarReturns.contains(sound), !defaults.bool(forKey: Key.peakSonarEvenedBefore) {
+        step = max(step - 4, PeakSoundLevel.steps.lowerBound)
+      }
       defaults.set(step, forKey: Key.peakLeaveVolume)
       defaults.removeObject(forKey: Key.peakLeaveVolumeBefore)
+    }
+    if defaults.object(forKey: Key.peakSonarEvenedBefore) != nil {
+      defaults.removeObject(forKey: Key.peakSonarEvenedBefore)
     }
     // Sonar Deep Water Return is Sonar Abyss now, the same sound.
     if defaults.string(forKey: Key.peakLeaveSound) == "Sonar Deep Water Return" {

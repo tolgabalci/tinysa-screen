@@ -113,7 +113,9 @@ final class PeakSoundsTests: XCTestCase {
   /// never under 1, to its key of now, so the return sounds as it did. One for another sound, an Enter volume, or one
   /// moved from the one Volume stays. One set since is never moved, and settings with none get nothing written.
   func testALeaveVolumeForAReturnGoesDownOnce() throws {
-    func moved(leave step: Int?, sound: String?, enter: Int? = nil, volume: String? = nil) throws -> (Int, Int?) {
+    func moved(
+      leave step: Int?, sound: String?, enter: Int? = nil, volume: String? = nil, evened: Bool = false
+    ) throws -> (Int, Int?) {
       let suite = "tinysa-screen-tests-\(UUID().uuidString)"
       let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
       defer { defaults.removePersistentDomain(forName: suite) }
@@ -121,13 +123,17 @@ final class PeakSoundsTests: XCTestCase {
       if let sound { defaults.set(sound, forKey: Preferences.Key.peakLeaveSound) }
       if let enter { defaults.set(enter, forKey: Preferences.Key.peakEnterVolume) }
       if let volume { defaults.set(volume, forKey: Preferences.Key.peakSoundVolume) }
+      if evened { defaults.set(true, forKey: Preferences.Key.peakSonarEvenedBefore) }
       Preferences.migrateSounds(in: defaults)
       Preferences.migrateSounds(in: defaults)  // once
       XCTAssertNil(defaults.object(forKey: Preferences.Key.peakLeaveVolumeBefore), "gone")
+      XCTAssertNil(defaults.object(forKey: Preferences.Key.peakSonarEvenedBefore), "gone")
       let enterStep = defaults.object(forKey: Preferences.Key.peakEnterVolume).map { _ in
         defaults.integer(forKey: Preferences.Key.peakEnterVolume)
       }
-      return (defaults.integer(forKey: Preferences.Key.peakLeaveVolume), enterStep)
+      // What was saved, 0 for none: a default registered by another test for the whole process would read as set.
+      let saved = defaults.persistentDomain(forName: suite)?[Preferences.Key.peakLeaveVolume] as? Int
+      return (saved ?? 0, enterStep)
     }
     XCTAssertEqual(try moved(leave: 7, sound: nil, enter: 4).0, 3, "the default leave sound, a return")
     XCTAssertEqual(try moved(leave: 7, sound: nil, enter: 4).1, 4, "an Enter volume stays")
@@ -135,6 +141,7 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertEqual(try moved(leave: 2, sound: "Sonar Abyss").0, 1, "never under 1")
     XCTAssertEqual(try moved(leave: 6, sound: "Sonar Deep Water Return").0, 2, "by its name then")
     XCTAssertEqual(try moved(leave: 7, sound: "Pop").0, 7, "another sound")
+    XCTAssertEqual(try moved(leave: 6, sound: nil, evened: true).0, 6, "moved already by a trial build: as it is")
     XCTAssertEqual(try moved(leave: nil, sound: nil).0, 0, "none saved: the default")
     XCTAssertEqual(try moved(leave: nil, sound: nil, volume: "high").0, PeakSoundLevel.leave, "from the one Volume")
     // With the defaults registered first, as at a second start: none of these, nothing written, Leave 3; set since,
