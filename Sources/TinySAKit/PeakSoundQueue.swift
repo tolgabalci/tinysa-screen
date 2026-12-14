@@ -233,6 +233,12 @@ public struct PeakSoundQueue {
     return turn
   }
 
+  /// When the enter sounds playing at `now` have finished (rung down, for a sonar ping; its end, for another), nil for
+  /// none playing.
+  public func enterPlaying(at now: TimeInterval) -> TimeInterval? {
+    playing.values.filter { $0.start.event.enter && now < $0.finish }.map(\.finish).max()
+  }
+
   /// A sound to start at once beside the queue, on `voice`, leaving its order and pace alone (a group's leave sound),
   /// its version and nudge picked as the queue's are: and when it has finished.
   public mutating func startAside(_ sound: Sound, event: Event, voice: Int, at now: TimeInterval) -> (

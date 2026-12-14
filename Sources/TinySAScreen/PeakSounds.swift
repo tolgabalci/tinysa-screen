@@ -248,10 +248,19 @@ final class PeakSounds {
   private var leavesWaiting: [NewLabels.Gone] = []
   private var leaveTimer: Timer?
 
+  /// Whether an enter sound and a leave sound may play at once: a sonar ping and a sonar return, whose return swells in
+  /// far under the ping and is heard as its echo. Any other two, struck together at like levels, clash, so they play
+  /// one at a time: a group's leave sound after the enter sound playing, and the enter sounds waiting after it.
+  static var overlaps: Bool {
+    queued(Preferences.enterSound)?.sonar == .ping && queued(Preferences.leaveSound)?.sonar == .return
+  }
+
   #if DEBUG
     /// The leave sound playing has finished now (the tests), and how many labels wait for it.
     func leaveFinishes() { leaveTimer?.fire() }
     var leavesWaitingCount: Int { leavesWaiting.count }
+    /// When the group's leave sound has finished, or waits till (the tests).
+    var leaveFinishesAt: TimeInterval? { leaveFinish }
   #endif
 
   /// The ending of a ping cut short, made from the ping where it's cut (`from`, a frame of its buffer): the ping
@@ -300,9 +309,20 @@ final class PeakSounds {
   /// plays (a return's fade gone as it rings down, another sound's over 2 s). Gone while a leave sound plays, they
   /// wait, shown as they were, till it has finished, then leave together with one sound of their own, those back by
   /// then staying.
-  private func leave(_ labels: [NewLabels.Gone], sound: PeakSoundQueue.Sound, now: TimeInterval) {
+  private func leave(_ labels: [NewLabels.Gone], sound: PeakSoundQueue.Sound, now: TimeInterval, waited: Bool = false) {
     if let finish = leaveFinish, now < finish {
       for label in labels where !leavesWaiting.contains(where: { $0.id == label.id }) { leavesWaiting.append(label) }
+      return
+    }
+    // One at a time but for sonar with sonar: after the enter sound playing, its labels as they are till then.
+    // (One that waited has its turn: no enter sound started since.)
+    if !Self.overlaps, !waited, let end = queue.enterPlaying(at: now) {
+      leavesWaiting += labels
+      leaveFinish = end  // the group waits for it as for a leave sound playing
+      leaveTimer?.invalidate()
+      leaveTimer = Timer.scheduledTimer(withTimeInterval: max(0.01, end - now), repeats: false) { [weak self] _ in
+        MainActor.assumeIsolated { self?.leaveDone() }
+      }
       return
     }
     let (start, finish) = queue.startAside(
@@ -320,6 +340,7 @@ final class PeakSounds {
   private func leaveDone() {
     leaveTimer = nil
     leaveFinish = nil
+    defer { if !Self.overlaps { playDue() } }  // the enter sounds that waited for it
     let waiting = leavesWaiting
     leavesWaiting = []
     var going: [NewLabels.Gone] = []
@@ -336,7 +357,7 @@ final class PeakSounds {
       for label in going { fades?(label.id, nil) }
       return
     }
-    leave(going, sound: sound, now: ProcessInfo.processInfo.systemUptime)
+    leave(going, sound: sound, now: ProcessInfo.processInfo.systemUptime, waited: true)
   }
 
   /// Whether a sound's reason holds at its turn: its label shows (an enter), or is still off the graph, none shown
@@ -355,6 +376,9 @@ final class PeakSounds {
     nextCheck?.invalidate()
     nextCheck = nil
     let now = ProcessInfo.processInfo.systemUptime
+    // One at a time but for sonar with sonar: none while a group's leave sound plays or waits to (`leaveDone` asks
+    // again as it ends).
+    guard Self.overlaps || leaveFinish == nil else { return }
     let turn = queue.start(now: now, holds: holds)
     for event in turn.dropped {
       if event.enter {

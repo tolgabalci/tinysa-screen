@@ -309,6 +309,82 @@ final class PeakSoundsTests: XCTestCase {
     Preferences.defaults.removeObject(forKey: Preferences.Key.peakLeaveSound)
   }
 
+  /// An enter sound and a leave sound play at once only when both are sonar, the return heard as the ping's echo. Any
+  /// other two play one at a time: a group's leave sound waits for the enter sound playing to end, its labels as they
+  /// are, those leaving meanwhile joining it, and the enter sounds waiting wait for it in turn.
+  func testOtherSoundsPlayOneAtATime() throws {
+    var played: [(String, TimeInterval)] = []
+    var faded: [Int] = []
+    func sounding() -> PeakSounds {
+      let sounds = PeakSounds()
+      sounds.play = {
+        played.append((($0.event.enter ? "+" : "-") + "\($0.event.label)", ProcessInfo.processInfo.systemUptime))
+      }
+      sounds.fades = { id, _ in faded.append(id) }
+      sounds.washes = { _, _ in }
+      return sounds
+    }
+    func gone(_ ids: [Int]) -> [NewLabels.Gone] {
+      ids.map { NewLabels.Gone(id: $0, column: 50 * $0, time: nil, at: Date()) }
+    }
+    func pair(_ enter: String, _ leave: String) {
+      Preferences.defaults.set(enter, forKey: Preferences.Key.peakEnterSound)
+      Preferences.defaults.set(leave, forKey: Preferences.Key.peakLeaveSound)
+    }
+    Preferences.peakSounds = true
+    // Submarine and Whoosh in one sweep: Whoosh once Submarine has ended, never with it.
+    pair("Submarine", "Whoosh")
+    XCTAssertFalse(PeakSounds.overlaps)
+    var sounds = sounding()
+    sounds.picture(entered: [1], left: gone([3]))
+    XCTAssertEqual(played.map(\.0), ["+1"])
+    XCTAssertEqual(faded, [], "its labels as they are till it plays")
+    let submarine = try XCTUnwrap(PeakSounds.queued("Submarine")?.finishes.first)
+    let started = try XCTUnwrap(played.first?.1)
+    XCTAssertEqual(try XCTUnwrap(sounds.leaveFinishesAt) - started, submarine, accuracy: 0.05, "as Submarine ends")
+    sounds.picture(entered: [], left: gone([4]))
+    XCTAssertEqual(sounds.leavesWaitingCount, 2, "one leaving meanwhile joins the group")
+    sounds.leaveFinishes()
+    XCTAssertEqual(played.map(\.0), ["+1", "-3"], "one sound for the two")
+    XCTAssertEqual(faded, [3, 4])
+    sounds.stopWatching()
+    // An enter waits for a Whoosh playing, then plays as it ends.
+    (played, faded) = ([], [])
+    sounds = sounding()
+    sounds.picture(entered: [], left: gone([5]))
+    XCTAssertEqual(played.map(\.0), ["-5"], "at once, no enter playing")
+    sounds.picture(entered: [6], gone: [])
+    XCTAssertEqual(played.map(\.0), ["-5"], "the enter waits")
+    XCTAssertEqual(sounds.waiting, 1)
+    sounds.leaveFinishes()
+    XCTAssertEqual(played.map(\.0), ["-5", "+6"], "as Whoosh ends")
+    sounds.stopWatching()
+    // A mixed pair, a sonar ping and Whoosh, or Pop and a sonar return: one at a time too.
+    for (enter, leave) in [("Sonar", "Whoosh"), ("Pop", "Sonar Return")] {
+      pair(enter, leave)
+      XCTAssertFalse(PeakSounds.overlaps, "\(enter) with \(leave)")
+      played = []
+      sounds = sounding()
+      sounds.picture(entered: [7], left: gone([8]))
+      XCTAssertEqual(played.map(\.0), ["+7"], "\(enter) with \(leave): the leave waits")
+      sounds.leaveFinishes()
+      XCTAssertEqual(played.map(\.0), ["+7", "-8"])
+      sounds.stopWatching()
+    }
+    // Sonar with sonar: at once, as before.
+    pair("Sonar", "Sonar Return")
+    XCTAssertTrue(PeakSounds.overlaps)
+    played = []
+    sounds = sounding()
+    sounds.picture(entered: [9], left: gone([10]))
+    XCTAssertEqual(played.map(\.0), ["+9", "-10"], "the return with its ping")
+    sounds.picture(entered: [11], gone: [])
+    XCTAssertEqual(sounds.waiting, 1, "the next ping by the queue's pace, not held for the return")
+    sounds.stopWatching()
+    Preferences.defaults.removeObject(forKey: Preferences.Key.peakEnterSound)
+    Preferences.defaults.removeObject(forKey: Preferences.Key.peakLeaveSound)
+  }
+
   /// With a leave sound that isn't the sonar's, a label leaving fades from full over a constant 2 s as its sound
   /// starts, however long the sound; a new label's light runs its usual course.
   func testAnotherLeaveSoundFadesInTwoSeconds() {
@@ -410,6 +486,7 @@ final class PeakSoundsTests: XCTestCase {
     Preferences.defaults.set("Tink", forKey: Preferences.Key.peakLeaveSound)
     faded = []
     sounds.picture(entered: [], left: gone([8, 9]))
+    sounds.leaveFinishes()  // after the sonar ping still ringing: a mixed pair, one at a time
     XCTAssertEqual(played.last, "-8")
     XCTAssertEqual(faded.map(\.0), [8, 9])
     XCTAssertTrue(faded.allSatisfy { abs(($0.1?.total ?? 0) - 2) < 1e-9 })
