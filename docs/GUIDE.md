@@ -185,7 +185,7 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   it. A label you add or take away by hand sounds at once, ahead of the others, which carry on after it, the sound
   playing turned down under it. Settings › Peaks has them: **Peak sounds** turns them on and off (on to begin with, and
   Peaks › Peak Sounds does too), **Volume** sets them High, 7 dB lower than they were made, Medium, 18 dB lower and to
-  begin with, or Low, 30 dB lower, a sonar return 6 dB lower again at High and Medium, under your Mac's own volume, and
+  begin with, or Low, 30 dB lower, the sonar's returns set to sound far off at each, under your Mac's own volume, and
   **Sounds** chooses Sonar, to begin with, or Other. **Sonar** chooses its type, Standard, Deep Water or Short Pulse,
   each a ping and the return made for it, and ▶ plays the pair. With Other, **Peak enter sound** and **Peak leave
   sound** choose a sound for each part from the app's own, in groups, Bells and Chimes, Glass, Drops, Tones, and Clicks

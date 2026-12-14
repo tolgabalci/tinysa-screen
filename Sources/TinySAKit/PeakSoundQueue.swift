@@ -415,14 +415,15 @@ public enum PeakSoundVolume: String, CaseIterable, Sendable {
     }
   }
 
-  /// How many decibels down the player plays a sound at this volume, on top of its file: a sonar return's apart, its
-  /// files 30 dB under their pings. A return plays 36 dB under its ping at High and Medium, and 30 dB under it at Low,
-  /// in a run or on its own. Every other sound, the Mac's and the app's own, goes by the ping's.
+  /// How many decibels down the player plays a sound at this volume, on top of its file, never up: a sonar return's
+  /// apart, to sound far off. With the pings' files peaking at -3.3 dBFS and the returns' at -23.3, a ping peaks at
+  /// -10.3, -21.3 and -33.3 dBFS at High, Medium and Low, and a return at -30, -46 and -57, in a run or on its own.
+  /// Every other sound, the Mac's and the app's own, goes by the ping's.
   public var decibels: (ping: Double, return: Double) {
     switch self {
-    case .high: (-7, -13)
-    case .medium: (-18, -24)
-    case .low: (-30, -30)
+    case .high: (-7, -6.7)
+    case .medium: (-18, -22.7)
+    case .low: (-30, -33.7)
     }
   }
 

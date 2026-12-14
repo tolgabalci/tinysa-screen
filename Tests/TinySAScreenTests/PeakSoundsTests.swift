@@ -116,21 +116,48 @@ final class PeakSoundsTests: XCTestCase {
     Preferences.defaults.removeObject(forKey: Preferences.Key.sonarType)
   }
 
-  /// High 7 dB under a sound's file, Medium 18 and Low 30, a sonar return 13, 24 and 30, the Mac's own volume over all.
+  /// The volumes' table, never above a file: a ping (and every other sound) 7, 18 and 30 dB under its file at High,
+  /// Medium and Low, and a sonar return 6.7, 22.7 and 33.7, so each peaks where it should as it plays, measured from
+  /// the files, the Mac's own volume over all.
   func testTheVolume() throws {
     func decibels(_ volume: PeakSoundVolume, _ sonar: PeakSoundList.Sonar?) -> Double {
       20 * log10(Double(volume.level(for: sonar)))
     }
-    // The table: a ping's (and every other sound's), and a sonar return's, on top of their files.
-    for (volume, ping, back) in [(PeakSoundVolume.high, -7.0, -13.0), (.medium, -18, -24), (.low, -30, -30)] {
+    for (volume, ping, back) in [(PeakSoundVolume.high, -7.0, -6.7), (.medium, -18, -22.7), (.low, -30, -33.7)] {
       XCTAssertEqual(decibels(volume, .ping), ping, accuracy: 0.01, volume.name)
       XCTAssertEqual(decibels(volume, nil), ping, accuracy: 0.01, "\(volume.name): the others as the ping")
       XCTAssertEqual(decibels(volume, .return), back, accuracy: 0.01, volume.name)
+      XCTAssertLessThanOrEqual(volume.decibels.ping, 0, "never louder than the file")
+      XCTAssertLessThanOrEqual(volume.decibels.return, 0, "never louder than the file")
     }
-    // A return 30 dB under its ping in its files: 36 under at High and Medium, 30 at Low.
-    XCTAssertEqual(PeakSoundVolume.high.decibels.ping - PeakSoundVolume.high.decibels.return, 6)
-    XCTAssertEqual(PeakSoundVolume.medium.decibels.ping - PeakSoundVolume.medium.decibels.return, 6)
-    XCTAssertEqual(PeakSoundVolume.low.decibels.ping - PeakSoundVolume.low.decibels.return, 0)
+    // Where each peaks as it plays: its file's own peak and the table's level.
+    func peak(_ url: URL) throws -> Double {
+      let buffer = try XCTUnwrap(PeakSounds.buffer(url), url.lastPathComponent)
+      var most: Float = 0
+      for channel in 0..<Int(buffer.format.channelCount) {
+        let samples = try XCTUnwrap(buffer.floatChannelData)[channel]
+        for k in 0..<Int(buffer.frameLength) { most = max(most, abs(samples[k])) }
+      }
+      return 20 * log10(Double(most))
+    }
+    let heard: [(PeakSoundVolume, ping: Double, return: Double)] = [
+      (.high, -10.3, -30), (.medium, -21.3, -46), (.low, -33.3, -57),
+    ]
+    for type in SonarType.allCases {
+      for url in PeakSounds.files(of: type.ping) {
+        let file = try peak(url)
+        for (volume, ping, _) in heard {
+          XCTAssertEqual(file + decibels(volume, .ping), ping, accuracy: 0.3, "\(url.lastPathComponent) at \(volume.name)")
+        }
+      }
+      for url in PeakSounds.files(of: type.returnSound) {
+        let file = try peak(url)
+        for (volume, _, back) in heard {
+          XCTAssertEqual(
+            file + decibels(volume, .return), back, accuracy: 0.3, "\(url.lastPathComponent) at \(volume.name)")
+        }
+      }
+    }
     XCTAssertNil(PeakSounds.queued(""), "None")
   }
 
