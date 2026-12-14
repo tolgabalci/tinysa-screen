@@ -4,7 +4,7 @@ import XCTest
 
 /// The peaks' sounds (`PeakSoundQueue`), one at a time, none skipped: a batch's enters first, then enters and leaves
 /// in turn, each when the one before has finished (a sonar one rung down) and no sooner than 0.25 s after it began,
-/// catching up in quick runs when behind, every return at one level, a ping cut short, versions and nudges never the same
+/// catching up in quick runs whenever one waits while another plays, every return at one level, a ping cut short, versions and nudges never the same
 /// twice; and which labels left and went for good (`NewLabels`).
 final class PeakSoundQueueTests: XCTestCase {
   private let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)
@@ -39,25 +39,28 @@ final class PeakSoundQueueTests: XCTestCase {
     return starts
   }
 
-  /// Two new labels and two gone in one picture play ping, return, ping, return, each when the one before has rung
-  /// down.
-  func testEntersFirstThenInTurnEachWhenTheOneBeforeHasFinished() {
-    var queue = PeakSoundQueue(random: { 0.5 })  // the rate 1
+  /// Two new labels and two gone in one picture play ping, return, ping, return, each after the first quick, as it
+  /// waited while another played.
+  func testEntersFirstThenInTurn() {
+    var queue = PeakSoundQueue(random: { 0.5 })  // the rate 1, runs of 3
     queue.add([(ping, enter(1)), (ping, enter(2)), (back, leave(4)), (back, leave(5))])
     let starts = played(&queue)
     XCTAssertEqual(starts.map { ($0.start.event.enter ? "+" : "-") + "\($0.start.event.label)" }, ["+1", "-4", "+2", "-5"])
-    let times = starts.map(\.at)
-    for (a, b) in zip(times, times.dropFirst()) {
-      XCTAssertGreaterThan(b - a, 1.7, "one at a time: each when the one before has rung down")
+    XCTAssertEqual(starts.map(\.start.quick), [false, true, true, true])
+    for (a, b) in zip(starts, starts.dropFirst()) {
+      XCTAssertTrue(PeakSoundQueue.quickSonar.contains(b.at - a.at), "\(b.at - a.at)")
     }
-    XCTAssertEqual(times[1], 2.0, accuracy: 0.01, "a ping rung down at 2 s")
-    XCTAssertEqual(starts.map(\.start.voice), [0, 1, 0, 1], "in turn, a tail ringing on under the next")
+    for (a, b) in zip(starts, starts.dropFirst()) {
+      XCTAssertNotEqual(a.start.voice, b.start.voice, "each ringing on under the next")
+    }
   }
 
-  func testASoundStartsWhenTheOneBeforeEndsAndNoSoonerThanAQuarterOfASecond() {
-    var queue = PeakSoundQueue(random: { 0.5 })
-    queue.add([pop, pop, long, pop])
-    XCTAssertEqual(played(&queue).map(\.at), [0, 0.25, 0.5, 1.5])
+  /// A quick sound that isn't sonar starts half the one before's length after it, never sooner than 0.25 s; once its
+  /// run is over the next waits for the one before to end.
+  func testASoundStartsNoSoonerThanAQuarterOfASecond() {
+    var queue = PeakSoundQueue(random: { 0.5 })  // runs of 3
+    queue.add([pop, pop, long, pop, pop])
+    XCTAssertEqual(played(&queue).map(\.at), [0, 0.25, 0.5, 1.0, 1.25])
   }
 
   /// A new batch starts with an enter, though the last sound was an enter too.
@@ -69,9 +72,8 @@ final class PeakSoundQueueTests: XCTestCase {
     XCTAssertEqual(played(&queue, from: 5).map(\.start.event), [enter(2), leave(3)])
   }
 
-  /// None is skipped: behind, a sound waiting due more than 12 s after its label came, the queue catches up in runs of
-  /// 2 or 3 quick sounds, then one at the natural pace, and settles to the natural pace once none would be late. A
-  /// quick sonar sound starts 0.55 to 0.9 s after the one before.
+  /// None is skipped: with sounds waiting, the queue catches up in runs of 2 to 5 quick sounds, mostly 2 or 3, each
+  /// then one at the natural pace. A quick sonar sound starts 0.55 to 0.9 s after the one before.
   func testItCatchesUpWithoutSkipping() {
     var queue = PeakSoundQueue()
     queue.add((1...10).map { (ping, enter($0)) })
@@ -86,11 +88,9 @@ final class PeakSoundQueueTests: XCTestCase {
         XCTAssertGreaterThan(gap, 1.9, "at the natural pace: rung down")
       }
     }
-    XCTAssertTrue(quick.first ?? false, "hurrying early")
-    XCTAssertFalse(quick.last ?? true, "settled at the end")
+    XCTAssertTrue(quick.first ?? false, "hurrying at once")
     XCTAssertTrue(quick.split(separator: false).dropLast().allSatisfy { (2...5).contains($0.count) })
-    XCTAssertLessThanOrEqual(starts.last!.at, PeakSoundQueue.late + 0.01, "none later than 12 s")
-    // Well behind, runs of up to 5, mostly 2 or 3, each followed by one at the natural pace.
+    // Runs of up to 5, mostly 2 or 3, each followed by one at the natural pace.
     var seed: UInt64 = 7
     var busy = PeakSoundQueue(random: {
       seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
@@ -101,10 +101,9 @@ final class PeakSoundQueueTests: XCTestCase {
     XCTAssertEqual(many.count, 40, "none skipped")
     let busyRuns = many.dropFirst().map(\.start.quick).split(separator: false).map(\.count)
     XCTAssertTrue(busyRuns.allSatisfy { (1...5).contains($0) })
-    XCTAssertTrue(busyRuns.contains { $0 >= 4 }, "longer runs, well behind")
+    XCTAssertTrue(busyRuns.contains { $0 >= 4 }, "longer runs, sometimes")
     XCTAssertGreaterThan(busyRuns.filter { $0 <= 3 }.count, busyRuns.filter { $0 >= 4 }.count, "mostly 2 or 3")
-    XCTAssertEqual(PeakSoundQueue.quickRun(0.9, wellBehind: false), 3)
-    XCTAssertEqual(PeakSoundQueue.quickRun(0.9, wellBehind: true), 5)
+    XCTAssertEqual([0.1, 0.5, 0.8, 0.9].map(PeakSoundQueue.quickRun), [2, 3, 4, 5])
     // Four in and four out hurry early too.
     var eight = PeakSoundQueue()
     eight.add((1...4).map { (ping, enter($0)) } + (5...8).map { (back, leave($0)) })
@@ -117,13 +116,24 @@ final class PeakSoundQueueTests: XCTestCase {
     XCTAssertEqual(run[2].at - run[1].at, 0.5, accuracy: 0.01, "a quick one at half of 1 s, at its rate")
   }
 
-  /// Three new labels and three gone never hurry: ping, return, in turn, at the natural pace.
-  func testThreeInAndThreeOutAtTheNaturalPace() {
-    var queue = PeakSoundQueue(random: { 0.5 })
-    queue.add([(ping, enter(1)), (ping, enter(2)), (ping, enter(3)), (back, leave(4)), (back, leave(5)), (back, leave(6))])
-    let starts = played(&queue)
-    XCTAssertEqual(starts.map { ($0.start.event.enter ? "+" : "-") + "\($0.start.event.label)" }, ["+1", "-4", "+2", "-5", "+3", "-6"])
-    XCTAssertFalse(starts.contains { $0.start.quick })
+  /// Two pings waiting play at the quick spacing, and one on its own rings out; so does one that comes after the last
+  /// has rung down, though a run was under way. One that comes while another rings is quick. (Up to 1.8.0's trial,
+  /// three new labels at once rang out one after another.)
+  func testTwoPingsWaitingPlayQuickAndOneRingsOut() {
+    var queue = PeakSoundQueue(random: { 0.5 })  // the rate 1, runs of 3
+    queue.add([(ping, enter(1)), (ping, enter(2))])
+    let two = played(&queue)
+    XCTAssertEqual(two.map(\.start.quick), [false, true])
+    XCTAssertTrue(PeakSoundQueue.quickSonar.contains(two[1].at - two[0].at))
+    queue.add([(ping, enter(3))])
+    let alone = played(&queue, from: 10)
+    XCTAssertEqual(alone.map(\.at), [10])
+    XCTAssertEqual(alone.map(\.start.quick), [false], "on its own: rings out, its light the natural one")
+    // One more while it rings: quick.
+    queue.add([(ping, enter(4))])
+    let soon = played(&queue, from: 10.3)
+    XCTAssertEqual(soon.map(\.start.quick), [true])
+    XCTAssertTrue(PeakSoundQueue.quickSonar.contains(soon[0].at - 10), "\(soon[0].at - 10)")
   }
 
   /// A sound plays only if its reason holds at its turn: an enter while its label shows, a leave while it's still
@@ -134,7 +144,7 @@ final class PeakSoundQueueTests: XCTestCase {
     // Label 3 comes back before its turn, label 2 leaves before its turn.
     let starts = played(&queue) { $0 != self.enter(2) && $0 != self.leave(3) }
     XCTAssertEqual(starts.map(\.start.event.label), [1, 4])
-    XCTAssertEqual(starts.map(\.at), [0, 2.0], "the next's time from the last that played")
+    XCTAssertEqual(starts.last?.at ?? 0, 0.725, accuracy: 1e-9, "the next's time from the last that played, quick")
     var other = PeakSoundQueue()
     other.add([(ping, enter(5))])
     XCTAssertEqual(other.start(now: 0) { _ in false }.dropped, [enter(5)])

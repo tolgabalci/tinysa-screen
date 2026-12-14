@@ -251,9 +251,45 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertEqual(lit.suffix(2).map(\.1), [false, false], "at once, the usual way")
   }
 
+  /// Labels leaving play no sound for now, with Sonar or other sounds: those that go together fade out together at
+  /// once, the standard way, nothing queued for them, and a ping still ringing as its label goes rings on.
+  func testLabelsLeavingFadeTogetherAtOnceWithNoSound() {
+    var played: [String] = []
+    var faded: [(Int, LabelWash?)] = []
+    Preferences.peakSounds = true
+    for kind in ["sonar", "other"] {
+      let sounds = PeakSounds()
+      sounds.play = { played.append(($0.event.enter ? "+" : "-") + "\($0.event.label)") }
+      sounds.fades = { faded.append(($0, $1)) }
+      sounds.washes = { _, _ in }
+      Preferences.defaults.set(kind, forKey: Preferences.Key.peakSoundKind)
+      Preferences.defaults.set("Pop", forKey: Preferences.Key.peakEnterSound)
+      Preferences.defaults.set("Tink", forKey: Preferences.Key.peakLeaveSound)
+      XCTAssertFalse(sounds.timesFades, "\(kind): no fade waits for a sound")
+      (played, faded) = ([], [])
+      sounds.picture(entered: [1], gone: [])
+      XCTAssertEqual(played, ["+1"])
+      let three = [3, 4, 5].map { NewLabels.Gone(id: $0, column: 100 * $0, time: nil, at: Date()) }
+      sounds.picture(entered: [], left: three)
+      XCTAssertEqual(faded.map(\.0), [3, 4, 5], "\(kind): together, at once")
+      XCTAssertTrue(faded.allSatisfy { $0.1 == nil }, "\(kind): the standard fade")
+      XCTAssertEqual(sounds.waiting, 0, "\(kind): no leave sound queued")
+      sounds.picture(entered: [], left: [NewLabels.Gone(id: 1, column: 100, time: nil, at: Date())])
+      XCTAssertEqual(faded.last?.0, 1)
+      XCTAssertNil(faded.last?.1, "its ping not cut short: no ending, the standard fade")
+      XCTAssertEqual(played, ["+1"], "\(kind): no sound as labels leave")
+      sounds.stopWatching()
+    }
+    Preferences.defaults.removeObject(forKey: Preferences.Key.peakEnterSound)
+    Preferences.defaults.removeObject(forKey: Preferences.Key.peakLeaveSound)
+    Preferences.defaults.removeObject(forKey: Preferences.Key.peakSoundKind)
+  }
+
   /// With a leave sound that isn't the sonar's, a label leaving fades from full over a constant 2 s as its sound
   /// starts, however long the sound; a new label's light runs its usual course.
   func testAnotherLeaveSoundFadesInTwoSeconds() {
+    PeakSounds.leavesSound = true  // the leave sounds, for when they come back
+    defer { PeakSounds.leavesSound = false }
     var faded: [(Int, LabelWash?)] = []
     var lit: [(Int, LabelWash?)] = []
     func sounding() -> PeakSounds {
@@ -288,6 +324,8 @@ final class PeakSoundsTests: XCTestCase {
   /// A label that leaves the graph while its ping rings: the ping is cut at once and the label fades over its ending,
   /// its leave: no return. One that leaves still waiting for its ping: no sound, and it fades at once.
   func testAPingCutShortAndALabelLeavingBeforeItsPing() {
+    PeakSounds.leavesSound = true  // the leave sounds, for when they come back
+    defer { PeakSounds.leavesSound = false }
     let sounds = PeakSounds()
     var played: [Int] = []
     var leftOut: [Int] = []
@@ -316,6 +354,8 @@ final class PeakSoundsTests: XCTestCase {
   /// A label leaving waits for its return, which follows its ping; with no leave sound, or Peak sounds off, it fades at
   /// once, and a new label lights at once.
   func testALeaveWaitsItsTurnAndEachRoleFollowsItsOwnSound() {
+    PeakSounds.leavesSound = true  // the leave sounds, for when they come back
+    defer { PeakSounds.leavesSound = false }
     let sounds = PeakSounds()
     var played: [String] = []
     var faded: [Int] = []

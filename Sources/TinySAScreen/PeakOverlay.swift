@@ -274,6 +274,7 @@ final class PeakOverlay {
   @discardableResult
   func startFade(_ id: Int, _ shape: LabelWash? = nil, age: TimeInterval = 0) -> Bool {
     guard ghosts[id] != nil else { return false }
+    guard !gaveWay.contains(id) else { return true }  // its quick fade keeps its course
     ghosts[id]?.fade = (clock() - age, shape ?? Self.fade())
     return true
   }
@@ -560,8 +561,8 @@ final class PeakOverlay {
             }
           } ?? [])
         if spot.covers(peakTops, gap: CGFloat(PeakLabels.labelGap) * scale) {
-          gaveWay.insert(id)
           startFade(id, Self.fade(lasting: Self.givingWay))
+          gaveWay.insert(id)
         } else {
           taken.append(spot)
         }

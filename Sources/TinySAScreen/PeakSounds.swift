@@ -4,8 +4,8 @@ import AppKit
 import TinySAKit
 
 /// The peaks' sounds (Settings › Peaks › Peak sounds, Volume, Peak enter sound and Peak leave sound): every label that
-/// comes on the live picture plays the enter sound and every one that goes the leave sound, never in Replay or a
-/// recording, when and how decided by `PeakSoundQueue`, at the chosen volume (`PeakSoundVolume`) under the Mac's own.
+/// comes on the live picture plays the enter sound and every one that goes the leave sound (for now only one taken away
+/// by hand: `leavesSound`), never in Replay or a recording, when and how decided by `PeakSoundQueue`, at the chosen volume (`PeakSoundVolume`) under the Mac's own.
 ///
 /// The sounds are the ones `Resources/Sounds/sounds.json` lists (`PeakSoundList`): the Mac's own, read from its sound
 /// files by name, and the app's own beside it, a sound with versions playing one of them each time.
@@ -232,7 +232,12 @@ final class PeakSounds {
   /// Whether new labels' washes wait for their sounds: Peak sounds on, with an enter sound that plays.
   var timesWashes: Bool { Preferences.peakSounds && Self.queued(Preferences.enterSound) != nil }
   /// Whether leaving labels' fades wait for their sounds: Peak sounds on, with a leave sound that plays.
-  var timesFades: Bool { Preferences.peakSounds && Self.queued(Preferences.leaveSound) != nil }
+  var timesFades: Bool { Self.leavesSound && Preferences.peakSounds && Self.queued(Preferences.leaveSound) != nil }
+
+  /// Whether a label leaving the graph plays the leave sound. Off for a trial in 1.8.0: labels leaving fade out at
+  /// once, together, as with Peak sounds off, and a ping still ringing as its label leaves rings on. The leave sound
+  /// stays in Settings, and a label taken away by hand plays it. (The tests turn it on for the leave sounds' own.)
+  static var leavesSound = false
 
   /// The ending of a ping cut short, made from the ping where it's cut (`from`, a frame of its buffer): the ping
   /// breaking up. One function, so another ending can take its place, and how long it lasts.
@@ -258,9 +263,9 @@ final class PeakSounds {
     } else {
       for id in entered { washes?(id, nil) }
     }
-    let leave = Self.queued(Preferences.leaveSound)
+    let leave = Self.leavesSound ? Self.queued(Preferences.leaveSound) : nil
     for label in left {
-      if let cut = queue.cut(label.id, now: now, ending: Self.ending) {
+      if Self.leavesSound, let cut = queue.cut(label.id, now: now, ending: Self.ending) {
         fades?(label.id, end(cut))  // its ending is its leave
       } else if queue.removeEnter(of: label.id) {
         leftOut?(label.id)  // left before its sound: none, gone at once

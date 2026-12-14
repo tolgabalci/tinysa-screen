@@ -6,10 +6,10 @@ import XCTest
 @testable import TinySAKit
 @testable import TinySAScreen
 
-/// Labels leaving keep their piece of the held line until they're gone, fading together, however long they wait for
-/// their sound: with a 10 s peak hold on a real reader's recordings, the sonar on, the queue run on the recording's own
-/// clock (no sound played, no real wait), every label leaving drawn has its piece at its opacity, and no sound waits
-/// past the catch-up's bound. `scripts/scenarios.sh leaving-replay`, the GIFs in TINYSA_SCREEN_SIGNALS (a reader's
+/// Labels leaving keep their piece of the held line until they're gone, fading together (at once while leaving plays
+/// no sound, `PeakSounds.leavesSound`, else with their sound): with a 10 s peak hold on a real reader's recordings,
+/// the sonar on, the queue run on the recording's own clock (no sound played, no real wait), every label leaving drawn
+/// has its piece at its opacity. `scripts/scenarios.sh leaving-replay`, the GIFs in TINYSA_SCREEN_SIGNALS (a reader's
 /// raw recordings), pictures of the busiest moment into TINYSA_SCREEN_TEST_PICTURES.
 @MainActor
 final class LeavingLinesReplayTests: XCTestCase {
@@ -73,13 +73,15 @@ final class LeavingLinesReplayTests: XCTestCase {
         hold.add(snapshot, at: start.addingTimeInterval(time), labels: scale)
         view.show(image)
         let changes = view.showPeaks(
-          hold.state, at: start.addingTimeInterval(time), waits: true, leavesWait: true)
+          hold.state, at: start.addingTimeInterval(time), waits: true, leavesWait: PeakSounds.leavesSound)
         var events: [(PeakSoundQueue.Sound, PeakSoundQueue.Event)] = changes.entered.map {
           (ping, PeakSoundQueue.Event(label: $0, enter: true))
         }
         for label in changes.left {
           left += 1
-          if queue.cut(label.id, now: now, ending: PeakSounds.ending) != nil {
+          if !PeakSounds.leavesSound {
+            view.startFade(label.id)  // no leave sound: at once, with those leaving with it
+          } else if queue.cut(label.id, now: now, ending: PeakSounds.ending) != nil {
             view.startFade(label.id, PeakSounds.light(enter: false, lasting: PeakSounds.ending))
           } else if queue.removeEnter(of: label.id) {
             view.startFade(label.id)
@@ -121,7 +123,6 @@ final class LeavingLinesReplayTests: XCTestCase {
           url.lastPathComponent, left, sounded, busiest, waits, missing, mismatched))
       XCTAssertGreaterThan(left, 10, url.lastPathComponent)
       XCTAssertEqual(mismatched, 0, "\(url.lastPathComponent): each piece a label's, at its opacity")
-      XCTAssertLessThanOrEqual(waits, PeakSoundQueue.late + 2.5, "\(url.lastPathComponent): the catch-up's bound")
     }
   }
 

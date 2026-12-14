@@ -7,11 +7,12 @@ import Foundation
 /// sooner than `run` after it started: a sound has finished as it ends, a sonar sound as it has rung down (its light
 /// settled, `Sound.finishes`).
 ///
-/// - Behind (a sound waiting would start more than `late` after its label came or went, at the natural pace), it
-///   catches up as sonar is heard: runs of 2 to 5 quick sounds (`quickRun`: mostly 2 or 3), then one at the natural
-///   pace, again and again, until none would be late. Three new labels and three gone never hurry. A quick sonar sound
-///   starts 0.55 to 0.9 s after the one before started, not waiting for it to ring down, and a quick other sound after
-///   half the one before's length, `run` at the least.
+/// - A sound waiting while another plays or waits catches up as sonar is heard: runs of 2 to 5 quick sounds
+///   (`quickRun`: mostly 2 or 3), each followed by one at the natural pace, again and again, until none waits. A
+///   quick sonar sound starts 0.55 to 0.9 s after the one before started, not waiting for it to ring down, and a quick
+///   other sound after half the one before's length, `run` at the least. A sound on its own rings out. Up to 1.8.0's
+///   trial of no leave sounds, it hurried only once a sound would start 12 s after its label came or went, so three
+///   new labels at once rang out one after another.
 /// - A sound plays only if its reason holds at its turn: an enter while its label shows, a leave while its label is
 ///   still gone. One left out leaves no gap.
 /// - Each play is nudged in pitch and level at random, never as the last, and a sound with versions plays one at
@@ -93,16 +94,12 @@ public struct PeakSoundQueue {
   public static let voices = 4
   /// The least time between two sounds' starts.
   public static let run: TimeInterval = 0.25
-  /// How late a sound may start after its label came or went, at the natural pace, before the queue catches up.
-  public static let late: TimeInterval = 12
   /// How soon a quick sonar sound starts after the one before started.
   public static let quickSonar: ClosedRange<TimeInterval> = 0.55...0.9
-  /// How many quick sounds a run of them has, from a number at random (0 up to 1): mostly 2 or 3, and 4 or 5 only well
-  /// behind (a sound waiting would come more than `late` past `late`). A sound at the natural pace follows each run, so
-  /// it's never all quick.
-  public static func quickRun(_ random: Double, wellBehind: Bool) -> Int {
-    guard wellBehind else { return random < 0.5 ? 2 : 3 }
-    return random < 0.35 ? 2 : random < 0.7 ? 3 : random < 0.85 ? 4 : 5
+  /// How many quick sounds a run of them has, from a number at random (0 up to 1): mostly 2 or 3, sometimes 4 or 5. A
+  /// sound at the natural pace follows each run, so it's never all quick.
+  public static func quickRun(_ random: Double) -> Int {
+    random < 0.35 ? 2 : random < 0.7 ? 3 : random < 0.85 ? 4 : 5
   }
 
   /// The nudges, at most: the playback rate by this share either way, and the level down by this many decibels.
@@ -133,27 +130,6 @@ public struct PeakSoundQueue {
 
   /// How many sounds wait.
   public var waitingCount: Int { enters.count + leaves.count }
-
-  /// Whether a sound waiting would start more than `late` after its label came or went, the rest played at the
-  /// natural pace from the last sound's start, in their order.
-  public var isBehind: Bool { lateness > 0 }
-
-  /// How much later than `late` the latest sound waiting would start, at the natural pace: 0 when none would be late.
-  public var lateness: TimeInterval {
-    guard let last else { return 0 }
-    var time = max(last.at + Self.run, last.finish)
-    var (enters, leaves) = (self.enters, self.leaves)
-    var (lastEnter, batch) = (last.start.event.enter, self.batch)
-    var most = 0.0
-    while !enters.isEmpty || !leaves.isEmpty {
-      let enterNext = batch || !lastEnter
-      let next = enterNext && !enters.isEmpty || leaves.isEmpty ? enters.removeFirst() : leaves.removeFirst()
-      most = max(most, time - next.at - Self.late)
-      (lastEnter, batch) = (next.event.enter, false)
-      time += max(Self.run, next.sound.pace)
-    }
-    return most
-  }
 
   /// Events' sounds, in the order they happened at `at`, every one kept.
   public mutating func add(_ sounds: [(Sound, Event)], at: TimeInterval = 0) {
@@ -186,7 +162,10 @@ public struct PeakSoundQueue {
     playing[voice]?.finish = now + ending
     playing[voice]?.start.sonar = nil  // its ending plays: cut once
     let start = ringing.start
-    if last?.start == start { last?.finish = now + ending }
+    if last?.start == start {
+      last?.finish = now + ending
+      quickLeft = 0  // the next waits for the ending, quick or not
+    }
     return Cut(
       sound: start.sound, voice: voice, version: start.version, position: (now - ringing.at) * start.rate,
       rate: start.rate, quick: start.quick)
@@ -213,7 +192,7 @@ public struct PeakSoundQueue {
     return next
   }
 
-  /// Whether the next sound plays quick: in a run of quick ones, while behind (judged as the one before started).
+  /// Whether the next sound plays quick: in a run of quick ones, the one before still playing.
   private var quickNext: Bool { quickLeft > 0 }
 
   /// When the next sound waiting may start, nil for none waiting.
@@ -240,7 +219,7 @@ public struct PeakSoundQueue {
   public mutating func start(now: TimeInterval, holds: (Event) -> Bool = { _ in true }) -> Turn {
     var turn = Turn()
     while let due = nextStart, due <= now + 0.001 {
-      let quick = quickNext
+      let quick = quickNext && (last.map { now < $0.finish } ?? false)
       guard let (sound, event, _) = takeNext() else { break }
       batch = false
       guard holds(event) else {
@@ -280,15 +259,8 @@ public struct PeakSoundQueue {
     let length = sound.durations.isEmpty ? 0 : sound.durations[min(version, sound.durations.count - 1)]
     last = (now, now + finish / nudge.rate, length / nudge.rate, start)
     playing[voice] = (now, now + finish / nudge.rate, start)
-    // Catching up, judged again as each sound starts: after one at the natural pace, a run of quick ones.
-    let behind = lateness
-    if behind <= 0 {
-      quickLeft = 0
-    } else if quick {
-      quickLeft -= 1
-    } else {
-      quickLeft = Self.quickRun(random(), wellBehind: behind > Self.late)
-    }
+    // Catching up, as each sound starts: after one at the natural pace, a run of quick ones for any that come to wait.
+    quickLeft = quick ? quickLeft - 1 : Self.quickRun(random())
     quickGap = Self.quickSonar.lowerBound + random() * (Self.quickSonar.upperBound - Self.quickSonar.lowerBound)
     if waitingCount == 0 { batch = true }
     return start
