@@ -20,7 +20,7 @@ struct DecayRule: Equatable {
   private(set) var pending = false
 
   /// A look, as the settings change, a program lets go, a set-up ends or the tinySA is found: what to do. The first
-  /// only notes it (the check at launch offers what differs).
+  /// only notes it (the first find of a launch then applies the rule: `AppDelegate.analyzerFound`).
   mutating func look(hidden: Bool, markers: Bool) -> Step {
     guard let acted else {
       done(hidden: hidden, markers: markers)

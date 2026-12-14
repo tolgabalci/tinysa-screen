@@ -570,8 +570,9 @@ holds a new level for as many sweeps as its DECAY setting says (20 after a reset
 and beside a 10-second one it would outlast it. DECAY is set only on the tinySA. Hidden, Trace 2 stays in Max Decay
 (TRACE › TRACE 2 › ENABLE off), so programs still read it (`data 1`), and showing it again starts nothing over. A Peak
 hold time of 1 minute or more, Until Cleared, or Peaks › None shows it again. tinySA Screen hides or shows it as you
-change these, and says so over the picture, while the tinySA is on USB, no program holds it, and Trace 2 is in Max Decay
-and checked in Settings › Recommended Setup. Reset, the check at launch and programs' set-ups go by the same rule.
+change these and as it finds the tinySA, and says so over the picture, while the tinySA is on USB, no program holds it,
+and Trace 2 is in Max Decay and checked in Settings › Recommended Setup, so the check at launch never asks about it.
+Reset and programs' set-ups go by the same rule.
 
 **Max Decay** in the title bar (⌘D), left of Waterfall, shows or hides Max Decay's trace in one click: Trace 2, or Trace
 3 while Peaks has tinySA Markers. It's pressed in while the trace shows, and follows the tinySA, so a trace turned on or

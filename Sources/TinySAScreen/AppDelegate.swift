@@ -80,6 +80,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var leaveHeldTraceOff = false
   /// A look at the rule asked for: once the settings written together (Peaks' choice and Peak hold) have all changed.
   private var decayRuleDue = false
+  /// Max Decay's trace put as the rule has it as the tinySA was first found this launch (`analyzerFound`).
+  private var decaySetThisRun = false
   /// Other programs' requests (the command line, scripts, AI agents), through the control socket.
   private var automation: Automation!
   private var control: ControlServer?
@@ -5151,13 +5153,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
           self.view.flash("Made Trace 1 live for Peak hold.")
         }
         self.followTraceOne()
-        // A hold on Trace 3 from before 1.7.0 moved first, and the rule acted on if it waited for the tinySA: the check
-        // at launch goes by them.
+        // A hold on Trace 3 from before 1.7.0 moved first. Then Max Decay's trace as the rule has it: at the first find
+        // of a launch the window hides or shows it itself, said over the picture as its switch says it, so the check
+        // at launch never asks (1.8.0: it asked to hide a Trace 2 shown under a 30 s hold). At a later find, the rule
+        // acted on if it waited for the tinySA. The check at launch goes by them.
+        let first = !self.decaySetThisRun
+        self.decaySetThisRun = true
         self.moveMarkersHold { [weak self] in
-          self?.followDecayRule {
+          let then: () -> Void = { [weak self] in
             self?.offerSetUp()
             self?.foundSetUpOpen = false  // its question, if any, keeps the gate shut until it's answered
           }
+          if first { self?.applyDecayRule(announce: true, then: then) } else { self?.followDecayRule(then: then) }
         }
       }
     }
@@ -5181,13 +5188,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     setupCheckedThisRun = true
     // Max Decay hidden while peaks are kept for under a minute is as recommended: not offered to be shown, nor hidden
-    // with a longer hold.
+    // with a longer hold. Its trace in Max Decay shown or hidden otherwise is the window's to set, never asked.
+    let kept = traces.keptTrace()
     let found = AnalyzerSetup.differences(
-      setupKeeper.state, items: Preferences.setupItems, keeping: traces.keptTrace(),
-      ownMarkers: Preferences.analyzerMarkers, hidingDecay: decayHidden)
+      setupKeeper.state, items: Preferences.setupItems, keeping: kept, ownMarkers: Preferences.analyzerMarkers,
+      hidingDecay: decayHidden)
     // An attenuation set by hand to 0 dB (not the hold's own) goes on AUTO without asking: the least attenuation, so
     // AUTO can only add protection, and the hold then sets what the signals need.
-    let (automatic, differences) = Self.launchCheck(found, checkOn: Preferences.checkSetupAtLaunch)
+    let (automatic, differences) = Self.launchCheck(
+      found, checkOn: Preferences.checkSetupAtLaunch, state: setupKeeper.state, keeping: kept)
     if !automatic.isEmpty { attenuationOnAutoAtLaunch() }
     guard !differences.isEmpty else {
       launchCheckOpen = false
@@ -5234,12 +5243,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The check at launch's differences split: what's put right without asking (an attenuation set by hand to 0 dB,
   /// which `AnalyzerSetup.differences` lists only when it isn't the attenuation hold's own and Attenuation: Auto is
   /// checked), and what's asked about. An attenuation set by hand above 0 dB, or one not read, is never among them.
-  /// With the check at launch off (Don't ask again), nothing either way.
-  nonisolated static func launchCheck(_ differences: [AnalyzerSetup.Difference], checkOn: Bool = true)
-    -> (automatic: [AnalyzerSetup.Difference], asked: [AnalyzerSetup.Difference])
-  {
+  /// Max Decay's trace (`AnalyzerTraces.decayTrace`, `kept`) shown or hidden in Max Decay, as `state` has it, is
+  /// neither: the window hides or shows it as the rule has it, as the tinySA is found and as Peak hold time changes
+  /// (`applyDecayRule`). That trace in another mode, or off with CALC OFF, is asked about. With the check at launch off
+  /// (Don't ask again), nothing either way.
+  nonisolated static func launchCheck(
+    _ differences: [AnalyzerSetup.Difference], checkOn: Bool = true, state: AnalyzerSetup.State? = nil,
+    keeping kept: Int? = nil
+  ) -> (automatic: [AnalyzerSetup.Difference], asked: [AnalyzerSetup.Difference]) {
     guard checkOn else { return ([], []) }
-    return (differences.filter { $0.item == .attenuation }, differences.filter { $0.item != .attenuation })
+    let n = AnalyzerTraces.decayTrace(keeping: kept)
+    let windowsOwn: AnalyzerSetup.Item? =
+      state?.traces?[n].mode == .maxDecay ? AnalyzerSetup.Item.traces[n - 1] : nil
+    return (
+      differences.filter { $0.item == .attenuation },
+      differences.filter { $0.item != .attenuation && $0.item != windowsOwn }
+    )
   }
 
   /// The check at launch puts an attenuation set by hand to 0 dB on AUTO, as Recommended Setup has it: `attenuate auto`
