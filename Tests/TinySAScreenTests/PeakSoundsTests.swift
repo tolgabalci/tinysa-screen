@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import XCTest
 
@@ -196,6 +197,37 @@ final class PeakSoundsTests: XCTestCase {
     return 20 * log10(Double(most))
   }
 
+  /// Every sound but the sonar's is evened, each at most -20 LUFS at its loudest moment and never over -1 dBTP, by a
+  /// gain in its samples (sounds.json); none goes over full scale. Whoosh, Soft Pop Out and Woodblock are files evened
+  /// through a limiter, so theirs is 0. The sonar's have none.
+  func testEverySoundButTheSonarsIsEvened() {
+    XCTAssertEqual(PeakSounds.list.sound(named: "Frog")?.gain ?? 0, 11.1, accuracy: 1e-9)
+    XCTAssertEqual(PeakSounds.list.sound(named: "Two-Tone Up")?.gain ?? 0, -9.7, accuracy: 1e-9)
+    XCTAssertEqual(PeakSounds.list.sound(named: "Hero")?.gain ?? 0, -2.0, accuracy: 1e-9)
+    XCTAssertTrue(
+      PeakSounds.list.sounds.filter { $0.sonar != nil }.allSatisfy { $0.gain == nil }, "the sonar's as made")
+    XCTAssertEqual(PeakSounds.list.sounds.filter { $0.gain != nil }.count, 44, "the others, but those already even")
+    for name in ["Whoosh", "Soft Pop Out", "Woodblock"] {
+      XCTAssertNil(PeakSounds.list.sound(named: name)?.gain, "\(name): its file evened")
+      XCTAssertEqual(Self.peak(of: name), -1.4, accuracy: 0.6, "\(name): the evened file, limited")
+    }
+    for sound in PeakSounds.list.sounds where sound.sonar == nil {
+      XCTAssertLessThan(Self.peak(of: sound.name), 0, "\(sound.name): under full scale after its gain")
+    }
+    // Frog's gain in its samples: 11.1 dB over its file.
+    let frog = PeakSounds.files(of: "Frog")[0]
+    var most: Float = 0
+    if let file = try? AVAudioFile(forReading: frog),
+      let read = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+      (try? file.read(into: read)) != nil, let channels = read.floatChannelData
+    {
+      for c in 0..<Int(read.format.channelCount) {
+        for i in 0..<Int(read.frameLength) { most = max(most, abs(channels[c][i])) }
+      }
+    }
+    XCTAssertEqual(Self.peak(of: "Frog") - 20 * log10(Double(most)), 11.1, accuracy: 0.3)
+  }
+
   /// Every sound listed reads, the Mac's from their files, each version with its length, and the sonar ping is sonar.
   func testEverySoundReads() {
     for sound in PeakSounds.list.sounds {
@@ -349,10 +381,10 @@ final class PeakSoundsTests: XCTestCase {
       Preferences.defaults.set(leave, forKey: Preferences.Key.peakLeaveSound)
     }
     Preferences.peakSounds = true
-    // Each sound's loud part, as measured: Submarine's 12 dB down at 0.29 s, a short sound's at the least, 0.15 s.
+    // Each sound's loud part, as measured: Submarine's 12 dB down at 0.29 s, Whoosh's at 0.21.
     XCTAssertEqual(PeakSounds.strike(of: "Submarine"), 0.29, accuracy: 0.03)
     XCTAssertEqual(PeakSounds.strike(of: "Glass"), 0.26, accuracy: 0.03)
-    XCTAssertEqual(PeakSounds.strike(of: "Whoosh"), PeakSounds.strikeAtLeast, accuracy: 0.01)
+    XCTAssertEqual(PeakSounds.strike(of: "Whoosh"), 0.21, accuracy: 0.02, "its evened file")
     // A sonar ping's, its version's first fall of 12 dB, as a return would swell in: 0.21 to 0.54 s, not where its
     // rippling echo stays under (0.54 s for every version, the latest).
     let pings = (0..<8).map { PeakSounds.strike(of: "Sonar", version: $0) }

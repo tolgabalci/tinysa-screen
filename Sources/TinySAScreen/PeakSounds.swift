@@ -82,9 +82,27 @@ final class PeakSounds {
       return read
     }
     guard problem == nil, out.frameLength > 0 else { return nil }
+    // Its sound's gain (`PeakSoundList.Sound.gain`), evening it with the others: in the samples, as a player's volume
+    // only ever turns a sound down.
+    if let gain = gains[url], gain != 0, let channels = out.floatChannelData {
+      var scale = Float(pow(10, gain / 20))
+      for c in 0..<Int(out.format.channelCount) {
+        vDSP_vsmul(channels[c], 1, &scale, channels[c], 1, vDSP_Length(out.frameLength))
+      }
+    }
     buffers[url] = out
     return out
   }
+
+  /// Each file's gain, by its sound's (`PeakSoundList.Sound.gain`).
+  private static let gains: [URL: Double] = {
+    var gains: [URL: Double] = [:]
+    for sound in list.sounds {
+      guard let gain = sound.gain else { continue }
+      for url in findFiles(of: sound.name) { gains[url] = gain }
+    }
+    return gains
+  }()
 
   /// A sound as the queue takes it: its name, whether it's sonar, how long each version lasts, and when each has
   /// finished: a sonar sound as it has rung down (its light settled, `curve` at 0), the others as they end. Worked out

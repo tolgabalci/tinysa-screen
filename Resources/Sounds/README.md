@@ -6,7 +6,9 @@ short CAF file, dedicated to the public domain by its author under [CC0
 roles it's offered for (enter, leave or both). To add one, put its file here, named as Settings should show it, and give
 it a line in `sounds.json` with its roles, the group Settings lists it under, author, source and URL, among its group's
 in the order they're listed. The sonar's pings and returns, each with versions played one at random each time, are in
-`Sonar`, listed first in each pop-up.
+`Sonar`, listed first in each pop-up. Every other sound, the Mac's included, has a `gain` in `sounds.json` (none
+for 0) that evens its loudness with the others: at most -20 LUFS at its loudest moment (EBU R128 momentary maximum),
+never over -1 dBTP. The sonar's play as they were made.
 
 | Sound | Group | Offered for | Author | Source | Licence |
 | --- | --- | --- | --- | --- | --- |
@@ -52,9 +54,9 @@ in the order they're listed. The sonar's pings and returns, each with versions p
 | High Click | Clicks and Taps | enter and leave | Robin Lamb | [UI Sound Effects (click_2.wav)](https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Soft Click | Clicks and Taps | enter and leave | Robin Lamb | [UI Sound Effects (click_3.wav)](https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Low Click | Clicks and Taps | enter and leave | Robin Lamb | [UI Sound Effects (click_4.wav)](https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| Woodblock | Clicks and Taps | enter and leave | hollandm | [Freesound](https://freesound.org/people/hollandm/sounds/692828/) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| Woodblock | Clicks and Taps | enter and leave | hollandm | [Freesound](https://freesound.org/people/hollandm/sounds/692828/), evened in loudness and limited for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Deep Tap Up | Clicks and Taps | enter | Nightflame | [Freesound](https://freesound.org/people/Nightflame/sounds/422516/) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Deep Tap Down | Clicks and Taps | leave | Nightflame | [Freesound](https://freesound.org/people/Nightflame/sounds/422515/) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Soft Pop In | Clicks and Taps | enter | Froey_ | [Freesound](https://freesound.org/people/Froey_/sounds/760369/) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| Soft Pop Out | Clicks and Taps | leave | Froey_ | [Freesound](https://freesound.org/people/Froey_/sounds/760370/) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| Whoosh | Clicks and Taps | enter and leave | BaggoNotes | [Freesound](https://freesound.org/people/BaggoNotes/sounds/721505/) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| Soft Pop Out | Clicks and Taps | leave | Froey_ | [Freesound](https://freesound.org/people/Froey_/sounds/760370/), evened in loudness and limited for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| Whoosh | Clicks and Taps | enter and leave | BaggoNotes | [Freesound](https://freesound.org/people/BaggoNotes/sounds/721505/), evened in loudness and limited for tinySA Screen | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |

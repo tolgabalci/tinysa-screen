@@ -168,6 +168,7 @@
         "enter",
         "leave"
       ],
+      "gain": -2.0,
       "author": "Robin Lamb",
       "source": "UI Sound Effects (chimes.wav)",
       "url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
@@ -181,6 +182,7 @@
         "enter",
         "leave"
       ],
+      "gain": -9.6,
       "author": "Robin Lamb",
       "source": "UI Sound Effects (ding_deep.wav)",
       "url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
@@ -194,6 +196,7 @@
         "enter",
         "leave"
       ],
+      "gain": 1.1,
       "author": "Qvantor",
       "source": "Freesound",
       "url": "https://freesound.org/people/Qvantor/sounds/878254/",
@@ -207,6 +210,7 @@
         "enter",
         "leave"
       ],
+      "gain": 4.3,
       "author": "Qvantor",
       "source": "Freesound",
       "url": "https://freesound.org/people/Qvantor/sounds/878247/",
@@ -220,6 +224,7 @@
         "enter",
         "leave"
       ],
+      "gain": 0.6,
       "author": "hans",
       "source": "Freesound",
       "url": "https://freesound.org/people/hans/sounds/107785/",
@@ -233,6 +238,7 @@
         "enter",
         "leave"
       ],
+      "gain": -0.8,
       "author": "Unicornaphobist",
       "source": "Freesound",
       "url": "https://freesound.org/people/Unicornaphobist/sounds/262958/",
@@ -246,6 +252,7 @@
         "enter",
         "leave"
       ],
+      "gain": -0.5,
       "author": "Kenney",
       "source": "Kenney Interface Sounds (glass_001.ogg)",
       "url": "https://kenney.nl/assets/interface-sounds",
@@ -272,6 +279,7 @@
         "enter",
         "leave"
       ],
+      "gain": -0.6,
       "author": "Kenney",
       "source": "Kenney Interface Sounds (glass_003.ogg)",
       "url": "https://kenney.nl/assets/interface-sounds",
@@ -285,6 +293,7 @@
         "enter",
         "leave"
       ],
+      "gain": -0.1,
       "author": "Kenney",
       "source": "Kenney Interface Sounds (glass_005.ogg)",
       "url": "https://kenney.nl/assets/interface-sounds",
@@ -311,6 +320,7 @@
         "enter",
         "leave"
       ],
+      "gain": -7.8,
       "author": "Kenney",
       "source": "Kenney Interface Sounds (glass_004.ogg)",
       "url": "https://kenney.nl/assets/interface-sounds",
@@ -324,6 +334,7 @@
         "enter",
         "leave"
       ],
+      "gain": 7.0,
       "author": "LilMati",
       "source": "Freesound",
       "url": "https://freesound.org/people/LilMati/sounds/702806/",
@@ -337,6 +348,7 @@
         "enter",
         "leave"
       ],
+      "gain": -0.1,
       "author": "Kenney",
       "source": "Kenney Interface Sounds (drop_001.ogg)",
       "url": "https://kenney.nl/assets/interface-sounds",
@@ -350,6 +362,7 @@
         "enter",
         "leave"
       ],
+      "gain": 0.1,
       "author": "Kenney",
       "source": "Kenney Interface Sounds (drop_002.ogg)",
       "url": "https://kenney.nl/assets/interface-sounds",
@@ -363,6 +376,7 @@
         "enter",
         "leave"
       ],
+      "gain": 0.1,
       "author": "Kenney",
       "source": "Kenney Interface Sounds (drop_003.ogg)",
       "url": "https://kenney.nl/assets/interface-sounds",
@@ -376,6 +390,7 @@
         "enter",
         "leave"
       ],
+      "gain": -3.1,
       "author": "tsa05",
       "source": "Freesound",
       "url": "https://freesound.org/people/tsa05/sounds/634360/",
@@ -389,6 +404,7 @@
         "enter",
         "leave"
       ],
+      "gain": -0.9,
       "author": "tsa05",
       "source": "Freesound",
       "url": "https://freesound.org/people/tsa05/sounds/634359/",
@@ -401,6 +417,7 @@
       "roles": [
         "enter"
       ],
+      "gain": 1.2,
       "author": "Qvantor",
       "source": "Freesound",
       "url": "https://freesound.org/people/Qvantor/sounds/878253/",
@@ -413,6 +430,7 @@
       "roles": [
         "leave"
       ],
+      "gain": 1.3,
       "author": "Qvantor",
       "source": "Freesound",
       "url": "https://freesound.org/people/Qvantor/sounds/878252/",
@@ -425,6 +443,7 @@
       "roles": [
         "enter"
       ],
+      "gain": 4.3,
       "author": "Qvantor",
       "source": "Freesound",
       "url": "https://freesound.org/people/Qvantor/sounds/878240/",
@@ -438,6 +457,7 @@
         "enter",
         "leave"
       ],
+      "gain": 6.7,
       "author": "Robin Lamb",
       "source": "UI Sound Effects (dum.wav)",
       "url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
@@ -451,6 +471,7 @@
         "enter",
         "leave"
       ],
+      "gain": -0.1,
       "author": "Kenney",
       "source": "Kenney Interface Sounds (bong_001.ogg)",
       "url": "https://kenney.nl/assets/interface-sounds",
@@ -464,6 +485,7 @@
         "enter",
         "leave"
       ],
+      "gain": -6.4,
       "author": "dland",
       "source": "Freesound",
       "url": "https://freesound.org/people/dland/sounds/320181/",
@@ -477,6 +499,7 @@
         "enter",
         "leave"
       ],
+      "gain": -9.7,
       "author": "paep3nguin",
       "source": "Freesound",
       "url": "https://freesound.org/people/paep3nguin/sounds/388046/",
@@ -490,6 +513,7 @@
         "enter",
         "leave"
       ],
+      "gain": -9.6,
       "author": "paep3nguin",
       "source": "Freesound",
       "url": "https://freesound.org/people/paep3nguin/sounds/388047/",
@@ -503,6 +527,7 @@
         "enter",
         "leave"
       ],
+      "gain": -4.1,
       "author": "Kenney",
       "source": "Kenney Interface Sounds (maximize_008.ogg)",
       "url": "https://kenney.nl/assets/interface-sounds",
@@ -516,6 +541,7 @@
         "enter",
         "leave"
       ],
+      "gain": -7.5,
       "author": "Kenney",
       "source": "Kenney Interface Sounds (maximize_009.ogg)",
       "url": "https://kenney.nl/assets/interface-sounds",
@@ -528,6 +554,7 @@
       "roles": [
         "enter"
       ],
+      "gain": 14.8,
       "author": "PLukx",
       "source": "Freesound",
       "url": "https://freesound.org/people/PLukx/sounds/703285/",
@@ -540,6 +567,7 @@
       "roles": [
         "leave"
       ],
+      "gain": 15.8,
       "author": "PLukx",
       "source": "Freesound",
       "url": "https://freesound.org/people/PLukx/sounds/703286/",
@@ -553,6 +581,7 @@
         "enter",
         "leave"
       ],
+      "gain": -1.0,
       "author": "Robin Lamb",
       "source": "UI Sound Effects (click_1.wav)",
       "url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
@@ -579,6 +608,7 @@
         "enter",
         "leave"
       ],
+      "gain": -2.0,
       "author": "Robin Lamb",
       "source": "UI Sound Effects (click_3.wav)",
       "url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
@@ -592,6 +622,7 @@
         "enter",
         "leave"
       ],
+      "gain": 1.5,
       "author": "Robin Lamb",
       "source": "UI Sound Effects (click_4.wav)",
       "url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
@@ -617,6 +648,7 @@
       "roles": [
         "enter"
       ],
+      "gain": 5.5,
       "author": "Nightflame",
       "source": "Freesound",
       "url": "https://freesound.org/people/Nightflame/sounds/422516/",
@@ -629,6 +661,7 @@
       "roles": [
         "leave"
       ],
+      "gain": 5.9,
       "author": "Nightflame",
       "source": "Freesound",
       "url": "https://freesound.org/people/Nightflame/sounds/422515/",
@@ -641,6 +674,7 @@
       "roles": [
         "enter"
       ],
+      "gain": 9.8,
       "author": "Froey_",
       "source": "Freesound",
       "url": "https://freesound.org/people/Froey_/sounds/760369/",
@@ -686,7 +720,8 @@
       "roles": [
         "enter",
         "leave"
-      ]
+      ],
+      "gain": 11.1
     },
     {
       "name": "Funk",
@@ -695,7 +730,8 @@
       "roles": [
         "enter",
         "leave"
-      ]
+      ],
+      "gain": 0.4
     },
     {
       "name": "Glass",
@@ -704,7 +740,8 @@
       "roles": [
         "enter",
         "leave"
-      ]
+      ],
+      "gain": 2.7
     },
     {
       "name": "Hero",
@@ -713,7 +750,8 @@
       "roles": [
         "enter",
         "leave"
-      ]
+      ],
+      "gain": -2.0
     },
     {
       "name": "Morse",
@@ -722,7 +760,8 @@
       "roles": [
         "enter",
         "leave"
-      ]
+      ],
+      "gain": 4.6
     },
     {
       "name": "Ping",
@@ -731,7 +770,8 @@
       "roles": [
         "enter",
         "leave"
-      ]
+      ],
+      "gain": 6.2
     },
     {
       "name": "Pop",
@@ -740,7 +780,8 @@
       "roles": [
         "enter",
         "leave"
-      ]
+      ],
+      "gain": 9.0
     },
     {
       "name": "Purr",
@@ -749,7 +790,8 @@
       "roles": [
         "enter",
         "leave"
-      ]
+      ],
+      "gain": 8.6
     },
     {
       "name": "Submarine",
@@ -758,7 +800,8 @@
       "roles": [
         "enter",
         "leave"
-      ]
+      ],
+      "gain": 1.6
     },
     {
       "name": "Tink",
@@ -767,7 +810,8 @@
       "roles": [
         "enter",
         "leave"
-      ]
+      ],
+      "gain": 4.7
     }
   ]
 }

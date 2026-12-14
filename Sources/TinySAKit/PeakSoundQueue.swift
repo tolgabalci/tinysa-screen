@@ -323,6 +323,9 @@ public struct PeakSoundList: Decodable, Sendable {
     public var source: String?
     public var url: String?
     public var licence: String?
+    /// The gain, in dB, that evens its loudness with the others' (at most -20 LUFS, its loudest moment, and never over
+    /// -1 dBTP), each sound but the sonar's: its file as it plays at 10. None for 0.
+    public var gain: Double?
   }
 
   public var sounds: [Sound]
@@ -406,9 +409,9 @@ public enum SonarType: String, CaseIterable, Sendable {
 }
 
 /// How loud the peaks' sounds play, apart from the Mac's own volume: Settings › Peak Sounds › Enter volume and Leave
-/// volume, each a step from 1 to 10. 10 plays the sound as its file is, and each step down is 5 dB quieter, so 1 is
-/// 45 dB under it: each sound keeps its own loudness, and none ever plays louder than its file. Before, a step set
-/// where every sound peaked, the quiet ones raised to it.
+/// volume, each a step from 1 to 10. 10 plays the sound as its file is, evened with the others (`Sound.gain`, all
+/// but the sonar's), and each step down is 5 dB quieter, so 1 is 45 dB under it. Before, a step set where every sound
+/// peaked, the quiet ones raised to it.
 public enum PeakSoundLevel {
   public static let steps = 1...10
   /// Each part's step to begin with: a sonar ping (its files peak at -3.3 dBFS) at -33.3 dBFS, and a sonar return (at
