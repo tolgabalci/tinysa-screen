@@ -22,7 +22,7 @@ final class LeavingLinesReplayTests: XCTestCase {
     let urls = try FileManager.default.contentsOfDirectory(atPath: folder).sorted().filter { $0.hasSuffix(".gif") }
       .map { URL(fileURLWithPath: folder).appendingPathComponent($0) }
     XCTAssertFalse(urls.isEmpty)
-    let ping = try XCTUnwrap(PeakSounds.queued("Sonar Multipath"))
+    let ping = try XCTUnwrap(PeakSounds.queued("Sonar"))
     let back = try XCTUnwrap(PeakSounds.queued("Sonar Return"))
     for url in urls {
       let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))

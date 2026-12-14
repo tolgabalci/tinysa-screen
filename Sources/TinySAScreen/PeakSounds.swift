@@ -212,9 +212,9 @@ final class PeakSounds {
   #endif
 
   /// Whether new labels' washes wait for their sounds: Peak sounds on, with an enter sound that plays.
-  var timesWashes: Bool { Preferences.peakSounds && Self.queued(Preferences.peakEnterSound) != nil }
+  var timesWashes: Bool { Preferences.peakSounds && Self.queued(Preferences.enterSound) != nil }
   /// Whether leaving labels' fades wait for their sounds: Peak sounds on, with a leave sound that plays.
-  var timesFades: Bool { Preferences.peakSounds && Self.queued(Preferences.peakLeaveSound) != nil }
+  var timesFades: Bool { Preferences.peakSounds && Self.queued(Preferences.leaveSound) != nil }
 
   /// The ending of a ping cut short, made from the ping where it's cut (`from`, a frame of its buffer): the ping
   /// breaking up. One function, so another ending can take its place, and how long it lasts.
@@ -235,12 +235,12 @@ final class PeakSounds {
     }
     let now = ProcessInfo.processInfo.systemUptime
     var events: [(PeakSoundQueue.Sound, PeakSoundQueue.Event)] = []
-    if let enter = Self.queued(Preferences.peakEnterSound) {
+    if let enter = Self.queued(Preferences.enterSound) {
       events += entered.map { (enter, PeakSoundQueue.Event(label: $0, enter: true)) }
     } else {
       for id in entered { washes?(id, nil) }
     }
-    let leave = Self.queued(Preferences.peakLeaveSound)
+    let leave = Self.queued(Preferences.leaveSound)
     for label in left {
       if let cut = queue.cut(label.id, now: now, ending: Self.ending) {
         fades?(label.id, end(cut))  // its ending is its leave
@@ -332,7 +332,7 @@ final class PeakSounds {
   /// as it does today, with no wash or fade of the sound's.
   func byHand(enter: Bool) {
     guard Preferences.peakSounds,
-      let sound = Self.queued(enter ? Preferences.peakEnterSound : Preferences.peakLeaveSound)
+      let sound = Self.queued(enter ? Preferences.enterSound : Preferences.leaveSound)
     else { return }
     let now = ProcessInfo.processInfo.systemUptime
     let start = queue.startNow(sound, enter: enter, at: now)
@@ -490,11 +490,32 @@ final class PeakSounds {
   /// A sound played in Settings, as System Settings › Sound plays its choices: one chosen, one highlighted in an open
   /// pop-up, or a play button's, a version at random, at the chosen volume. The one before stops, and None stops it.
   func preview(_ name: String) {
+    pairReturn?.invalidate()
+    pairReturn = nil
     let files = Self.files(of: name)
     guard let file = files.randomElement() else {
-      if voices.count > PeakSoundQueue.voices { voices[PeakSoundQueue.voices].player.stop() }
+      for k in PeakSoundQueue.voices...(PeakSoundQueue.voices + 1) where voices.indices.contains(k) {
+        voices[k].player.stop()
+      }
       return
     }
     play(file, on: PeakSoundQueue.voices, rate: 1, decibels: 0)
   }
+
+  /// A sonar type played in Settings: its ping, then its return about a second later (`pairGap`), the ping
+  /// ringing on under it.
+  func preview(_ type: SonarType) {
+    preview(type.ping)
+    let returns = Self.files(of: type.returnSound)
+    pairReturn = Timer.scheduledTimer(withTimeInterval: Self.pairGap, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self, let file = returns.randomElement() else { return }
+        self.play(file, on: PeakSoundQueue.voices + 1, rate: 1, decibels: 0)
+        self.pairReturn = nil
+      }
+    }
+  }
+  /// How long after a ping its return comes, in Settings' preview: about a second.
+  static let pairGap: TimeInterval = 1.1
+  private var pairReturn: Timer?
 }

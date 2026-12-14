@@ -357,22 +357,55 @@ public struct PeakSoundList: Decodable, Sendable {
     public var names: [String]
   }
 
-  /// The sounds offered for `role`, as Settings lists them: first `chosen` (the default) and the other sonar sounds,
-  /// then the app's own in their groups, in the list's order, then the Mac's, by name, under "Mac Sounds".
-  public func sections(for role: Role, first chosen: String) -> [Section] {
-    let all = sounds.filter { $0.roles.contains(role) }
-    let sonar = all.filter { $0.sonar != nil && $0.name != chosen }.map(\.name)
-    var sections = [Section(header: nil, names: (all.contains { $0.name == chosen } ? [chosen] : []) + sonar)]
-    for sound in all where sound.system == nil && sound.sonar == nil && sound.name != chosen {
+  /// The sounds Other offers for `role`, as Settings lists them: the app's own in their groups, in the list's order,
+  /// then the Mac's, by name, under "Mac Sounds". No sonar sound: the sonar is always a pair (`SonarType`).
+  public func sections(for role: Role) -> [Section] {
+    let all = sounds.filter { $0.roles.contains(role) && $0.sonar == nil }
+    var sections: [Section] = []
+    for sound in all where sound.system == nil {
       let group = sound.group ?? ""
       if sections.last?.header == group { sections[sections.count - 1].names.append(sound.name) } else {
         sections.append(Section(header: group, names: [sound.name]))
       }
     }
-    let mac = all.filter { $0.system != nil && $0.name != chosen }.map(\.name).sorted()
+    let mac = all.filter { $0.system != nil }.map(\.name).sorted()
     if !mac.isEmpty { sections.append(Section(header: "Mac Sounds", names: mac)) }
     return sections.filter { !$0.names.isEmpty }
   }
+}
+
+/// Settings › Peaks › Sounds: sonar, its ping and return a matched pair, or other sounds chosen for each part.
+public enum PeakSoundKind: String, CaseIterable, Sendable {
+  case sonar
+  case other
+
+  public var name: String { self == .sonar ? "Sonar" : "Other" }
+}
+
+/// The sonar's types (Settings › Peaks › Sonar), each a ping and the return made for it.
+public enum SonarType: String, CaseIterable, Sendable {
+  case standard
+  case deepWater
+  case shortPulse
+
+  public var name: String {
+    switch self {
+    case .standard: "Standard"
+    case .deepWater: "Deep Water"
+    case .shortPulse: "Short Pulse"
+    }
+  }
+
+  /// Its ping, the enter sound, and its return, the leave sound, by their names in the sounds' list.
+  public var ping: String {
+    switch self {
+    case .standard: "Sonar"
+    case .deepWater: "Sonar Deep Water"
+    case .shortPulse: "Sonar Short Pulse"
+    }
+  }
+
+  public var returnSound: String { self == .deepWater ? "Sonar Deep Water Return" : "Sonar Return" }
 }
 
 /// How loud the peaks' sounds play, apart from the Mac's own volume: the player's volume.

@@ -1,16 +1,16 @@
 {
   "sounds": [
     {
-      "name": "Sonar Multipath",
+      "name": "Sonar",
       "versions": [
-        "Sonar/Sonar Multipath 1.caf",
-        "Sonar/Sonar Multipath 2.caf",
-        "Sonar/Sonar Multipath 3.caf",
-        "Sonar/Sonar Multipath 4.caf",
-        "Sonar/Sonar Multipath 5.caf",
-        "Sonar/Sonar Multipath 6.caf",
-        "Sonar/Sonar Multipath 7.caf",
-        "Sonar/Sonar Multipath 8.caf"
+        "Sonar/Sonar 1.caf",
+        "Sonar/Sonar 2.caf",
+        "Sonar/Sonar 3.caf",
+        "Sonar/Sonar 4.caf",
+        "Sonar/Sonar 5.caf",
+        "Sonar/Sonar 6.caf",
+        "Sonar/Sonar 7.caf",
+        "Sonar/Sonar 8.caf"
       ],
       "sonar": "ping",
       "roles": [
@@ -42,7 +42,16 @@
     },
     {
       "name": "Sonar Deep Water",
-      "file": "Sonar Deep Water.caf",
+      "versions": [
+        "Sonar/Sonar Deep Water 1.caf",
+        "Sonar/Sonar Deep Water 2.caf",
+        "Sonar/Sonar Deep Water 3.caf",
+        "Sonar/Sonar Deep Water 4.caf",
+        "Sonar/Sonar Deep Water 5.caf",
+        "Sonar/Sonar Deep Water 6.caf",
+        "Sonar/Sonar Deep Water 7.caf",
+        "Sonar/Sonar Deep Water 8.caf"
+      ],
       "sonar": "ping",
       "roles": [
         "enter"
@@ -52,8 +61,37 @@
       "licence": "CC0 1.0"
     },
     {
+      "name": "Sonar Deep Water Return",
+      "versions": [
+        "Sonar/Sonar Deep Water Return 1.caf",
+        "Sonar/Sonar Deep Water Return 2.caf",
+        "Sonar/Sonar Deep Water Return 3.caf",
+        "Sonar/Sonar Deep Water Return 4.caf",
+        "Sonar/Sonar Deep Water Return 5.caf",
+        "Sonar/Sonar Deep Water Return 6.caf",
+        "Sonar/Sonar Deep Water Return 7.caf",
+        "Sonar/Sonar Deep Water Return 8.caf"
+      ],
+      "sonar": "return",
+      "roles": [
+        "leave"
+      ],
+      "author": "tinySA Screen",
+      "source": "Made for tinySA Screen",
+      "licence": "CC0 1.0"
+    },
+    {
       "name": "Sonar Short Pulse",
-      "file": "Sonar Short Pulse.caf",
+      "versions": [
+        "Sonar/Sonar Short Pulse 1.caf",
+        "Sonar/Sonar Short Pulse 2.caf",
+        "Sonar/Sonar Short Pulse 3.caf",
+        "Sonar/Sonar Short Pulse 4.caf",
+        "Sonar/Sonar Short Pulse 5.caf",
+        "Sonar/Sonar Short Pulse 6.caf",
+        "Sonar/Sonar Short Pulse 7.caf",
+        "Sonar/Sonar Short Pulse 8.caf"
+      ],
       "sonar": "ping",
       "roles": [
         "enter"

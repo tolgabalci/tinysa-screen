@@ -40,6 +40,9 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.peakSounds, store: Preferences.defaults) private var peakSounds = true
   @AppStorage(Preferences.Key.peakSoundVolume, store: Preferences.defaults)
     private var peakSoundVolume = PeakSoundVolume.medium.rawValue
+  @AppStorage(Preferences.Key.peakSoundKind, store: Preferences.defaults)
+    private var peakSoundKind = PeakSoundKind.sonar.rawValue
+  @AppStorage(Preferences.Key.sonarType, store: Preferences.defaults) private var sonarType = SonarType.standard.rawValue
   @AppStorage(Preferences.Key.peakEnterSound, store: Preferences.defaults)
     private var peakEnterSound = Preferences.defaultPeakEnterSound
   @AppStorage(Preferences.Key.peakLeaveSound, store: Preferences.defaults)
@@ -316,17 +319,72 @@ struct SettingsView: View {
       toggle("Peak sounds", $peakSounds, help: Self.peakSoundsTip)
         .id(Self.soundsAnchor)
       popup(
-        "Volume", played($peakSoundVolume, sound: peakEnterSound.isEmpty ? peakLeaveSound : peakEnterSound),
+        "Volume", played($peakSoundVolume, sound: currentEnterSound),
         PeakSoundVolume.allCases.map { PopupChoice($0.rawValue, $0.name) },
         help: "Sets how loud the peak sounds play, under your Mac's own volume", enabled: peakSounds)
+      SettingRow("Sounds", help: Self.soundsTip, enabled: peakSounds) {
+        SettingSegments(
+          name: "Sounds", choices: PeakSoundKind.allCases.map { ($0.rawValue, $0.name, Self.kindTip($0)) },
+          selection: $peakSoundKind
+        )
+        .disabled(!peakSounds)
+      }
+      SettingRow("Sonar", help: Self.sonarTip, enabled: usesSonar) {
+        HStack(spacing: 8) {
+          PlayButton(name: "Play the sonar") { PeakSounds.shared.preview(Self.chosenType(sonarType)) }
+            .disabled(!usesSonar)
+          SettingSegments(
+            name: "Sonar", choices: SonarType.allCases.map { ($0.rawValue, $0.name, Self.typeTip($0)) },
+            selection: Binding(
+              get: { sonarType },
+              set: {
+                sonarType = $0
+                PeakSounds.shared.preview(Self.chosenType($0))
+              })
+          )
+          .disabled(!usesSonar)
+        }
+      }
       soundRow(
-        "Peak enter sound", $peakEnterSound, role: .enter,
-        help: "Plays as peaks get labels on the live screen, once for all that come together, over a leave sound. "
-          + "Never in Replay or recordings.")
+        "Peak enter sound", $peakEnterSound, role: .enter, enabled: usesOther,
+        help: "Plays as peaks get labels on the live screen, one at a time, with Sounds on Other. Never in Replay or "
+          + "recordings.")
       soundRow(
-        "Peak leave sound", $peakLeaveSound, role: .leave,
-        help: "Plays as labels go from the live screen, once for all that go together, unless the enter sound is "
-          + "playing. Never in Replay or recordings.")
+        "Peak leave sound", $peakLeaveSound, role: .leave, enabled: usesOther,
+        help: "Plays as labels go from the live screen, one at a time, with Sounds on Other. Never in Replay or "
+          + "recordings.")
+    }
+  }
+
+  /// Whether the sonar plays (Sounds on Sonar), or the sounds chosen for each part (Other), with Peak sounds on: the
+  /// rows of the one that doesn't are greyed.
+  private var usesSonar: Bool { Self.soundRows(on: peakSounds, kind: peakSoundKind).sonar }
+  private var usesOther: Bool { Self.soundRows(on: peakSounds, kind: peakSoundKind).other }
+  static func soundRows(on: Bool, kind: String) -> (sonar: Bool, other: Bool) {
+    let other = kind == PeakSoundKind.other.rawValue
+    return (on && !other, on && other)
+  }
+  /// The enter sound played now: the sonar's ping, or Other's enter sound, or its leave sound where that's None.
+  private var currentEnterSound: String {
+    if !usesOther { return Self.chosenType(sonarType).ping }
+    return peakEnterSound.isEmpty ? peakLeaveSound : peakEnterSound
+  }
+  private static func chosenType(_ raw: String) -> SonarType { SonarType(rawValue: raw) ?? .standard }
+
+  static let soundsTip =
+    "Sonar plays a ping as each peak comes and its echo as it goes, a pair made for each other. Other lets you choose "
+    + "a sound for each."
+  static func kindTip(_ kind: PeakSoundKind) -> String {
+    kind == .sonar
+      ? "A sonar ping as each peak comes, and its return as it goes, the light following each"
+      : "A sound of your choice as peaks come, and another as they go"
+  }
+  static let sonarTip = "Chooses the sonar's ping and the return made for it. ▶ plays the pair."
+  static func typeTip(_ type: SonarType) -> String {
+    switch type {
+    case .standard: "A clear ping with a long, rippling echo, and its double return"
+    case .deepWater: "A lower ping, as if far down, and its return just under it"
+    case .shortPulse: "A short, crisp ping, and the standard return"
     }
   }
 
@@ -337,18 +395,18 @@ struct SettingsView: View {
   static let soundsAnchor = "peak sounds"
 
   /// A sound's row: its pop-up, which plays each sound under the pointer, and a button that plays the one chosen.
-  private func soundRow(_ label: String, _ choice: Binding<String>, role: PeakSoundList.Role, help: String)
-    -> some View
-  {
-    SettingRow(label, help: help, enabled: peakSounds) {
+  private func soundRow(
+    _ label: String, _ choice: Binding<String>, role: PeakSoundList.Role, enabled: Bool, help: String
+  ) -> some View {
+    SettingRow(label, help: help, enabled: enabled) {
       HStack(spacing: 8) {
         PlayButton(name: "Play \(label)") { PeakSounds.shared.preview(choice.wrappedValue) }
-          .disabled(!peakSounds || choice.wrappedValue.isEmpty)
+          .disabled(!enabled || choice.wrappedValue.isEmpty)
         SettingPopup(
           name: label, choices: Self.peakSounds(for: role), selection: played(choice),
           highlighted: { if let name = $0 { PeakSounds.shared.preview(name) } }  // None: silence
         )
-        .disabled(!peakSounds)
+        .disabled(!enabled)
       }
     }
   }
@@ -364,14 +422,12 @@ struct SettingsView: View {
       })
   }
 
-  /// The sounds offered for `role`: None, then the default, marked, and the other sonar sounds, then the app's own in
-  /// their groups, each under its header, and the Mac's last (`PeakSoundList.sections`).
+  /// Other's sounds for `role`: None, then the app's own in their groups, each under its header, and the Mac's last
+  /// (`PeakSoundList.sections`). No sonar: it's always a pair, chosen with Sounds on Sonar.
   static func peakSounds(for role: PeakSoundList.Role) -> [PopupChoice<String>] {
-    let chosen = role == .enter ? Preferences.defaultPeakEnterSound : Preferences.defaultPeakLeaveSound
     var choices = [PopupChoice("", "None")]
-    for section in PeakSounds.list.sections(for: role, first: chosen) {
-      if let header = section.header { choices += [.divider, .header(header)] }
-      choices += section.names.map { PopupChoice($0, $0 == chosen ? "\($0) (Default)" : $0) }
+    for section in PeakSounds.list.sections(for: role) {
+      choices += [.divider, .header(section.header ?? "")] + section.names.map { PopupChoice($0, $0) }
     }
     return choices
   }
@@ -1140,6 +1196,61 @@ final class HighlightWatcher: NSObject, NSMenuDelegate {
   let told: (Int?) -> Void
   init(_ told: @escaping (Int?) -> Void) { self.told = told }
   func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) { told(item.map(\.tag)) }
+}
+
+/// A choice of a few, side by side, as Settings' controls stand: filled, the chosen one in the theme colour, each other
+/// filling more under the pointer and while pressed. Each choice's tooltip says what it is.
+struct SettingSegments<Value: Hashable>: View {
+  var name: String
+  var choices: [(value: Value, title: String, help: String)]
+  @Binding var selection: Value
+  @State private var hovered: Value?
+  @Environment(\.isEnabled) private var enabled
+
+  var body: some View {
+    HStack(spacing: 2) {
+      ForEach(choices, id: \.value) { choice in
+        let chosen = choice.value == selection
+        Button {
+          selection = choice.value
+        } label: {
+          Text(choice.title)
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .frame(height: 24)
+            .foregroundStyle(Color(nsColor: chosen ? Look.onAccent : Look.text))
+        }
+        .buttonStyle(SegmentStyle(chosen: chosen, hovering: hovered == choice.value))
+        .onHover { hovered = $0 ? choice.value : (hovered == choice.value ? nil : hovered) }
+        .help(choice.help)
+        .accessibilityLabel(choice.title)
+        .accessibilityAddTraits(chosen ? [.isSelected] : [])
+      }
+    }
+    .padding(2)
+    .background(RoundedRectangle(cornerRadius: Look.corner(height: 28)).fill(Color(nsColor: Look.button)))
+    .fixedSize()
+    .opacity(enabled ? 1 : Double(Look.dimmed) + 0.15)
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(name)
+  }
+
+  private struct SegmentStyle: ButtonStyle {
+    var chosen: Bool
+    var hovering: Bool
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+      let pressed = configuration.isPressed
+      let fill: NSColor =
+        chosen
+        ? Look.accentFill(hovering: hovering && enabled, pressed: pressed)
+        : pressed ? Look.pressed : hovering && enabled ? Look.onHover : .clear
+      return configuration.label
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: fill)))
+        .contentShape(RoundedRectangle(cornerRadius: 6))
+    }
+  }
 }
 
 /// A button with the play icon, filled as Settings' buttons are: plays a sound.

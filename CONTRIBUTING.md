@@ -192,15 +192,16 @@ line and its MCP server. The files, by part (`.swift` left out):
   memory measured (`recording-memory.py`).
 - `tools/make-icon.swift`: draws the app's icon.
 - `Resources`: the app's icon and Info.plist, and in `Resources/Sounds` the peak sounds Settings › Peaks offers.
-  `sounds.json` lists every one, the Mac's included, with the parts it's offered for (`enter`, `leave` or both). To
-  add a sound, put a short CAF, WAV or AIFF file there named as Settings should show it, give it a line in
-  `sounds.json` with its roles, its `group` (the header Settings lists it under), author, source, URL and licence (CC0
-  only), among its group's in the order Settings should list them, and a row in its `README.md`. A sound
-  with several versions, one played at random each time, lists their files under `versions` (the sonar's are in
-  `Sonar`), and a sonar sound says `"sonar": "ping"` or `"return"`, which spaces it as sonar is heard
-  (`PeakSoundQueue`). A ping's label lights with the ping's own loudness, measured from its file as it loads
-  (`PeakSounds.curve`), so a version needs no curve of its own.
-  `PeakSoundsTests` checks that every file is listed and credited.
+  `sounds.json` lists every one, the Mac's included, with the parts it's offered for (`enter`, `leave` or both). To add
+  a sound, put a short CAF, WAV or AIFF file there named as Settings should show it, give it a line in `sounds.json`
+  with its roles, its `group` (the header Settings lists it under), author, source, URL and licence (CC0 only), among
+  its group's in the order Settings should list them, and a row in its `README.md`. A sound with several versions, one
+  played at random each time, lists their files under `versions` (the sonar's are in `Sonar`), and a sonar sound says
+  `"sonar": "ping"` or `"return"`, which spaces it as sonar is heard (`PeakSoundQueue`). A sonar type pairs a ping with
+  its return (`SonarType`): a new type is a case there, its two sounds in `sounds.json`, and Settings offers it. Other's
+  lists never hold a sonar sound. A ping's label lights with the ping's own loudness, measured from its file as it loads
+  (`PeakSounds.curve`), so a version needs no curve of its own. `PeakSoundsTests` checks that every file is listed and
+  credited.
 - `integrations/python`: the Python client for other programs, with examples.
 - `packaging/homebrew`: the Homebrew cask, as the tap starts from.
 - `docs`: the guide to the app (`GUIDE.md`), the command line (`COMMAND-LINE.md`), sessions (`SESSIONS.md`), the MCP

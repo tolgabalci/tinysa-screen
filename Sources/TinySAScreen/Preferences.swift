@@ -66,6 +66,8 @@ enum Preferences {
     static let peakLabelColor = "peakLabelColor"
     static let peakSounds = "peakSounds"
     static let peakSoundVolume = "peakSoundVolume"
+    static let peakSoundKind = "peakSoundKind"
+    static let sonarType = "sonarType"
     static let peakEnterSound = "peakEnterSound"
     static let peakLeaveSound = "peakLeaveSound"
     static let screenshotPeaks = "screenshotPeaks"
@@ -148,6 +150,8 @@ enum Preferences {
       Key.peakLabelColor: PeakColor.accent.rawValue,
       Key.peakSounds: true,
       Key.peakSoundVolume: PeakSoundVolume.medium.rawValue,
+      Key.peakSoundKind: PeakSoundKind.sonar.rawValue,
+      Key.sonarType: SonarType.standard.rawValue,
       Key.peakEnterSound: defaultPeakEnterSound,
       Key.peakLeaveSound: defaultPeakLeaveSound,
       Key.screenshotPeaks: true,
@@ -304,12 +308,23 @@ enum Preferences {
     PeakSoundVolume(rawValue: defaults.string(forKey: Key.peakSoundVolume) ?? "") ?? .medium
   }
 
-  /// The sounds played as labels come and go (Settings › Peaks): a sound's name (`PeakSounds.list`), empty for none.
+  /// Settings › Peaks › Sounds: the sonar, a matched pair, or other sounds for each part; and the sonar's type.
+  static var peakSoundKind: PeakSoundKind {
+    PeakSoundKind(rawValue: defaults.string(forKey: Key.peakSoundKind) ?? "") ?? .sonar
+  }
+  static var sonarType: SonarType { SonarType(rawValue: defaults.string(forKey: Key.sonarType) ?? "") ?? .standard }
+
+  /// Other's sounds for each part (Settings › Peaks › Peak enter sound and Peak leave sound): a sound's name
+  /// (`PeakSounds.list`), empty for none.
   static var peakEnterSound: String { defaults.string(forKey: Key.peakEnterSound) ?? defaultPeakEnterSound }
   static var peakLeaveSound: String { defaults.string(forKey: Key.peakLeaveSound) ?? defaultPeakLeaveSound }
-  /// Each one's default, a sound's name or empty for None: the app's own sonar ping and its return.
-  static let defaultPeakEnterSound = "Sonar Multipath"
-  static let defaultPeakLeaveSound = "Sonar Return"
+  /// Each one's default, a sound's name or empty for None: the Mac's Submarine, and the app's own Whoosh.
+  static let defaultPeakEnterSound = "Submarine"
+  static let defaultPeakLeaveSound = "Whoosh"
+
+  /// The sound each part plays: the sonar type's ping and return with Sonar chosen, else Other's.
+  static var enterSound: String { peakSoundKind == .sonar ? sonarType.ping : peakEnterSound }
+  static var leaveSound: String { peakSoundKind == .sonar ? sonarType.returnSound : peakLeaveSound }
 
   /// How the window shows the peak hold's readouts: beside each peak, in a box, or in a list beside the screen.
   static var peakDisplay: PeakDisplay {
