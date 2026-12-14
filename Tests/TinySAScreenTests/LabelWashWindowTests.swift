@@ -185,6 +185,59 @@ final class LabelWashWindowTests: XCTestCase {
     XCTAssertEqual(overlay.layouts, 2)
   }
 
+  /// A burst at the graph's top: its label stays inside the picture, beside or below its peak, never above the
+  /// picture, where the overlay's layer runs on under the toolbar (as in Liquid Glass). The window changing size while
+  /// it leaves, the label leaving stays where it was in the picture, inside it, never where the picture used to be.
+  func testALabelStaysInThePictureAsTheWindowChangesSize() throws {
+    let parent = CALayer()
+    parent.frame = CGRect(x: 0, y: 0, width: 960, height: 700)
+    let overlay = PeakOverlay()
+    overlay.readouts = .labels
+    parent.addSublayer(overlay.layer)
+    func atTop(_ state: PeakHold.State) -> PeakHold.State {
+      var state = state
+      for k in state.peaks.indices {
+        let column = state.peaks[k].column
+        for d in -6...6 { state.rows[column - 30 + d] = 4 + abs(d) * 8 }
+        state.peaks[k].row = 4
+        state.peaks[k].level = state.scale?.level(atRow: 4)
+      }
+      return state
+    }
+    let both = atTop(state([(1, 100, -500), (2, 300, -400)]))
+    // Words, in the overlay's layer, of every label drawn, the ones leaving too.
+    func words() -> [CGRect] {
+      var found: [CGRect] = []
+      func look(_ layer: CALayer) {
+        if let text = layer as? CATextLayer, ((text.string as? NSAttributedString)?.string ?? "").contains("MHz") {
+          found.append(text.convert(text.bounds, to: overlay.layer))
+        }
+        layer.sublayers?.forEach(look)
+      }
+      look(overlay.layer)
+      return found
+    }
+    let before = CGRect(x: 0, y: 0, width: 960, height: 580)
+    overlay.noteLabels(both, continuing: false, at: start)
+    overlay.show(both, in: before, scale: 2, contentsScale: 2)
+    XCTAssertEqual(words().count, 2)
+    for r in words() { XCTAssertTrue(before.insetBy(dx: -1, dy: -1).contains(r), "\(r) inside \(before)") }
+    // Peak 2's label leaves, waiting for its sound, and the window changes size: the picture smaller, lower and
+    // further in.
+    let one = atTop(state([(1, 100, -500)]))
+    XCTAssertEqual(overlay.noteLabels(one, at: start + 1, leavesWait: true).left.count, 1)
+    let after = CGRect(x: 50, y: 10, width: 720, height: 435)
+    overlay.show(one, in: after, scale: 1.5, contentsScale: 2)
+    let drawn = words()
+    XCTAssertEqual(drawn.count, 2, "the one leaving drawn too")
+    for r in drawn { XCTAssertTrue(after.insetBy(dx: -1, dy: -1).contains(r), "\(r) inside \(after)") }
+    let pieces = (overlay.layer.sublayers?.first?.sublayers ?? []).compactMap { ($0 as? CAShapeLayer)?.path }
+    XCTAssertEqual(pieces.count, 1, "its piece of the line")
+    for path in pieces {
+      XCTAssertTrue(after.insetBy(dx: -1, dy: -1).contains(path.boundingBoxOfPath), "its piece inside the picture")
+    }
+  }
+
   /// A label leaving over a new peak's top gives way: no label of that peak could keep clear of it. It fades out in
   /// 0.3 s, waiting for its sound or not, and its leave sound is left out (`PeakSounds`), as it has left already.
   func testALabelLeavingOverANewPeakGivesWay() throws {

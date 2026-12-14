@@ -528,6 +528,22 @@ final class PeakPictureTests: XCTestCase {
     }
   }
 
+  /// Bursts at the graph's top, side by side: in a GIF, as in the window, every label stays inside the graph, beside
+  /// or below its peak, none above the picture.
+  func testBurstsAtTheGraphsTopKeepTheirLabelsInside() throws {
+    var state = try held([(screen(peaks: [(200, 3), (212, 5), (224, 2), (360, 140)]), 0)])
+    XCTAssertGreaterThanOrEqual(state.peaks.count, 3)
+    for i in state.peaks.indices { state.peaks[i].time = start.addingTimeInterval(Double(i)) }
+    let picture = PeakPicture(
+      width: 960, height: 640, scale: 2, look: PeakLook(readouts: .labels), locale: us, timeZone: utc)
+    let graph = CGRect(
+      x: state.graph.left * 2, y: state.graph.top * 2, width: (state.graph.right - state.graph.left) * 2,
+      height: (state.graph.bottom - state.graph.top) * 2)
+    let layout = picture.labelLayout(state)
+    for place in layout.places { XCTAssertTrue(graph.contains(place.rect), "\(place.rect) inside \(graph)") }
+    XCTAssertEqual(Self.faults(layout.places, layout.tops, within: graph), [])
+  }
+
   /// A screen whose trace is wide humps, as a reader's bursts make: each hump's top, half its width, from the floor.
   func humps(_ humps: [(column: Int, row: Int, half: Int)], floor: Int = 200) -> Snapshot {
     var screen = screen(peaks: [])

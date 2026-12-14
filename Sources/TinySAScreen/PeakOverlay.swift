@@ -173,6 +173,24 @@ final class PeakOverlay {
       /// The held line's piece under its peak as it was drawn, valley to valley, kept with it (`PeakHold.kept`), drawn
       /// where it stands above the line drawn now (`PeakHold.standing`).
       var line: PeakHold.LineKept?
+      /// The picture it was drawn over, in the overlay's layer, and its points to the screen's pixel.
+      var picture: CGRect
+      var scale: CGFloat
+
+      /// The same over the picture in `rect` now, `scale` points to the screen's pixel: as the window changes size, a
+      /// label leaving stays where it was in the picture, not where the picture used to be in the window.
+      func fitted(to rect: CGRect, scale: CGFloat) -> Look {
+        guard (rect, scale) != (picture, self.scale), self.scale > 0 else { return self }
+        let t = CGAffineTransform(translationX: rect.minX, y: rect.maxY)
+          .scaledBy(x: scale / self.scale, y: scale / self.scale)
+          .translatedBy(x: -picture.minX, y: -picture.maxY)
+        var look = self
+        look.frame = frame.applying(t)
+        look.arrow = arrow.map { ($0.0.applying(t), $0.1.applying(t)) }
+        look.picture = rect
+        look.scale = scale
+        return look
+      }
     }
 
     var look: Look
@@ -455,6 +473,8 @@ final class PeakOverlay {
       faint.path = nil
       return
     }
+    // The labels leaving over the picture as it is now: the window may have changed size since they were drawn.
+    for (id, ghost) in ghosts { ghosts[id]?.look = ghost.look.fitted(to: rect, scale: scale) }
     line.strokeColor = color.cgColor
     // The line as it's drawn (`lineRows`). With Line at peak minimum, all of it faint, and over that, at full
     // strength, each segment that rises above the flat part (`PeakHold.risen`).
@@ -564,7 +584,8 @@ final class PeakOverlay {
           frame: CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height),
           words: words[k], byHand: peak.byHand, arrow: place.arrowStart.map { (inLayer($0), inLayer(top)) },
           dim: newLabels.waitingNumbers.contains(peak.number),
-          line: PeakHold.kept(state.lineRows, under: peak, in: state.graph) ?? before[id]?.line)  // as it last held it
+          line: PeakHold.kept(state.lineRows, under: peak, in: state.graph) ?? before[id]?.line,  // as it last held it
+          picture: rect, scale: scale)
       }
       // A label new and waiting for its sound: its box solid, its edge, arrow and words faint till the sound.
       let dim = newLabels.waitingNumbers
@@ -615,7 +636,8 @@ final class PeakOverlay {
       drawn[id] = Ghost.Look(
         frame: CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height),
         words: "\(peak.number)", byHand: peak.byHand, arrow: place.arrowStart.map { (inLayer($0), inLayer(top)) },
-        tag: true, line: PeakHold.kept(state.lineRows, under: peak, in: state.graph) ?? before[id]?.line)
+        tag: true, line: PeakHold.kept(state.lineRows, under: peak, in: state.graph) ?? before[id]?.line,
+        picture: rect, scale: scale)
     }
     for (place, top) in zip(places, tops) {
       if let start = place.arrowStart { marks.addSublayer(arrow(from: inLayer(start), to: inLayer(top), scale: scale)) }
