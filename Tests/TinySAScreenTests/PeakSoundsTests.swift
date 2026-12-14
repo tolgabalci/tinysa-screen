@@ -241,4 +241,35 @@ final class PeakSoundsTests: XCTestCase {
     let pop = try XCTUnwrap(PeakSounds.queued("Pop"))
     XCTAssertEqual(pop.finishes, pop.durations, "the others as they end")
   }
+
+  /// A label added by hand sounds at once, jumping the queue, and the sounds waiting carry on after it; one taken away
+  /// gives its leave sound, alone at half. No light of its own.
+  func testALabelByHandSoundsAtOnce() {
+    let sounds = PeakSounds()
+    var played: [(Int, Bool, Double)] = []
+    var lit: [Int] = []
+    sounds.play = { played.append(($0.event.label, $0.event.enter, $0.decibels)) }
+    sounds.washes = { id, _ in lit.append(id) }
+    Preferences.peakSounds = true
+    Preferences.defaults.set("Sonar Multipath", forKey: Preferences.Key.peakEnterSound)
+    Preferences.defaults.set("Sonar Return", forKey: Preferences.Key.peakLeaveSound)
+    sounds.byHand(enter: false)
+    XCTAssertEqual(played.count, 1)
+    XCTAssertEqual(played[0].0, PeakSoundQueue.byHand)
+    XCTAssertLessThan(played[0].2, -5, "a return alone: at half")
+    sounds.picture(entered: [1, 2], gone: [])
+    XCTAssertEqual(played.count, 1, "the queue waits for the hand-made sound to ring down")
+    sounds.byHand(enter: true)
+    XCTAssertEqual(played.map(\.1), [false, true], "at once, jumping the queue")
+    XCTAssertEqual(sounds.waiting, 2, "the waiting ones carry on after it")
+    XCTAssertEqual(lit, [], "its label appears as it does today")
+    sounds.stopWatching()
+  }
+
+  /// A hand-made sound ducks the one playing: 12 dB down in 0.1 s, ringing on.
+  func testAHandMadeSoundDucksTheOnePlaying() {
+    XCTAssertEqual(PeakSounds.ducked(at: 0), 1)
+    XCTAssertEqual(20 * log10(Double(PeakSounds.ducked(at: 0.1))), -12, accuracy: 0.01)
+    XCTAssertEqual(PeakSounds.ducked(at: 2), PeakSounds.ducked(at: 0.1), "it rings on, ducked")
+  }
 }

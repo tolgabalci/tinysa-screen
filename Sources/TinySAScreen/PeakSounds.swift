@@ -216,8 +216,8 @@ final class PeakSounds {
   /// Whether leaving labels' fades wait for their sounds: Peak sounds on, with a leave sound that plays.
   var timesFades: Bool { Preferences.peakSounds && Self.queued(Preferences.peakLeaveSound) != nil }
 
-  /// The ending of a ping cut short, made from the ping where it's cut (`from`, a frame of its buffer): Breaks up,
-  /// while the owner of the sounds picks among its kind. One function, to swap for another, and how long it lasts.
+  /// The ending of a ping cut short, made from the ping where it's cut (`from`, a frame of its buffer): the ping
+  /// breaking up. One function, so another ending can take its place, and how long it lasts.
   static let ending: TimeInterval = 0.45
   static var makeEnding: (AVAudioPCMBuffer, Int) -> AVAudioPCMBuffer? = { breaksUp($0, from: $1, over: ending) }
 
@@ -320,6 +320,49 @@ final class PeakSounds {
     }
     let top = out.first ?? 1
     return top > 0 ? out.map { $0 / top } : out
+  }
+
+  /// A sound playing as one for a label added or taken away by hand starts is ducked: 12 dB down in 0.1 s, easing,
+  /// and ringing on under it. Its label's light keeps its course. The gain `t` seconds after the hand-made one starts.
+  static func ducked(at t: TimeInterval) -> Float {
+    let x = min(max(t / duckTime, 0), 1)
+    return Float(1 - (1 - pow(10, -12.0 / 20)) * (0.5 - 0.5 * cos(Double.pi * x)))
+  }
+  static let duckTime: TimeInterval = 0.1
+
+  /// A label added (`enter`) or taken away by hand: its sound at once, jumping the queue, the sound playing ducked
+  /// (`ducked`), and the sounds waiting carrying on after it at the natural pace. Its label appears and goes
+  /// as it does today, with no wash or fade of the sound's.
+  func byHand(enter: Bool) {
+    guard Preferences.peakSounds,
+      let sound = Self.queued(enter ? Preferences.peakEnterSound : Preferences.peakLeaveSound)
+    else { return }
+    let now = ProcessInfo.processInfo.systemUptime
+    let start = queue.startNow(sound, enter: enter, at: now)
+    if let play {
+      play(start)
+    } else {
+      duck(besides: start.voice)
+      output(start)
+    }
+    playDue()
+  }
+
+  /// The sounds playing, besides voice `voice`, ducked under a hand-made one (`ducked`).
+  private func duck(besides voice: Int) {
+    let players = voices.enumerated().filter { $0.offset != voice && $0.offset < PeakSoundQueue.voices }
+      .map(\.element.player).filter(\.isPlaying)
+    guard !players.isEmpty else { return }
+    let from = players.map(\.volume)
+    let began = ProcessInfo.processInfo.systemUptime
+    let ramp = Timer(timeInterval: 1.0 / 200, repeats: true) { timer in
+      MainActor.assumeIsolated {
+        let t = ProcessInfo.processInfo.systemUptime - began
+        for (player, volume) in zip(players, from) { player.volume = volume * Self.ducked(at: t) }
+        if t >= Self.duckTime { timer.invalidate() }
+      }
+    }
+    RunLoop.main.add(ramp, forMode: .common)
   }
 
   /// A live picture of `view`'s: sounds for what came and went on it (`changes`), then a leave sounded for labels

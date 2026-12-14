@@ -88,8 +88,23 @@ final class PeakSoundQueueTests: XCTestCase {
     }
     XCTAssertTrue(quick.first ?? false, "hurrying early")
     XCTAssertFalse(quick.last ?? true, "settled at the end")
-    XCTAssertTrue(quick.split(separator: false).dropLast().allSatisfy { $0.count == 2 || $0.count == 3 })
+    XCTAssertTrue(quick.split(separator: false).dropLast().allSatisfy { (2...5).contains($0.count) })
     XCTAssertLessThanOrEqual(starts.last!.at, PeakSoundQueue.late + 0.01, "none later than 12 s")
+    // Well behind, runs of up to 5, mostly 2 or 3, each followed by one at the natural pace.
+    var seed: UInt64 = 7
+    var busy = PeakSoundQueue(random: {
+      seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+      return Double(seed >> 11) / Double(1 << 53)
+    })
+    busy.add((1...40).map { (ping, enter($0)) })
+    let many = played(&busy)
+    XCTAssertEqual(many.count, 40, "none skipped")
+    let busyRuns = many.dropFirst().map(\.start.quick).split(separator: false).map(\.count)
+    XCTAssertTrue(busyRuns.allSatisfy { (1...5).contains($0) })
+    XCTAssertTrue(busyRuns.contains { $0 >= 4 }, "longer runs, well behind")
+    XCTAssertGreaterThan(busyRuns.filter { $0 <= 3 }.count, busyRuns.filter { $0 >= 4 }.count, "mostly 2 or 3")
+    XCTAssertEqual(PeakSoundQueue.quickRun(0.9, wellBehind: false), 3)
+    XCTAssertEqual(PeakSoundQueue.quickRun(0.9, wellBehind: true), 5)
     // Four in and four out hurry early too.
     var eight = PeakSoundQueue()
     eight.add((1...4).map { (ping, enter($0)) } + (5...8).map { (back, leave($0)) })

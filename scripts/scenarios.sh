@@ -29,6 +29,7 @@ AREAS=(
   "feeder;TinySAKitTests.IntegrationTests/testAFeederThatLentBeforeIsntTakenForOneThatDoesnt;TinySAKitTests.IntegrationTests/testAFeederThatDoesntLendIsNotAskedAgain;TinySAKitTests.IntegrationTests/testAKeypadPictureNeverGoesStale;Sources/TinySAKit/(Integration|Session|SessionInput|ScreenState)\.swift"
   "sidelist-pictures;TinySAScreenTests.SideListTests/test.*Pictured;Sources/TinySAScreen/(PeakListView|SideListLook|Look|ThemeColor)\.swift"
   "setup;TinySAKitTests.AnalyzerSetupTests/testThePanelsReadingsOnTheBandCaptures;TinySAKitTests.AnalyzerSetupTests/testThePanelsReadingsFromPictures;Sources/TinySAKit/AnalyzerSetup\.swift"
+  "label-states;TinySAScreenTests.LabelStatesPictureTests;Sources/TinySAScreen/(PeakOverlay|ScreenView)\.swift;Tests/TinySAScreenTests/LabelStatesPictureTests\.swift"
   "settings;TinySAScreenTests.SettingsThemeColorTests;Sources/TinySAScreen/(SettingsView|ThemeColor|Look)\.swift;Tests/TinySAScreenTests/SettingsThemeColorTests\.swift"
   "bands;TinySAKitTests.BandsTests;Tests/TinySAKitTests/BandsTests\.swift"
   "input;TinySAKitTests.InputStandInTests;Sources/TinySAKit/(InputLevel|InputWatch|SpurCheck|AttenuationHold)\.swift;scripts/standin-analyzer\.py;Tests/TinySAKitTests/InputStandInTests\.swift"

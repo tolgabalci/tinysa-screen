@@ -171,24 +171,26 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   at a time, so you hear and see each together. They follow the labels, never the side list. A sweep's new labels come
   first, then arrivals and departures take turns, each in the order it happened: three new labels replacing three old
   ones play ping, return, ping, return, ping, return. A sound starts when the one before has finished, a quarter of a
-  second after it at the least. A new label shows at once, plain, and lights as its sound starts. A label leaving stays
-  at full until its sound, and fades with it. The Mac's sounds and the app's short ones start their label's light or
-  fade, which runs its usual course. The sonar sounds, Sonar Multipath and Sonar Return to begin with, are followed by
-  the light: a new label is brightest on its ping's strike and settled as the ping rings down, which is when the next
-  sound starts, and a label leaving fades as its return sounds and is gone as it ends. Each plays one of its versions,
-  each with its own echo, a touch different in pitch and level from the last. A return heard alone, after a quiet second
-  with nothing after it, plays at half. A ping whose label leaves while it rings breaks up at once, its label fading
-  with it, in place of a return, and a label that leaves before its sound's turn never has a sound and fades at once.
-  None is skipped: when a sound would come more than 12 seconds after its label came or went, they catch up in runs of
-  two or three quicker ones, then one at the natural pace, until none would be that late. Three new labels and three
-  gone never hurry. A part whose sound is None has its labels light or fade at once. Its new row in the side list lights
-  with it. Settings › Peaks has them: **Peak sounds** turns them on and off (on to begin with, and Peaks › Peak Sounds
-  does too), **Volume** sets them Low, Medium or High under your Mac's own volume, and **Peak enter sound** and **Peak
-  leave sound** choose each from your Mac's own sounds and the app's, or None. Each list holds the sounds that suit its
-  part. An open list plays each sound as you move over it, and the play button beside it plays the one chosen. Peaks ›
-  Edit Sounds… opens Settings there. They never play in Replay or in recordings, which light every new label at once.
-  The app's own sounds are in the public domain (CC0), and [Resources/Sounds](../Resources/Sounds/README.md) credits
-  their authors.
+  second after it at the least. A new label shows at once, dim, its box solid and its edge and words faint, and lights
+  as its sound starts. A label leaving stays at full until its sound, and fades with it. The Mac's sounds and the app's
+  short ones start their label's light or fade, which runs its usual course. The sonar sounds, Sonar Multipath and Sonar
+  Return to begin with, are followed by the light: a new label is brightest on its ping's strike and settled as the ping
+  rings down, which is when the next sound starts, and a label leaving fades as its return sounds and is gone as it
+  ends. Each plays one of its versions, each with its own echo, a touch different in pitch and level from the last. A
+  return heard alone, after a quiet second with nothing after it, plays at half. A ping whose label leaves while it
+  rings breaks up at once, its label fading with it, in place of a return, and a label that leaves before its sound's
+  turn never has a sound and fades at once. None is skipped: when a sound would come more than 12 seconds after its
+  label came or went, they catch up in runs of two to five quicker ones, mostly two or three, each followed by one at
+  the natural pace, until none would be that late. Three new labels and three gone never hurry. A part whose sound is
+  None has its labels light or fade at once. Its new row in the side list lights with it. A label you add or take away
+  by hand sounds at once, ahead of the others, which carry on after it, the sound playing turned down under it. Settings
+  › Peaks has them: **Peak sounds** turns them on and off (on to begin with, and Peaks › Peak Sounds does too),
+  **Volume** sets them Low, Medium or High under your Mac's own volume, and **Peak enter sound** and **Peak leave
+  sound** choose each from your Mac's own sounds and the app's, or None. Each list holds the sounds that suit its part.
+  An open list plays each sound as you move over it, and the play button beside it plays the one chosen. Peaks › Edit
+  Sounds… opens Settings there. They never play in Replay or in recordings, which light every new label at once. The
+  app's own sounds are in the public domain (CC0), and [Resources/Sounds](../Resources/Sounds/README.md) credits their
+  authors.
 - **Box**: a box over the graph, which finds itself an empty spot: the hold's period, then each peak by its number, in
   the order they came in. On the screen each number sits right above its peak, as a label would:
 

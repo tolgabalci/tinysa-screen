@@ -69,8 +69,27 @@ final class LabelWashWindowTests: XCTestCase {
     let live = overlay.noteLabels(state([(1, 100, -500), (2, 300, 5)]), at: start + 1, waits: true)
     XCTAssertEqual(live.entered.count, 1)
     XCTAssertEqual(overlay.washing, [:], "drawn plain, its wash waiting")
+    // Waiting: drawn dim, its words and edge faint over its box.
+    let parent = CALayer()
+    parent.frame = CGRect(x: 0, y: 0, width: 960, height: 640)
+    overlay.readouts = .labels
+    parent.addSublayer(overlay.layer)
+    func faintWords() -> Int {
+      var faint = 0
+      func look(_ layer: CALayer) {
+        if layer is CATextLayer, abs(CGFloat(layer.opacity) - PeakOverlay.waitingOpacity) < 0.01 { faint += 1 }
+        layer.sublayers?.forEach(look)
+      }
+      look(overlay.layer)
+      return faint
+    }
+    let shown = state([(1, 100, -500), (2, 300, 5)])
+    overlay.show(shown, in: parent.bounds, scale: 2, contentsScale: 2)
+    XCTAssertEqual(faintWords(), 1, "the new label's words faint till its sound")
     let ping = PeakOverlay.gifWash.following([1, 0.5, 0], step: 0.5)
     XCTAssertTrue(overlay.startWash(live.entered[0], ping))
+    overlay.show(shown, in: parent.bounds, scale: 2, contentsScale: 2)
+    XCTAssertEqual(faintWords(), 0, "full as its sound starts")
     XCTAssertEqual(overlay.washing, [2: 1.5], "with its sound, as long")
     let replay = PeakOverlay()
     replay.noteLabels(state([(1, 100, -500)]), continuing: false, speed: 20, at: start)

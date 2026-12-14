@@ -2394,8 +2394,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// What a click's label did, followed: true when it added or took one away.
   private func labelPicked(_ pick: PeakHold.HandPick) -> Bool {
     switch pick {
-    case .top: return true
+    case .top:
+      PeakSounds.shared.byHand(enter: true)
+      return true
     case .removed(let top):
+      PeakSounds.shared.byHand(enter: false)
       // Gone for good: from the list, and from GIFs from now on (their own hold keeps the window's labels by hand).
       peakList.dismiss(near: top.column)
       session.recorder.noteDismissed(column: top.column, at: Date())
@@ -2756,6 +2759,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     PeakSounds.shared.stopWatching()  // the peaks' sounds are the live picture's
     peakList.releaseAll()
     view.fadeWaiting()
+    view.lightWaiting()
     replayRun?.shown += 1
     if replayRun?.first == nil { replayRun?.first = frame.time }
     replayRun?.last = frame.time
@@ -5275,6 +5279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let leavesWait = sounds.timesFades
     let changes = view.showPeaks(timed, waits: waits, leavesWait: leavesWait)
     if !leavesWait { view.fadeWaiting() }
+    if !waits { view.lightWaiting() }
     if waits {
       let numbers = Dictionary(changes.ids.map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
       for id in changes.entered {

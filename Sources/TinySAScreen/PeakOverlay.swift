@@ -164,6 +164,8 @@ final class PeakOverlay {
       var words: String
       var byHand: Bool
       var arrow: (CGPoint, CGPoint)?
+      /// Left waiting for its sound: it fades out from its dim state.
+      var dim = false
     }
 
     var look: Look
@@ -184,6 +186,20 @@ final class PeakOverlay {
     }
   }
 
+  /// How much of a waiting label's edge, arrow and words shows: translucent, over its box's black as ever.
+  nonisolated static let waitingOpacity: CGFloat = 0.3
+
+  /// A label waiting for its sound: its edge and words faint, its box as it is.
+  private static func dim(_ box: CALayer, words: CALayer) {
+    if let edge = box.borderColor, let faint = edge.copy(alpha: edge.alpha * waitingOpacity) { box.borderColor = faint }
+    words.opacity = Float(waitingOpacity)
+  }
+
+  /// Every label waiting for its sound lights now, the usual way (the sounds turned off, a replay begins).
+  func lightWaiting() {
+    for id in newLabels.waitingIDs { startWash(id, Self.gifWash) }
+  }
+
   /// The standard fade of a label leaving: as long as a new label's wash at `speed` (4 s at the speed it happened),
   /// easing out.
   nonisolated static func fade(speed: Double = 1) -> LabelWash {
@@ -199,9 +215,9 @@ final class PeakOverlay {
   /// Label `id`, leaving, fades out now in `shape` (its leave sound's: a return's follows the return), or the standard
   /// way (nil). Whether it was leaving.
   @discardableResult
-  func startFade(_ id: Int, _ shape: LabelWash? = nil) -> Bool {
+  func startFade(_ id: Int, _ shape: LabelWash? = nil, age: TimeInterval = 0) -> Bool {
     guard ghosts[id] != nil else { return false }
-    ghosts[id]?.fade = (CACurrentMediaTime(), shape ?? Self.fade())
+    ghosts[id]?.fade = (CACurrentMediaTime() - age, shape ?? Self.fade())
     return true
   }
 
@@ -222,7 +238,11 @@ final class PeakOverlay {
     for ghost in ghosts.values where !ghost.over(at: now) {
       let group = CALayer()
       group.frame = layer.bounds
-      if let (from, to) = ghost.look.arrow { group.addSublayer(arrow(from: from, to: to, scale: scale)) }
+      if let (from, to) = ghost.look.arrow {
+        let arrow = arrow(from: from, to: to, scale: scale)
+        if ghost.look.dim { arrow.opacity = Float(Self.waitingOpacity) }
+        group.addSublayer(arrow)
+      }
       let box = ghost.look.byHand ? filledBox(scale: scale) : labelBox(ghost.look.frame.size, scale: scale)
       box.frame = ghost.look.frame
       let words = text(
@@ -231,6 +251,7 @@ final class PeakOverlay {
       words.frame = CGRect(
         x: padding, y: padding, width: ghost.look.frame.width - 2 * padding,
         height: ghost.look.frame.height - 2 * padding)
+      if ghost.look.dim { Self.dim(box, words: words) }
       box.addSublayer(words)
       group.addSublayer(box)
       group.opacity = Float(ghost.shown(at: now))
@@ -400,11 +421,16 @@ final class PeakOverlay {
         drawn[id] = Ghost.Look(
           frame: CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height),
           words: peak.label(hours24: hours24, unit: state.unit).joined(separator: "\n"), byHand: peak.byHand,
-          arrow: place.arrowStart.map { (inLayer($0), inLayer(top)) })
+          arrow: place.arrowStart.map { (inLayer($0), inLayer(top)) },
+          dim: newLabels.waitingNumbers.contains(peak.number))
       }
-      for (place, top) in zip(places, tops) {
+      // A label new and waiting for its sound: its box solid, its edge, arrow and words faint till the sound.
+      let dim = newLabels.waitingNumbers
+      for (peak, (place, top)) in zip(state.peaks, zip(places, tops)) {
         if let start = place.arrowStart {
-          marks.addSublayer(arrow(from: inLayer(start), to: inLayer(top), scale: scale))
+          let arrow = arrow(from: inLayer(start), to: inLayer(top), scale: scale)
+          if dim.contains(peak.number) { arrow.opacity = Float(Self.waitingOpacity) }
+          marks.addSublayer(arrow)
         }
       }
       for (peak, (text, place)) in zip(state.peaks, zip(texts, places)) {
@@ -415,6 +441,7 @@ final class PeakOverlay {
           ? filledBox(scale: scale) : labelBox(frame.size, scale: scale, washFrom: washStarts[peak.number])
         box.frame = frame
         text.frame = CGRect(x: padding, y: padding, width: r.width - 2 * padding, height: r.height - 2 * padding)
+        if dim.contains(peak.number) { Self.dim(box, words: text) }
         box.addSublayer(text)
         marks.addSublayer(box)
         boxes.append((box.frame, peak.column, peak.row))

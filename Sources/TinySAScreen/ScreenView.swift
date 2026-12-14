@@ -320,14 +320,20 @@ final class ScreenView: NSView {
   func labelShowsAgain(_ gone: NewLabels.Gone) -> Bool { peaks.showsAgain(gone) }
 
   /// Label `id`, leaving, fades out now, with its sound or the standard way (`PeakOverlay.startFade`).
-  func startFade(_ id: Int, _ shape: LabelWash? = nil) {
-    guard peaks.startFade(id, shape) else { return }
+  func startFade(_ id: Int, _ shape: LabelWash? = nil, age: TimeInterval = 0) {
+    guard peaks.startFade(id, shape, age: age) else { return }
     drawPeaks()
   }
 
   /// Every label leaving that waits for its sound fades out now.
   func fadeWaiting() {
     peaks.fadeWaiting()
+    drawPeaks()
+  }
+
+  /// Every new label waiting for its sound lights now.
+  func lightWaiting() {
+    peaks.lightWaiting()
     drawPeaks()
   }
 

@@ -106,6 +106,8 @@ public struct NewLabels: Sendable {
     var wash: Double?
     var lasting: TimeInterval?
     var byHand = false
+    /// New, its wash waiting for its sound (`waits`, `startWash`).
+    var waiting = false
   }
 
   /// A label that left the graph: its own number, where it was, its row's time, and when it left.
@@ -178,8 +180,18 @@ public struct NewLabels: Sendable {
     guard let k = last.firstIndex(where: { $0.id == id }) else { return false }
     last[k].wash = clock
     last[k].lasting = lasting
+    last[k].waiting = false
     return true
   }
+
+  /// The numbers of the last picture's labels new and waiting for their sounds, drawn dim till then.
+  public var waitingNumbers: Set<Int> { Set(last.filter(\.waiting).map(\.number)) }
+
+  /// Label `id`'s own number's label, waiting for its sound: whether it is.
+  public func waiting(_ id: Int) -> Bool { last.contains { $0.id == id && $0.waiting } }
+
+  /// The labels of the last picture waiting for their sounds, by their own numbers.
+  public var waitingIDs: [Int] { last.filter(\.waiting).map(\.id) }
 
   /// When each label of the last picture washing at `clock` began, by its number.
   public func washes(at clock: Double, lasting: TimeInterval = 0) -> [Int: Double] {
@@ -248,12 +260,13 @@ public struct NewLabels: Sendable {
     for (k, peak) in peaks.enumerated() {
       var label = Seen(id: 0, number: peak.number, column: peak.column, time: peak.time, byHand: peak.byHand)
       if let i = from[k] {
-        (label.id, label.wash, label.lasting) = (last[i].id, last[i].wash, last[i].lasting)
+        (label.id, label.wash, label.lasting, label.waiting) = (last[i].id, last[i].wash, last[i].lasting, last[i].waiting)
       } else if let time = peak.time,
         let gone = left.firstIndex(where: { $0.label.time == time && abs($0.label.column - peak.column) <= far })
       {
         // Back after a moment: itself.
-        (label.id, label.wash, label.lasting) = (left[gone].label.id, left[gone].label.wash, left[gone].label.lasting)
+        let was = left[gone].label
+        (label.id, label.wash, label.lasting, label.waiting) = (was.id, was.wash, was.lasting, was.waiting)
         left.remove(at: gone)
       } else {
         label.id = nextID
@@ -262,9 +275,10 @@ public struct NewLabels: Sendable {
           picture.new.insert(peak.number)
           picture.newIDs.append(label.id)
           label.wash = waits ? nil : clock
+          label.waiting = waits
         }
       }
-      if !continuing || peak.byHand { (label.wash, label.lasting) = (nil, nil) }
+      if !continuing || peak.byHand { (label.wash, label.lasting, label.waiting) = (nil, nil, false) }
       if let w = label.wash, clock - w >= (label.lasting ?? lasting), !picture.new.contains(peak.number) {
         (label.wash, label.lasting) = (nil, nil)
       }
