@@ -60,7 +60,7 @@ enum ToolbarLook {
   /// The color of a control's words and icon: white on the accent while it's on, else its own tint (Stop's red), else
   /// bright in the window in front, dimmer behind; dimmer still while it can't be used.
   static func ink(for control: NSControl, tint: NSColor?) -> NSColor {
-    guard control.isEnabled else { return dimmedInk }
+    guard (control as? ToolbarButton)?.drawnEnabled ?? control.isEnabled else { return dimmedInk }
     if (control.superview as? OutlinedToolbarItem)?.accented == true { return Look.onAccent }
     if let tint { return tint }
     return isInFront(control.window) ? Look.text : Look.secondary
@@ -189,6 +189,9 @@ class ToolbarButton: NSButton {
     let side: CGFloat = snug ? 4 : 8
     return (side, menuOnPress == nil ? side : 3)
   }
+
+  /// Whether it's drawn as a button that can be used: as it is, but for Last recording while a GIF is made.
+  var drawnEnabled: Bool { isEnabled }
 
   /// Its words in `ink`.
   func inkedTitle(_ ink: NSColor) -> NSAttributedString {

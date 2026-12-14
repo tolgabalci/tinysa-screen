@@ -6852,7 +6852,7 @@ final class LastRecordingOpener {
       }
       let pictures = out.appendingPathComponent("toolbar")
       try? FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
-      NSApp.appearance = NSAppearance(named: .darkAqua)
+      NSApp.appearance = NSAppearance(named: Showcase.lookAsked ?? .darkAqua)  // TINYSA_SCREEN_SHOWCASE_LOOK=light too
       if let title = environment["TINYSA_SCREEN_SHOWCASE_TITLE"] { titleText = title }  // as a release names itself
       status = Status(source: "tinySA Ultra", note: nil, controllable: true, tunable: true, instrument: .tinySA)
       traces.status = status

@@ -258,9 +258,9 @@ enum ThumbnailGlow {
 /// The toolbar's Last recording: a small picture of the recording itself, a button in Replay and Record's group in
 /// both looks (a segment of their platter in macOS 26's). A click opens the recording. An Option-click or a
 /// right-click shows its menu (`alternateMenu`). As a recording is made its border glows for 15 seconds
-/// (`ThumbnailGlow`), and a press ends the glow. While a GIF is being made it's the words that say so, dimmed, in the
-/// old picture's place (the Mac's spinner where they don't fit), and while the recording is being opened its picture
-/// is dimmed. Either way it takes no press then.
+/// (`ThumbnailGlow`), and a press ends the glow. While a GIF is being made it's the words that say so, in the old
+/// picture's place and in the ink of the other buttons' words (the Mac's spinner where they don't fit), and while the
+/// recording is being opened its picture is dimmed. Either way it takes no press then.
 final class LastRecordingButton: ToolbarButton {
   /// What it shows.
   enum Shows: Equatable {
@@ -268,7 +268,7 @@ final class LastRecordingButton: ToolbarButton {
     case picture
     /// The same, dimmed, while the recording opens.
     case opening
-    /// A GIF in the making: these words, dimmed.
+    /// A GIF in the making: these words, as bright as the other buttons' (`drawnEnabled`).
     case busy(String)
   }
 
@@ -288,6 +288,13 @@ final class LastRecordingButton: ToolbarButton {
       if shows != .picture { endAttention() }
       redraw()
     }
+  }
+
+  /// Its words are drawn as a button's that can be used while a GIF is made, though it takes no press: dimmed as a
+  /// button that can't be used, they were all but unreadable on the glass (1.8.0).
+  override var drawnEnabled: Bool {
+    if case .busy = shows { return true }
+    return isEnabled
   }
 
   /// Its picture smaller: in macOS 26's look where the title bar is short of room (`RecordingThumbnail.Metrics`).
@@ -344,16 +351,16 @@ final class LastRecordingButton: ToolbarButton {
 
   private static var wordsMade: [String: NSImage] = [:]
   /// The words of a GIF in the making as large as the picture at `metrics` and laid out as it is, so the toolbar fits
-  /// as it does with the picture. Nil where they don't fit, and the spinner shows instead (`spinner`). Drawn as it's
-  /// shown, in the appearance it's shown in.
+  /// as it does with the picture. Nil where they don't fit, and the spinner shows instead (`spinner`). A template, so
+  /// each look draws them in the ink of the other buttons' words, in the font they have.
   static func words(_ words: String, _ metrics: RecordingThumbnail.Metrics) -> NSImage? {
     let font = ToolbarLook.font
     guard (words as NSString).size(withAttributes: [.font: font]).width <= metrics.canvas.width else { return nil }
     let fits = words
-    let key = "\(fits) \(metrics.canvas) \(metrics.place)"
+    let key = "\(fits) \(font.pointSize) \(metrics.canvas) \(metrics.place)"
     if let made = wordsMade[key] { return made }
     let image = NSImage(size: metrics.canvas, flipped: false) { rect in
-      let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.secondaryLabelColor]
+      let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
       let size = (fits as NSString).size(withAttributes: attributes)
       (fits as NSString).draw(
         at: NSPoint(x: ((rect.width - size.width) / 2).rounded(), y: ((rect.height - size.height) / 2).rounded()),
@@ -361,6 +368,7 @@ final class LastRecordingButton: ToolbarButton {
       return true
     }
     image.alignmentRect = metrics.place
+    image.isTemplate = true
     wordsMade[key] = image
     return image
   }
@@ -369,7 +377,8 @@ final class LastRecordingButton: ToolbarButton {
   static let spinnerSteps = 12
   private static var spinnersMade: [String: NSImage] = [:]
   /// The Mac's sign of work under way, where a GIF in the making's words don't fit, in the picture's place and as large
-  /// as it: twelve spokes, the one at `step` the strongest and those behind it fading.
+  /// as it: twelve spokes, the one at `step` the strongest and those behind it fading. A template, in the buttons' ink
+  /// as the words are.
   static func spinner(_ step: Int, _ metrics: RecordingThumbnail.Metrics) -> NSImage {
     let step = (step % spinnerSteps + spinnerSteps) % spinnerSteps
     let key = "\(step) \(metrics.canvas) \(metrics.place)"
@@ -387,12 +396,13 @@ final class LastRecordingButton: ToolbarButton {
         spoke.lineCapStyle = .round
         spoke.move(to: NSPoint(x: center.x + cos(angle) * radius * 0.45, y: center.y + sin(angle) * radius * 0.45))
         spoke.line(to: NSPoint(x: center.x + cos(angle) * radius, y: center.y + sin(angle) * radius))
-        NSColor.labelColor.withAlphaComponent(0.75 * (1 - 0.8 * behind / CGFloat(spinnerSteps))).setStroke()
+        NSColor.black.withAlphaComponent(1 - 0.8 * behind / CGFloat(spinnerSteps)).setStroke()
         spoke.stroke()
       }
       return true
     }
     image.alignmentRect = metrics.place
+    image.isTemplate = true
     spinnersMade[key] = image
     return image
   }

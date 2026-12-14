@@ -82,7 +82,8 @@ final class GlassSegments: NSSegmentedControl {
         resized = true
       }
       if width(forSegment: i) != 0 { setWidth(0, forSegment: i) }  // as wide as its words and picture
-      if isEnabled(forSegment: i) != button.isEnabled { setEnabled(button.isEnabled, forSegment: i) }
+      // Drawn as it's shown: a segment that can't be used draws its picture at about half strength.
+      if isEnabled(forSegment: i) != button.drawnEnabled { setEnabled(button.drawnEnabled, forSegment: i) }
       if toolTip(forSegment: i) != button.toolTip { setToolTip(button.toolTip, forSegment: i) }
       if menu(forSegment: i) !== button.menuOnPress { setMenu(button.menuOnPress, forSegment: i) }
       let chevron = button.menuOnPress != nil
