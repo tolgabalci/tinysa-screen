@@ -151,6 +151,30 @@ final class LabelWashWindowTests: XCTestCase {
     }
   }
 
+  /// A label leaving over a new peak's top gives way: no label of that peak could keep clear of it. It fades out in
+  /// 0.3 s, waiting for its sound or not, and its leave sound is left out (`PeakSounds`), as it has left already.
+  func testALabelLeavingOverANewPeakGivesWay() throws {
+    let parent = CALayer()
+    parent.frame = CGRect(x: 0, y: 0, width: 960, height: 640)
+    let overlay = PeakOverlay()
+    overlay.readouts = .labels
+    parent.addSublayer(overlay.layer)
+    let both = state([(1, 100, -500), (2, 300, -400)])
+    overlay.noteLabels(both, continuing: false, at: start)
+    overlay.show(both, in: parent.bounds, scale: 2, contentsScale: 2)
+    // Peak 2 gone, and a new one 12 columns off, its top under where 2's label was (right above its peak).
+    var next = state([(1, 100, -500), (3, 312, 0)])
+    next.peaks[1].row = 185
+    next.rows[312 - 30] = 185
+    let changes = overlay.noteLabels(next, at: start + 1, leavesWait: true)
+    let id = try XCTUnwrap(changes.left.first?.id)
+    XCTAssertEqual(overlay.leaving[id] ?? 0, nil, "waiting for its sound")
+    XCTAssertFalse(overlay.gaveWay(id))
+    overlay.show(next, in: parent.bounds, scale: 2, contentsScale: 2)
+    XCTAssertTrue(overlay.gaveWay(id), "over the new peak's top")
+    XCTAssertEqual(overlay.leaving[id] ?? 0, PeakOverlay.givingWay, "fading out quickly")
+  }
+
   /// A label leaving waits for its return however long the queue is behind, its piece of the held line at full all
   /// along (15 s here), then fades with it and goes with it.
   func testALeavingLabelsLineWaitsAsLongAsItDoes() throws {
