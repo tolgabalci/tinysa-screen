@@ -4,8 +4,8 @@ import AppKit
 import TinySAKit
 
 /// The peaks' sounds (Settings › Peaks › Peak sounds, Volume, Peak enter sound and Peak leave sound): every label that
-/// comes on the live picture plays the enter sound and every one that goes the leave sound (for now only one taken away
-/// by hand: `leavesSound`), never in Replay or a recording, when and how decided by `PeakSoundQueue`, at the chosen volume (`PeakSoundVolume`) under the Mac's own.
+/// comes on the live picture plays the enter sound, and the labels that go together one leave sound (`leave`), never
+/// in Replay or a recording, when and how decided by `PeakSoundQueue`, at the chosen volume (`PeakSoundVolume`) under the Mac's own.
 ///
 /// The sounds are the ones `Resources/Sounds/sounds.json` lists (`PeakSoundList`): the Mac's own, read from its sound
 /// files by name, and the app's own beside it, a sound with versions playing one of them each time.
@@ -234,26 +234,41 @@ final class PeakSounds {
   /// Whether leaving labels' fades wait for their sounds: Peak sounds on, with a leave sound that plays.
   var timesFades: Bool { Self.leavesSound && Preferences.peakSounds && Self.queued(Preferences.leaveSound) != nil }
 
-  /// Whether a label leaving the graph plays the leave sound. Off for a trial in 1.8.0: labels leaving fade out at
-  /// once, together, as with Peak sounds off, and a ping still ringing as its label leaves rings on. The leave sound
-  /// stays in Settings, and a label taken away by hand plays it. (The tests turn it on for the leave sounds' own.)
-  static var leavesSound = false
+  /// Whether a label leaving the graph plays the leave sound: the labels gone together, one leave sound, at once
+  /// (`leave`). Off, they fade out at once, together, as with Peak sounds off. A label taken away by hand plays it
+  /// either way.
+  static var leavesSound = true
+
+  /// The voice a group's leave sound plays on, beside the queue's and Settings' previews.
+  static let leaveVoice = PeakSoundQueue.voices + 2
+  /// When the group's leave sound playing has finished (a return rung down, another sound's end), nil for none.
+  private var leaveFinish: TimeInterval?
+  /// The labels gone while it plays, in the order they went, shown as they were till it has finished.
+  private var leavesWaiting: [NewLabels.Gone] = []
+  private var leaveTimer: Timer?
+
+  #if DEBUG
+    /// The leave sound playing has finished now (the tests), and how many labels wait for it.
+    func leaveFinishes() { leaveTimer?.fire() }
+    var leavesWaitingCount: Int { leavesWaiting.count }
+  #endif
 
   /// The ending of a ping cut short, made from the ping where it's cut (`from`, a frame of its buffer): the ping
   /// breaking up. One function, so another ending can take its place, and how long it lasts.
   static let ending: TimeInterval = 0.45
   static var makeEnding: (AVAudioPCMBuffer, Int) -> AVAudioPCMBuffer? = { breaksUp($0, from: $1, over: ending) }
 
-  /// A live picture's labels, one sound at a time, none skipped (`PeakSoundQueue`): each that came (`entered`) queues
-  /// its enter sound, and each that left the graph (`left`) its leave sound, its label shown at full until then. A
-  /// ping still ringing as its label leaves is cut short at once, its label fading over the ending, which is its
-  /// leave. A label that leaves still waiting for its enter sound never has a sound, and fades out at once. A role
-  /// with no sound has its event at once: the label lights, or fades. Nothing sounds with Peak sounds off.
+  /// A live picture's labels: each that came (`entered`) queues its enter sound, one at a time, none skipped
+  /// (`PeakSoundQueue`), and those that left the graph (`left`) leave together with one leave sound beside them
+  /// (`leave`), a ping still ringing as its label leaves ringing on. A label that leaves still waiting for its enter
+  /// sound never has a sound, and fades out at once. A role with no sound has its event at once: the label lights, or
+  /// fades. Nothing sounds with Peak sounds off.
   func picture(entered: [Int], left: [NewLabels.Gone] = [], gone departed: [NewLabels.Gone] = []) {
     guard Preferences.peakSounds else {
       queue.clear()
       for id in entered { washes?(id, nil) }
-      for label in left { fades?(label.id, nil) }
+      for label in leavesWaiting + left { fades?(label.id, nil) }
+      leavesWaiting = []
       return
     }
     let now = ProcessInfo.processInfo.systemUptime
@@ -264,21 +279,63 @@ final class PeakSounds {
       for id in entered { washes?(id, nil) }
     }
     let leave = Self.leavesSound ? Self.queued(Preferences.leaveSound) : nil
+    var going: [NewLabels.Gone] = []
     for label in left {
-      if Self.leavesSound, let cut = queue.cut(label.id, now: now, ending: Self.ending) {
-        fades?(label.id, end(cut))  // its ending is its leave
-      } else if queue.removeEnter(of: label.id) {
+      if queue.removeEnter(of: label.id) {
         leftOut?(label.id)  // left before its sound: none, gone at once
         fades?(label.id, nil)
-      } else if let leave {
-        gone[label.id] = label
-        events.append((leave, PeakSoundQueue.Event(label: label.id, enter: false)))
+      } else if leave != nil {
+        going.append(label)  // a ping still ringing rings on
       } else {
         fades?(label.id, nil)
       }
     }
     queue.add(events, at: now)
     playDue()
+    if let leave, !going.isEmpty { self.leave(going, sound: leave, now: now) }
+  }
+
+  /// Labels gone together leave with one leave sound, at once, beside the pings, cutting none: each fades as it
+  /// plays (a return's fade gone as it rings down, another sound's over 2 s). Gone while a leave sound plays, they
+  /// wait, shown as they were, till it has finished, then leave together with one sound of their own, those back by
+  /// then staying.
+  private func leave(_ labels: [NewLabels.Gone], sound: PeakSoundQueue.Sound, now: TimeInterval) {
+    if let finish = leaveFinish, now < finish {
+      for label in labels where !leavesWaiting.contains(where: { $0.id == label.id }) { leavesWaiting.append(label) }
+      return
+    }
+    let (start, finish) = queue.startAside(
+      sound, event: PeakSoundQueue.Event(label: labels[0].id, enter: false), voice: Self.leaveVoice, at: now)
+    if let play { play(start) } else { output(start) }
+    for label in labels { fades?(label.id, shape(for: start)) }
+    leaveFinish = finish
+    leaveTimer?.invalidate()
+    leaveTimer = Timer.scheduledTimer(withTimeInterval: max(0.01, finish - now), repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated { self?.leaveDone() }
+    }
+  }
+
+  /// The leave sound has finished: the labels gone since leave together, those shown again staying.
+  private func leaveDone() {
+    leaveTimer = nil
+    leaveFinish = nil
+    let waiting = leavesWaiting
+    leavesWaiting = []
+    var going: [NewLabels.Gone] = []
+    for label in waiting {
+      if let view, view.labelGaveWay(label.id) { continue }  // gone already, quickly
+      if let view, view.labelOnGraph(label.id) || view.labelShowsAgain(label) {
+        unleft?(label.id)
+      } else {
+        going.append(label)
+      }
+    }
+    guard !going.isEmpty else { return }
+    guard Preferences.peakSounds, let sound = Self.leavesSound ? Self.queued(Preferences.leaveSound) : nil else {
+      for label in going { fades?(label.id, nil) }
+      return
+    }
+    leave(going, sound: sound, now: ProcessInfo.processInfo.systemUptime)
   }
 
   /// Whether a sound's reason holds at its turn: its label shows (an enter), or is still off the graph, none shown
@@ -405,6 +462,10 @@ final class PeakSounds {
     queue.clear()
     gone = [:]
     cutAt = [:]
+    leavesWaiting = []
+    leaveTimer?.invalidate()
+    leaveTimer = nil
+    leaveFinish = nil
   }
 
   private func watch(_ view: ScreenView) {

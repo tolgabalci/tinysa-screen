@@ -233,7 +233,21 @@ public struct PeakSoundQueue {
     return turn
   }
 
-  private mutating func begin(_ sound: Sound, _ event: Event, at now: TimeInterval, quick: Bool) -> Start {
+  /// A sound to start at once beside the queue, on `voice`, leaving its order and pace alone (a group's leave sound),
+  /// its version and nudge picked as the queue's are: and when it has finished.
+  public mutating func startAside(_ sound: Sound, event: Event, voice: Int, at now: TimeInterval) -> (
+    start: Start, finish: TimeInterval
+  ) {
+    let (version, nudge) = pick(sound)
+    let start = Start(
+      sound: sound.name, event: event, sonar: sound.sonar, voice: voice, version: version, rate: nudge.rate,
+      decibels: nudge.decibels)
+    let finish = sound.finishes.isEmpty ? 0 : sound.finishes[min(version, sound.finishes.count - 1)]
+    return (start, now + max(finish / nudge.rate, Self.run))
+  }
+
+  /// A version of `sound` at random, never the one just played, and a nudge in pitch and level, never the last.
+  private mutating func pick(_ sound: Sound) -> (version: Int, nudge: (rate: Double, decibels: Double)) {
     let versions = max(sound.durations.count, 1)
     var version = Int(random() * Double(versions)) % versions
     if versions > 1, version == lastVersion[sound.name] {
@@ -244,6 +258,11 @@ public struct PeakSoundQueue {
     var nudge = (rate: 1 + (random() * 2 - 1) * most.rate, decibels: -random() * most.decibels)
     if let before = lastNudge[sound.name], before == nudge { nudge.rate = before.rate == 1 ? 1 + most.rate / 2 : 1 }
     lastNudge[sound.name] = nudge
+    return (version, nudge)
+  }
+
+  private mutating func begin(_ sound: Sound, _ event: Event, at now: TimeInterval, quick: Bool) -> Start {
+    let (version, nudge) = pick(sound)
     // Every return at one level, in a run or on its own.
     let decibels = nudge.decibels
     // A free voice, else the one that started first.

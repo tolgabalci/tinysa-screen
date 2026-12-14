@@ -170,8 +170,9 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   takes (4 s, and less in Replay and GIFs played faster, down to 2 s at 20×), in the window, in Replay and in
   recordings, the command line's too. A GIF dissolves it, its pixels thinning out, which keeps its colours.
 - **Sounds**: with Peak sounds on, a sound for each label that comes on the graph, one at a time, so you hear and see
-  each together. They follow the labels, never the side list. For now a label leaving the graph plays no sound, and
-  fades at once as it does with the sounds off. A sound on its own starts when the one before has finished, a quarter of
+  each together. They follow the labels, never the side list. Labels that leave the graph together leave with one leave
+  sound, at once, whatever else plays, and fade with it. Labels that leave while it plays stay as they were until it
+  has finished, then leave together with one sound of their own, and one back by then stays. A sound on its own starts when the one before has finished, a quarter of
   a second after it at the least, and rings out. A new label shows at once, dim, its box solid and its edge and words
   faint, and lights as its sound starts. The Mac's sounds and the app's short ones start their label's light, which runs
   its usual course. The sonar's sounds time the light: a new label lights up on its ping's strike, holds, and fades out
