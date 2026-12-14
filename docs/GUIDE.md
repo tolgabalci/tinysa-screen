@@ -194,11 +194,12 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   catches up in quick runs, a sonar return fades its labels as it rings down, and another leave sound fades them over 2
   seconds. A sonar ping and a sonar return may play at once, the return swelling in as the ping's strike fades, heard as
   its echo. Any other two keep that spacing: the second starts once the first's loud part has passed, 12 dB down, a
-  quarter of a second or so for most sounds and never under 0.15 s. A leave sound waits so for the enter sound playing,
-  its labels staying as they are till then, and an enter sound for a leave sound playing. An open list plays each sound
-  as you move over it, and the play button beside it plays the one chosen. Peaks › Edit Sounds… opens Settings there.
-  They never play in Replay or in recordings, which light every new label at once. The app's own sounds are in the
-  public domain (CC0), and [Resources/Sounds](../Resources/Sounds/README.md) credits their authors.
+  quarter of a second or so for most sounds and never under 0.15 s. Labels leaving with a leave sound that isn't a sonar
+  return begin to fade at once, and the sound comes as they're seen to fade, loudest half a second in, after the enter
+  sound playing has passed its loud part. An enter sound waits so for a leave sound playing. An open list plays each
+  sound as you move over it, and the play button beside it plays the one chosen. Peaks › Edit Sounds… opens Settings
+  there. They never play in Replay or in recordings, which light every new label at once. The app's own sounds are in
+  the public domain (CC0), and [Resources/Sounds](../Resources/Sounds/README.md) credits their authors.
 - **Box**: a box over the graph, which finds itself an empty spot: the hold's period, then each peak by its number, in
   the order they came in. On the screen each number sits right above its peak, as a label would:
 

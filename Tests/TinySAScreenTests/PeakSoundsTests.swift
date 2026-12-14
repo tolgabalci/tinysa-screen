@@ -327,13 +327,17 @@ final class PeakSoundsTests: XCTestCase {
     var played: [(String, TimeInterval)] = []
     var faded: [Int] = []
     var lastVersion: Int?
+    var fadedAt: TimeInterval = 0
     func sounding() -> PeakSounds {
       let sounds = PeakSounds()
       sounds.play = {
         lastVersion = $0.version
         played.append((($0.event.enter ? "+" : "-") + "\($0.event.label)", ProcessInfo.processInfo.systemUptime))
       }
-      sounds.fades = { id, _ in faded.append(id) }
+      sounds.fades = { id, _ in
+        faded.append(id)
+        fadedAt = ProcessInfo.processInfo.systemUptime
+      }
       sounds.washes = { _, _ in }
       return sounds
     }
@@ -353,31 +357,40 @@ final class PeakSoundsTests: XCTestCase {
     // rippling echo stays under (0.54 s for every version, the latest).
     let pings = (0..<8).map { PeakSounds.strike(of: "Sonar", version: $0) }
     XCTAssertEqual(pings, [0.26, 0.23, 0.38, 0.26, 0.32, 0.21, 0.34, 0.54], accuracy: 0.015)
-    // Submarine and Whoosh in one sweep: Whoosh as Submarine's strike has passed, never with it.
+    // Submarine and Whoosh in one sweep: the label fades at once, and Whoosh is loudest 0.5 s into its fade, after
+    // Submarine's loud part has passed.
     pair("Submarine", "Whoosh")
     XCTAssertFalse(PeakSounds.overlaps)
     var sounds = sounding()
     sounds.picture(entered: [1], left: gone([3]))
     XCTAssertEqual(played.map(\.0), ["+1"])
-    XCTAssertEqual(faded, [], "its labels as they are till it plays")
-    let submarine = try XCTUnwrap(PeakSounds.queued("Submarine")?.finishes.first)
+    XCTAssertEqual(faded, [3], "fading at once, with an enter playing")
     let started = try XCTUnwrap(played.first?.1)
-    let after = try XCTUnwrap(sounds.leaveFinishesAt) - started
-    XCTAssertEqual(after, 0.29, accuracy: 0.05, "as Submarine's loud part has passed")
-    XCTAssertLessThan(after, submarine / 2, "not its whole length")
+    let whoosh = try XCTUnwrap(sounds.leaveSoundStartsAt)
+    XCTAssertEqual(
+      whoosh + PeakSounds.loudest(of: "Whoosh") - fadedAt, 0.5, accuracy: 0.05, "loudest 0.5 s into the fade")
+    XCTAssertGreaterThanOrEqual(whoosh - started, PeakSounds.strike(of: "Submarine") - 0.01, "never with Submarine")
+    // One leaving while Whoosh is to play or plays waits, as it is, then fades with a Whoosh of its own.
     sounds.picture(entered: [], left: gone([4]))
-    XCTAssertEqual(sounds.leavesWaitingCount, 2, "one leaving meanwhile joins the group")
+    XCTAssertEqual(sounds.leavesWaitingCount, 1)
+    XCTAssertEqual(faded, [3])
+    sounds.leaveSoundPlays()
+    XCTAssertEqual(played.map(\.0), ["+1", "-3"])
     sounds.leaveFinishes()
-    XCTAssertEqual(played.map(\.0), ["+1", "-3"], "one sound for the two")
-    XCTAssertEqual(faded, [3, 4])
+    XCTAssertEqual(faded, [3, 4], "its own fade, as the first Whoosh ends")
+    sounds.leaveSoundPlays()
+    XCTAssertEqual(played.map(\.0), ["+1", "-3", "-4"], "and its own Whoosh")
     sounds.stopWatching()
-    // An enter waits for a Whoosh playing, till its loud part has passed.
+    // An enter waits for a Whoosh to play, and for its loud part to pass.
     (played, faded) = ([], [])
     sounds = sounding()
     sounds.picture(entered: [], left: gone([5]))
-    XCTAssertEqual(played.map(\.0), ["-5"], "at once, no enter playing")
+    XCTAssertEqual(faded, [5], "fading at once")
+    XCTAssertEqual(played.map(\.0), [], "its Whoosh 0.5 s into the fade")
     sounds.picture(entered: [6], gone: [])
-    XCTAssertEqual(played.map(\.0), ["-5"], "the enter waits")
+    XCTAssertEqual(played.map(\.0), [], "the enter waits")
+    sounds.leaveSoundPlays()
+    XCTAssertEqual(played.map(\.0), ["-5"])
     XCTAssertEqual(sounds.waiting, 1)
     RunLoop.main.run(until: Date().addingTimeInterval(PeakSounds.strike(of: "Whoosh") + 0.15))
     XCTAssertEqual(played.map(\.0), ["-5", "+6"], "once Whoosh's loud part has passed")
@@ -394,11 +407,15 @@ final class PeakSoundsTests: XCTestCase {
       sounds.picture(entered: [7], left: gone([8]))
       XCTAssertEqual(played.map(\.0), ["+7"], "\(enter) with \(leave): the leave waits")
       if enter == "Sonar", let at = played.first?.1, let version = lastVersion {
+        // Whoosh 0.5 s into the fade, and no sooner than where a return would come.
+        let into = 0.5 - PeakSounds.loudest(of: "Whoosh")
         XCTAssertEqual(
-          try XCTUnwrap(sounds.leaveFinishesAt) - at, PeakSounds.strike(of: "Sonar", version: version), accuracy: 0.05,
-          "where a return would")
+          try XCTUnwrap(sounds.leaveSoundStartsAt) - at, max(into, PeakSounds.strike(of: "Sonar", version: version)),
+          accuracy: 0.05)
+        sounds.leaveSoundPlays()
+      } else {
+        sounds.leaveFinishes()  // a sonar return, as before: once Pop's loud part has passed
       }
-      sounds.leaveFinishes()
       XCTAssertEqual(played.map(\.0), ["+7", "-8"])
       sounds.stopWatching()
     }
@@ -517,7 +534,7 @@ final class PeakSoundsTests: XCTestCase {
     Preferences.defaults.set("Tink", forKey: Preferences.Key.peakLeaveSound)
     faded = []
     sounds.picture(entered: [], left: gone([8, 9]))
-    sounds.leaveFinishes()  // after the sonar ping still ringing: a mixed pair, one at a time
+    sounds.leaveSoundPlays()  // 0.5 s into their fade
     XCTAssertEqual(played.last, "-8")
     XCTAssertEqual(faded.map(\.0), [8, 9])
     XCTAssertTrue(faded.allSatisfy { abs(($0.1?.total ?? 0) - 2) < 1e-9 })

@@ -253,6 +253,9 @@ final class PeakSounds {
   private var leaveHolds: TimeInterval?
   private var leaveWaiting = false
   private var holdTimer: Timer?
+  /// When a leave sound that isn't a sonar return plays, its labels fading already (`leaveInFade`).
+  private var leaveSoundAt: TimeInterval?
+  private var soundTimer: Timer?
 
   /// Whether an enter sound and a leave sound may play at once: a sonar ping and a sonar return, whose return swells in
   /// to its loudest some 0.19 s in, as the ping's strike has fallen 12 dB, and is heard as its echo. Any other two,
@@ -269,6 +272,9 @@ final class PeakSounds {
     var leavesWaitingCount: Int { leavesWaiting.count }
     /// When the group's leave sound has finished, or waits till (the tests).
     var leaveFinishesAt: TimeInterval? { leaveFinish }
+    /// When a group's leave sound that isn't a sonar return is to play (the tests), and it plays now.
+    var leaveSoundStartsAt: TimeInterval? { leaveSoundAt }
+    func leaveSoundPlays() { soundTimer?.fire() }
   #endif
 
   /// The ending of a ping cut short, made from the ping where it's cut (`from`, a frame of its buffer): the ping
@@ -322,6 +328,10 @@ final class PeakSounds {
       for label in labels where !leavesWaiting.contains(where: { $0.id == label.id }) { leavesWaiting.append(label) }
       return
     }
+    if sound.sonar != .return {
+      leaveInFade(labels, sound: sound, now: now)
+      return
+    }
     // But for sonar with sonar: once the enter sound playing has passed its loud part, its labels as they are till then.
     // (One that waited has its turn: no enter sound started since.)
     if !Self.overlaps, !waited, let enter = queue.enterPlaying(at: now),
@@ -357,6 +367,48 @@ final class PeakSounds {
       MainActor.assumeIsolated { self?.leaveDone() }
     }
   }
+
+  /// A group's leave sound that isn't a sonar return: its labels begin their 2 s fade at once, and the sound comes as
+  /// they're seen to fade, its loudest moment `soundInFade` into it (about 15% faded), never before the enter sound
+  /// playing has passed its loud part. Struck as the fade began, a short sound was over before a label looked any
+  /// different. Enter sounds wait from now till its own loud part has passed.
+  private func leaveInFade(_ labels: [NewLabels.Gone], sound: PeakSoundQueue.Sound, now: TimeInterval) {
+    let (start, played) = queue.startAside(
+      sound, event: PeakSoundQueue.Event(label: labels[0].id, enter: false), voice: Self.leaveVoice, at: now)
+    for label in labels { fades?(label.id, shape(for: start)) }
+    var at = now + max(0, Self.soundInFade - Self.loudest(of: start.sound, version: start.version) / start.rate)
+    if let enter = queue.enterPlaying(at: now) {
+      at = max(at, enter.at + Self.strike(of: enter.start.sound, version: enter.start.version) / enter.start.rate)
+    }
+    leaveSoundAt = at
+    leaveWaiting = true  // the enter sounds wait for it
+    leaveFinish = at + (played - now)
+    soundTimer?.invalidate()
+    soundTimer = Timer.scheduledTimer(withTimeInterval: max(0.001, at - now), repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.soundTimer = nil
+        self.leaveSoundAt = nil
+        if let play = self.play { play(start) } else { self.output(start) }
+        self.leaveWaiting = false
+        let strike = Self.strike(of: start.sound) / start.rate
+        self.leaveHolds = ProcessInfo.processInfo.systemUptime + strike
+        self.holdTimer?.invalidate()
+        self.holdTimer = Timer.scheduledTimer(withTimeInterval: max(0.01, strike), repeats: false) {
+          [weak self] _ in
+          MainActor.assumeIsolated { self?.playDue() }
+        }
+      }
+    }
+    leaveTimer?.invalidate()
+    leaveTimer = Timer.scheduledTimer(withTimeInterval: max(0.01, at + (played - now) - now), repeats: false) {
+      [weak self] _ in
+      MainActor.assumeIsolated { self?.leaveDone() }
+    }
+  }
+
+  /// How far into its labels' fade another leave sound is loudest: 0.5 s, the labels some 15% faded.
+  static let soundInFade: TimeInterval = 0.5
 
   /// The leave sound has finished: the labels gone since leave together, those shown again staying.
   private func leaveDone() {
@@ -518,6 +570,9 @@ final class PeakSounds {
     leaveHolds = nil
     holdTimer?.invalidate()
     holdTimer = nil
+    soundTimer?.invalidate()
+    soundTimer = nil
+    leaveSoundAt = nil
   }
 
   private func watch(_ view: ScreenView) {
@@ -634,29 +689,28 @@ final class PeakSounds {
   /// sonar ping's is where its version first falls 12 dB, where a return would swell in: its rippling echo rises back
   /// over the line, and waiting for it to stay under put another leave sound half a second after a ping. Found once.
   static func strike(of name: String, version: Int? = nil) -> TimeInterval {
-    let ping = list.sound(named: name)?.sonar == .ping
-    let key = ping ? "\(name) \(version ?? -1)" : name
+    strikeAndLoudest(of: name, version: version).strike
+  }
+
+  /// How long sound `name` takes to its loudest, in seconds from its start, in 10 ms windows of its level: version
+  /// `version`'s, or the latest of its versions.
+  static func loudest(of name: String, version: Int? = nil) -> TimeInterval {
+    strikeAndLoudest(of: name, version: version).loudest
+  }
+
+  private static func strikeAndLoudest(
+    of name: String, version: Int?
+  ) -> (strike: TimeInterval, loudest: TimeInterval) {
+    let key = "\(name) \(version ?? -1)"
     if let known = strikes[key] { return known }
-    var latest: TimeInterval = 0
-    let all = files(of: name)
-    let chosen: [URL]
-    if ping, let version, all.indices.contains(version) { chosen = [all[version]] } else { chosen = all }
-    for url in chosen {
-      guard let buffer = buffer(url), let channels = buffer.floatChannelData else { continue }
-      let window = Int(format.sampleRate / 100)
-      let frames = Int(buffer.frameLength)
-      let count = Int(buffer.format.channelCount)
-      let levels = stride(from: 0, to: frames, by: window).map { start -> Float in
-        let n = min(window, frames - start)
-        var sum: Float = 0
-        for c in 0..<count {
-          var squares: Float = 0
-          vDSP_svesq(channels[c] + start, 1, &squares, vDSP_Length(n))
-          sum += squares
-        }
-        return (sum / Float(n * count)).squareRoot()
-      }
+    let ping = list.sound(named: name)?.sonar == .ping
+    var (latest, loudestAt): (TimeInterval, TimeInterval) = (0, 0)
+    for (k, url) in files(of: name).enumerated() {
+      let levels = levels(url)
       guard let loudest = levels.indices.max(by: { levels[$0] < levels[$1] }) else { continue }
+      if version == nil || version == k { loudestAt = max(loudestAt, Double(loudest) / 100) }
+      // A ping's by its version's, others' by the latest of theirs.
+      guard !ping || version == nil || version == k else { continue }
       let under = levels[loudest] * Float(pow(10, -12.0 / 20))
       var passed = levels.count
       let stays = ping ? 1 : 5
@@ -667,11 +721,29 @@ final class PeakSounds {
       }
       latest = max(latest, Double(passed) / 100)
     }
-    let found = max(strikeAtLeast, latest)
+    let found = (max(strikeAtLeast, latest), loudestAt)
     strikes[key] = found
     return found
   }
-  private static var strikes: [String: TimeInterval] = [:]
+  private static var strikes: [String: (strike: TimeInterval, loudest: TimeInterval)] = [:]
+
+  /// A sound file's level in 10 ms windows, both channels.
+  private static func levels(_ url: URL) -> [Float] {
+    guard let buffer = buffer(url), let channels = buffer.floatChannelData else { return [] }
+    let window = Int(format.sampleRate / 100)
+    let frames = Int(buffer.frameLength)
+    let count = Int(buffer.format.channelCount)
+    return stride(from: 0, to: frames, by: window).map { start -> Float in
+      let n = min(window, frames - start)
+      var sum: Float = 0
+      for c in 0..<count {
+        var squares: Float = 0
+        vDSP_svesq(channels[c] + start, 1, &squares, vDSP_Length(n))
+        sum += squares
+      }
+      return (sum / Float(n * count)).squareRoot()
+    }
+  }
   /// The soonest a sound's loud part has passed.
   static let strikeAtLeast: TimeInterval = 0.15
 
