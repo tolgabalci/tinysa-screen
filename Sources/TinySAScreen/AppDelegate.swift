@@ -2753,6 +2753,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// A replayed picture in the live one's place, what covers its graph, the window's peaks as they were then.
   private func showReplayed(_ frame: Replay.Frame, cover: ScreenState) {
     guard replay != nil else { return }
+    PeakSounds.shared.stopWatching()  // the peaks' sounds are the live picture's
     replayRun?.shown += 1
     if replayRun?.first == nil { replayRun?.first = frame.time }
     replayRun?.last = frame.time
@@ -5226,7 +5227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       session.recorder.notePeaks(shown == nil ? state : timed, at: moment, hidden: hidden)
     }
     livePeaks = timed
-    if replay == nil { view.showPeaks(timed) }
+    if replay == nil { PeakSounds.shared.live(view.showPeaks(timed), in: view) }
     if state == nil || !markersInTheWay { ringRows() }  // the rows' peaks as the list has them now
   }
 

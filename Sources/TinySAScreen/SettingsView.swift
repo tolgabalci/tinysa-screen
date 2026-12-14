@@ -37,6 +37,10 @@ struct SettingsView: View {
     private var peakDisplay = PeakDisplay.labels.rawValue
   @AppStorage(Preferences.Key.peakLabelColor, store: Preferences.defaults)
     private var peakLabelColor = PeakColor.accent.rawValue
+  @AppStorage(Preferences.Key.peakEnterSound, store: Preferences.defaults)
+    private var peakEnterSound = Preferences.defaultPeakEnterSound
+  @AppStorage(Preferences.Key.peakLeaveSound, store: Preferences.defaults)
+    private var peakLeaveSound = Preferences.defaultPeakLeaveSound
   @AppStorage(Preferences.Key.screenshotPeaks, store: Preferences.defaults) private var screenshotPeaks = true
   @AppStorage(Preferences.Key.bandList, store: Preferences.defaults) private var bandListData = Data()
   @AppStorage(Preferences.Key.setup(.trace2), store: Preferences.defaults) private var setupTrace2 = true
@@ -296,7 +300,32 @@ struct SettingsView: View {
         "Include in screenshots", $screenshotPeaks,
         help: "Screenshots (\(Shortcut.saveScreenshot.text), \(Shortcut.copyScreenshot.text)) include the peak hold "
           + "while it's on, at twice the screen's size so it can be read")
+      popup(
+        "Peak enter sound", played($peakEnterSound), Self.peakSounds(),
+        help: "Plays as peaks get labels on the live screen, once for all that come together. It plays over a leave "
+          + "sound, and never in Replay or recordings.")
+      popup(
+        "Peak leave sound", played($peakLeaveSound), Self.peakSounds(),
+        help: "Plays as labels go from the live screen, once for all that go together, unless the enter sound is "
+          + "playing. Never in Replay or recordings.")
     }
+  }
+
+  /// A sound's choice that plays the sound as it's chosen, as System Settings › Sound does.
+  private func played(_ choice: Binding<String>) -> Binding<String> {
+    Binding(
+      get: { choice.wrappedValue },
+      set: {
+        choice.wrappedValue = $0
+        PeakSounds.shared.preview($0)
+      })
+  }
+
+  /// The peaks' sounds: None, the Mac's own, then the app's own.
+  static func peakSounds() -> [PopupChoice<String>] {
+    let bundled = PeakSounds.bundled.map(\.name)
+    return [PopupChoice("", "None"), .divider] + PeakSounds.system.map { PopupChoice($0, $0) }
+      + (bundled.isEmpty ? [] : [.divider] + bundled.map { PopupChoice($0, $0) })
   }
 
   private var bands: some View {

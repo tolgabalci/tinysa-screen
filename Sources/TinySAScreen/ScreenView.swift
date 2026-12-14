@@ -290,13 +290,23 @@ final class ScreenView: NSView {
   /// `continuing` false: a replay begins or ends, and its labels aren't new. `speed`: how many times faster than it
   /// happened a replay plays, its new labels' wash shorter for it (`PeakOverlay.noteLabels`).
   /// `at`: when the picture was (a replay's, in its recording).
-  func showPeaks(_ state: PeakHold.State?, continuing: Bool = true, speed: Double = 1, at moment: Date = Date()) {
+  /// What came and went on the picture, for the peaks' sounds (`PeakOverlay.noteLabels`).
+  @discardableResult
+  func showPeaks(_ state: PeakHold.State?, continuing: Bool = true, speed: Double = 1, at moment: Date = Date())
+    -> PeakOverlay.LabelChanges
+  {
     peakState = state
-    peaks.noteLabels(state, continuing: continuing, speed: speed, at: moment)
+    let changes = peaks.noteLabels(state, continuing: continuing, speed: speed, at: moment)
     labelsShown &+= 1
     drawPeaks()
     setAccessibilityValue(accessibilityText)
+    return changes
   }
+
+  /// How many labels went for good by now with no new picture, and when the next one away will have
+  /// (`PeakOverlay.labelsGone`).
+  func labelsGone() -> Int { peaks.labelsGone() }
+  var nextLabelGone: Date? { peaks.nextLabelGone }
 
   private var peakState: PeakHold.State?
   #if DEBUG

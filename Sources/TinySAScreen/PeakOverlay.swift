@@ -88,27 +88,49 @@ final class PeakOverlay {
   /// begins or ends) takes what shows as seen, none new. `speed`: how many times faster than it happened the picture
   /// plays (a replay), the wash shorter for it as in a GIF (`LabelWash.at(speed:)`). A screenshot draws none, and a
   /// GIF washes its own by its playing (`gifWash`).
-  /// `at`: when the picture was, a replay's in its recording (a label gone for a moment is itself when back).
-  func noteLabels(_ state: PeakHold.State?, continuing: Bool = true, speed: Double = 1, at moment: Date = Date()) {
+  /// `at`: when the picture was, a replay's in its recording (a label gone for a moment is itself when back). What
+  /// came and went on it, for the peaks' sounds: none while the hold is off or hidden (nil), whose labels didn't go.
+  @discardableResult
+  func noteLabels(_ state: PeakHold.State?, continuing: Bool = true, speed: Double = 1, at moment: Date = Date())
+    -> LabelChanges
+  {
     let now = CACurrentMediaTime()
     let wash = Self.gifWash.at(speed: speed)
-    let peaks = state?.peaks ?? []
-    let (_, starts) = newLabels.next(
-      peaks, nearby: state.map { PeakLog.nearby($0.graph) } ?? 0, continuing: continuing, now: moment, clock: now,
-      lasting: wash.total)
+    guard let state else {
+      newLabels.reset()
+      washStarts = [:]
+      return LabelChanges()
+    }
+    let peaks = state.peaks
+    let (new, starts, gone) = newLabels.next(
+      peaks, nearby: PeakLog.nearby(state.graph), continuing: continuing, now: moment, clock: now,
+      lasting: wash.total, since: state.since)
+    let changes = LabelChanges(entered: !new.isEmpty, gone: gone)
     #if DEBUG
       // The showcase's pictures of the wash (TINYSA_SCREEN_SHOWCASE_WASH=0.8): every label as new that long ago.
       if let age = Showcase.washAge {
         washStarts = [:]
         for peak in peaks where !peak.byHand { washStarts[peak.number] = (now - age, wash) }
-        return
+        return changes
       }
     #endif
     // Each wash as it began (a replay's speed may have changed since), a new one as now. With Reduce Motion too: a
     // slow change of colour, no movement.
     let began = Dictionary(washStarts.values.map { ($0.start, $0.wash) }, uniquingKeysWith: { a, _ in a })
     washStarts = starts.mapValues { ($0, began[$0] ?? wash) }
+    return changes
   }
+
+  /// What came and went on a picture: labels new on it, and how many went for good (`NewLabels.gone`).
+  struct LabelChanges: Equatable {
+    var entered = false
+    var gone = 0
+  }
+
+  /// How many labels went for good by now, with no new picture (`NewLabels.gone`), and when the next one away will
+  /// have, if it doesn't come back.
+  func labelsGone(now: Date = Date()) -> Int { newLabels.gone(now: now) }
+  var nextLabelGone: Date? { newLabels.leaving }
 
   #if DEBUG
     /// The labels washing now, by number, and how long each one's wash is (the tests).

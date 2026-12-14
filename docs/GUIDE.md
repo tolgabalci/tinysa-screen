@@ -162,6 +162,12 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   › Peaks › Label color chooses another colour, orange among them, and a GIF or screenshot keeps the colour it was made
   with). Their edges and arrows are a little translucent, as their backgrounds are, so a trace under one stays in
   sight. Peaks that would read alike, at the same MHz and dBm, get one label, with the time the signal began.
+- **Sounds**, none unless you choose them. Settings › Peaks › Peak enter sound plays as peaks get labels on the live
+  screen, and Peak leave sound as labels go, once for all that come or go in one sweep. A label gone for a sweep and
+  back is neither. The enter sound always wins. With both at once only the enter sound plays, a leave doesn't sound
+  while an enter plays, and an enter cuts a leave short. A sound that comes again while it plays starts over. Choosing
+  a sound in Settings plays it, from your Mac's own sounds. They play at your Mac's volume, and never in Replay or in
+  recordings.
 - **Box**: a box over the graph, which finds itself an empty spot: the hold's period, then each peak by its number, in
   the order they came in. On the screen each number sits right above its peak, as a label would:
 

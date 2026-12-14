@@ -55,7 +55,7 @@ final class LabelWashTests: XCTestCase {
   /// new again (a reader's channels: five labels always on the screen, 1.8.0).
   func testEachWashStaysOnItsOwnLabelForAllOfIt() {
     var labels = NewLabels()
-    func step(_ at: TimeInterval, _ peaks: [PeakHold.Peak]) -> (new: Set<Int>, washes: [Int: Double]) {
+    func step(_ at: TimeInterval, _ peaks: [PeakHold.Peak]) -> (new: Set<Int>, washes: [Int: Double], gone: Int) {
       labels.next(peaks, nearby: 7, now: t0 + at, clock: at, lasting: wash.total)
     }
     let old = [peak(1, column: 40, time: -300), peak(2, column: 100, time: -200), peak(3, column: 400, time: -100)]

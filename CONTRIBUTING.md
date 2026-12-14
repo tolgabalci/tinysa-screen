@@ -191,6 +191,9 @@ line and its MCP server. The files, by part (`.swift` left out):
   stand-ins (`live-check.py`, `mcp-check.py`, `standin-analyzer.py`, `standin-feeder.py`), and a long recording's
   memory measured (`recording-memory.py`).
 - `tools/make-icon.swift`: draws the app's icon.
+- `Resources`: the app's icon and Info.plist, and in `Resources/Sounds` its own sounds for Settings › Peaks › Peak
+  enter sound and Peak leave sound. A short WAV, AIFF or CAF file put there, free to share (CC0), shows in both lists
+  under its file's name, after the Mac's own (`PeakSounds`).
 - `integrations/python`: the Python client for other programs, with examples.
 - `packaging/homebrew`: the Homebrew cask, as the tap starts from.
 - `docs`: the guide to the app (`GUIDE.md`), the command line (`COMMAND-LINE.md`), sessions (`SESSIONS.md`), the MCP

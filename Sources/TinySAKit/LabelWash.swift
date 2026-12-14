@@ -70,6 +70,9 @@ public struct NewLabels: Sendable {
   private var last: [Seen] = []
   /// The labels that left in the last `back` seconds: when each left, and when its wash began.
   private var left: [(label: Seen, at: Date)] = []
+  /// When the hold the labels are on began (`PeakHold.State.since`): another start (Clear Peaks, another span) takes
+  /// its labels away, none of them gone of itself.
+  private var since: Date?
 
   private struct Seen: Sendable {
     var number: Int
@@ -77,19 +80,49 @@ public struct NewLabels: Sendable {
     var time: Date?
     /// When its wash began, in the caller's clock; nil for none.
     var wash: Double?
+    var byHand = false
   }
 
   public init() {}
 
+  /// When the next label that left will be gone for good, unless it comes back first (`gone`); nil while none is
+  /// away.
+  public var leaving: Date? { left.map { $0.at.addingTimeInterval(Self.back) }.min() }
+
+  /// How many labels went away for good by `now`: gone `back` seconds or longer, not come back. Labels added by hand
+  /// aren't counted.
+  public mutating func gone(now: Date) -> Int {
+    let going = left.filter { now.timeIntervalSince($0.at) >= Self.back }
+    left = left.filter { now.timeIntervalSince($0.at) < Self.back }
+    return going.filter { !$0.label.byHand }.count
+  }
+
+  /// None shown, none away: what shows next is all new, and nothing went (the hold off or hidden, a replay's end).
+  public mutating func reset() {
+    last = []
+    left = []
+    since = nil
+  }
+
   /// `peaks`' labels new since the last picture, and when the wash of each label washing now began, by its number, on
   /// `clock` (the caller's own: Core Animation's, a GIF's playing), a wash done once it's `lasting` old. `continuing`
   /// false: none new, what shows taken as seen (a replay's first picture, a GIF's). `nearby`: how many columns a label
-  /// moves and stays itself (`PeakLog.nearby`). `now`: when the picture is, for `back`.
+  /// moves and stays itself (`PeakLog.nearby`). `now`: when the picture is, for `back`. `since`: when the
+  /// hold began (`PeakHold.State.since`). `gone`: how many labels went away for good by now (`gone(now:)`).
   public mutating func next(
     _ peaks: [PeakHold.Peak], nearby: Int, continuing: Bool = true, now: Date = Date(), clock: Double = 0,
-    lasting: TimeInterval = 0
-  ) -> (new: Set<Int>, washes: [Int: Double]) {
-    left = left.filter { now.timeIntervalSince($0.at) < Self.back }
+    lasting: TimeInterval = 0, since start: Date? = nil
+  ) -> (new: Set<Int>, washes: [Int: Double], gone: Int) {
+    var gone = 0
+    if let start, start != since {
+      if since != nil {
+        last = []
+        left = []
+      }
+      since = start
+    } else {
+      gone = self.gone(now: now)
+    }
     // A row's time is every signal's first seen in that sweep: a label is followed by it only so far.
     let far = 4 * nearby
     var from: [Int?] = Array(repeating: nil, count: peaks.count)  // each label's in the last picture
@@ -132,13 +165,16 @@ public struct NewLabels: Sendable {
         wash = clock
       }
       if let w = wash, clock - w >= lasting, !new.contains(peak.number) { wash = nil }
-      seen.append(Seen(number: peak.number, column: peak.column, time: peak.time, wash: wash))
+      seen.append(Seen(number: peak.number, column: peak.column, time: peak.time, wash: wash, byHand: peak.byHand))
     }
-    if !continuing { left = [] }
+    if !continuing {
+      left = []
+      gone = 0
+    }
     last = seen
     var washes: [Int: Double] = [:]
     for label in seen { if let w = label.wash { washes[label.number] = w } }
-    return (new, washes)
+    return (new, washes, gone)
   }
 
   /// The numbers of `peaks`' labels new since the last picture (`next`).
