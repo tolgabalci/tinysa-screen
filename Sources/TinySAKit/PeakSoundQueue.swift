@@ -422,11 +422,11 @@ public enum PeakSoundVolume: String, CaseIterable, Sendable {
     }
   }
 
-  /// The player's volume, from 0 to 1: about 16 dB under High for Low, and 8 dB under it for Medium.
+  /// The player's volume, from 0 to 1: High in full, Medium 18 dB under it, and Low 30 dB under it.
   public var level: Float {
     switch self {
-    case .low: 0.16
-    case .medium: 0.4
+    case .low: Float(pow(10, -30.0 / 20))
+    case .medium: Float(pow(10, -18.0 / 20))
     case .high: 1
     }
   }

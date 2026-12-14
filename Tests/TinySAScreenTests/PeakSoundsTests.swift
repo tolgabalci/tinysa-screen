@@ -116,11 +116,13 @@ final class PeakSoundsTests: XCTestCase {
     Preferences.defaults.removeObject(forKey: Preferences.Key.sonarType)
   }
 
-  /// High at the player's full volume, Medium about 8 dB under it and Low about 16, the Mac's own volume over all.
+  /// High at the player's full volume, Medium 18 dB under it and Low 30, the Mac's own volume over all.
   func testTheVolume() throws {
     XCTAssertEqual(PeakSoundVolume.high.level, 1)
-    XCTAssertEqual(20 * log10(Double(PeakSoundVolume.medium.level)), -8, accuracy: 0.1)
-    XCTAssertEqual(20 * log10(Double(PeakSoundVolume.low.level)), -16, accuracy: 0.1)
+    XCTAssertEqual(20 * log10(Double(PeakSoundVolume.medium.level)), -18, accuracy: 0.01)
+    XCTAssertEqual(20 * log10(Double(PeakSoundVolume.low.level)), -30, accuracy: 0.01)
+    XCTAssertEqual(Double(PeakSoundVolume.medium.level), 0.1259, accuracy: 0.0001)
+    XCTAssertEqual(Double(PeakSoundVolume.low.level), 0.0316, accuracy: 0.0001)
     XCTAssertNil(PeakSounds.queued(""), "None")
   }
 
