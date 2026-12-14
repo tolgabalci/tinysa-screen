@@ -301,7 +301,7 @@ struct PeakPicture {
       PeakLabels.Taken(
         rect: label.drawn.rect, arrow: label.drawn.arrow,
         line: label.drawn.line.map { kept in
-          // Its piece of the line as it's drawn, standing out of the line as it is now (`dissolve`).
+          // Its peak where the line keeps it, standing out of the line as it is now (`PeakHold.line(_:keeping:)`).
           PeakHold.standing(kept, over: state.lineRows).map { run in
             run.map { p in
               let at = center(state.graph.left + p.i, p.row)
