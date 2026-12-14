@@ -53,14 +53,14 @@ final class PeakList: ObservableObject {
   @Published private(set) var log = PeakLog() {
     didSet {
       rowsKept = nil
-      if source == .peaks { fitColumns() }
+      if source == .peaks { fitColumns(changed: true) }
     }
   }
   /// The tinySA's markers as the app placed them, a row a marker on a signal.
   @Published private(set) var markerLog = PeakLog() {
     didSet {
       rowsKept = nil
-      if source == .markers { fitColumns() }
+      if source == .markers { fitColumns(changed: true) }
     }
   }
   @Published var source = Source.peaks {
@@ -370,17 +370,20 @@ final class PeakList: ObservableObject {
     // their start, so it sorts among the older rows, where a wash or "N New" pointing at it read as wrong.
     // So is a row that starts as a listed row did, the same second, within its width: a narrow signal's row coming back
     // as a wideband block in a row of its own beside it (909.24 MHz, 496 kHz wide, beside 909.05 MHz from 13:38:58).
-    let listed = log.entries.filter { seen.contains(key($0.id, markers)) }
-    let fresh = log.entries.filter { entry in
+    // Only the rows not seen before are looked at, and the listed ones only for them: copying every row on every
+    // sweep grew with the list.
+    let fresh = log.entries.indices.filter { i in
+      let entry = log.entries[i]
       guard !seen.contains(key(entry.id, markers)) else { return false }
       let before = entry.joined + (entry.continues.map { [$0] } ?? [])
       if before.contains(where: { seen.contains(key($0, markers)) || listedOnce.contains(key($0, markers)) }) { return false }
       let second = entry.shownTime.timeIntervalSince1970.rounded(.down)
       let reach = (entry.width ?? 0) / 2
-      return !listed.contains {
-        $0.shownTime.timeIntervalSince1970.rounded(.down) == second && abs($0.frequency - entry.frequency) <= reach
+      return !log.entries.contains {
+        seen.contains(key($0.id, markers)) && $0.shownTime.timeIntervalSince1970.rounded(.down) == second
+          && abs($0.frequency - entry.frequency) <= reach
       }
-    }.map { key($0.id, markers) }
+    }.map { key(log.entries[$0].id, markers) }
     listedOnce.formUnion(seen)
     if listedOnce.count > 4096 { listedOnce = Set(listedOnce.sorted().suffix(2048)) }
     seen = Set(ids)  // ids aren't used again: a row gone is let go
@@ -494,16 +497,37 @@ final class PeakList: ObservableObject {
   }
 
   /// The columns fitted to the rows shown: as wide as their widest text needs, never narrower than before unless
-  /// `afresh` or the level's unit changed.
-  func fitColumns(afresh: Bool = false) {
-    let entries = shown.entries
+  /// `afresh` or the level's unit changed. `changed`: the rows changed, so only the ones whose words can have changed
+  /// are measured, the ones open or labelled and the ones not measured yet: a closed row's words stay as they were,
+  /// and measuring every row on every sweep grew with the list, which keeps every row until Clear Peaks.
+  func fitColumns(afresh: Bool = false, changed: Bool = false) {
+    let keyed = source == .markers
+    let all = afresh || !changed || fittedUnit != shown.unit || fittedMarkers != keyed
+    if all { fitted = [] }
+    var numbers: [String] = []
+    var lasted: [String] = []
+    var frequencies: [String] = []
+    var levels: [String] = []
+    for entry in shown.entries where all || entry.present || entry.held || !fitted.contains(entry.id) {
+      numbers.append("\(entry.number)")
+      if let time = PeakLog.lasted(entry) { lasted.append(time) }
+      frequencies.append(Self.frequencyText(entry))
+      levels.append(levelText(entry))
+      if !entry.present && !entry.held { fitted.insert(entry.id) }
+    }
+    (fittedUnit, fittedMarkers) = (shown.unit, keyed)
+    guard all || !numbers.isEmpty else { return }
     let needed = SideListColumns.measure(
       scale: textSize.scale, numbered: numbered, hours24: hours24, unit: shown.unit,
-      medium: SideListLook.current.rowsMedium, numbers: entries.map { "\($0.number)" }, lasted: entries.compactMap(PeakLog.lasted),
-      frequencies: entries.map(Self.frequencyText), levels: entries.map(levelText))
+      medium: SideListLook.current.rowsMedium, numbers: numbers, lasted: lasted, frequencies: frequencies,
+      levels: levels)
     let next = afresh || !columns.sameKind(as: needed) ? needed : columns.widened(to: needed)
     if next != columns { columns = next }
   }
+  /// The closed rows measured since the columns were last fitted to every row, by id, and the list they were of.
+  private var fitted = Set<Int>()
+  private var fittedUnit = ""
+  private var fittedMarkers = false
 
   /// The list's width: its columns and the gaps between, but never narrower than its header needs at the text size,
   /// and the scroll bar's where it takes room from the rows (`scrollerRoom`).
