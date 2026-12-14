@@ -202,8 +202,11 @@ final class PeakOverlay {
   }
 
   /// Every label waiting for its sound lights now, the usual way (the sounds turned off, a replay begins).
-  func lightWaiting() {
-    for id in newLabels.waitingIDs { startWash(id, Self.gifWash) }
+  @discardableResult
+  func lightWaiting() -> Bool {
+    let waiting = newLabels.waitingIDs
+    for id in waiting { startWash(id, Self.gifWash) }
+    return !waiting.isEmpty
   }
 
   /// The standard fade of a label leaving: as long as a new label's wash at `speed` (4 s at the speed it happened),
@@ -275,8 +278,11 @@ final class PeakOverlay {
   }
 
   /// Every label leaving that waits for its sound fades out now (the sounds turned off, a replay begins).
-  func fadeWaiting() {
-    for (id, ghost) in ghosts where ghost.fade == nil { startFade(id) }
+  @discardableResult
+  func fadeWaiting() -> Bool {
+    let waiting = ghosts.filter { $0.value.fade == nil }.map(\.key)
+    for id in waiting { startFade(id) }
+    return !waiting.isEmpty
   }
 
   #if DEBUG
@@ -419,7 +425,15 @@ final class PeakOverlay {
     self.state = state
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    defer { CATransaction.commit() }
+    textsHanded = [:]
+    defer {
+      // The words' layers this drawing didn't use go; those it did are kept for the next.
+      for key in Array(texts.keys) {
+        let used = textsHanded[key] ?? 0
+        if used == 0 { texts[key] = nil } else if texts[key]!.count > used { texts[key]!.removeLast(texts[key]!.count - used) }
+      }
+      CATransaction.commit()
+    }
     layer.frame = layer.superlayer?.bounds ?? rect
     marks.sublayers = nil
     leavingLines.sublayers = nil
@@ -657,6 +671,42 @@ final class PeakOverlay {
     _ sizes: [[CGSize]], _ forms: [PeakLabels.Form], for state: PeakHold.State, scale: CGFloat, gap: Int,
     memory: LabelMemory, taken: [PeakLabels.Taken] = []
   ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form]) {
+    // The same as last time (a wash or a fade begun, the pointer over a row): the layout as it was, not worked out again.
+    let key = PlaceKey(
+      state: state, sizes: sizes, forms: forms, scale: scale, gap: gap, flatLine: PeakHold.flatLine,
+      taken: taken.map { PlaceKey.Spot(rect: $0.rect, from: $0.arrow?.from, to: $0.arrow?.to, line: $0.line) })
+    let id = ObjectIdentifier(memory)
+    if let last = laidOut[id], last.key == key { return last.result }
+    let result = layOut(sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken)
+    laidOut[id] = (key, result)
+    layouts += 1
+    return result
+  }
+
+  /// What a layout went by: the same, the same layout.
+  private struct PlaceKey: Equatable {
+    struct Spot: Equatable {
+      var rect: CGRect
+      var from: CGPoint?
+      var to: CGPoint?
+      var line: [[CGPoint]]
+    }
+    var state: PeakHold.State
+    var sizes: [[CGSize]]
+    var forms: [PeakLabels.Form]
+    var scale: CGFloat
+    var gap: Int
+    var flatLine: Bool
+    var taken: [Spot]
+  }
+  /// How many times labels were laid out (the tests).
+  private(set) var layouts = 0
+  private var laidOut: [ObjectIdentifier: (key: PlaceKey, result: (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form]))] = [:]
+
+  private func layOut(
+    _ sizes: [[CGSize]], _ forms: [PeakLabels.Form], for state: PeakHold.State, scale: CGFloat, gap: Int,
+    memory: LabelMemory, taken: [PeakLabels.Taken]
+  ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form]) {
     let tops = state.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
     // Inside the graph, a few pixels clear of the left panel's words, whose lines run up to the graph.
     let inset = CGFloat(PeakLabels.panelClearance)
@@ -825,8 +875,36 @@ final class PeakOverlay {
   }
 
   /// Words for a layer, `centred` line by line (a label's), else from the left.
+  /// The words' layers by what they show, kept from one drawing to the next so a label's words aren't rasterised again
+  /// at every drawing: as many of each as a drawing used, handed out in turn.
+  private struct TextKey: Hashable {
+    var string: String
+    var font: NSFont
+    var color: NSColor
+    var contentsScale: CGFloat
+    var centred: Bool
+  }
+  private var texts: [TextKey: [CATextLayer]] = [:]
+  private var textsHanded: [TextKey: Int] = [:]
+
   private func text(
     _ string: String, font: NSFont, color: NSColor, contentsScale: CGFloat, centred: Bool = false
+  ) -> CATextLayer {
+    let key = TextKey(string: string, font: font, color: color, contentsScale: contentsScale, centred: centred)
+    let k = textsHanded[key] ?? 0
+    textsHanded[key] = k + 1
+    if let kept = texts[key], k < kept.count {
+      // As it was made: dimmed words (a label waiting for its sound) come back to full.
+      kept[k].opacity = 1
+      return kept[k]
+    }
+    let layer = makeText(string, font: font, color: color, contentsScale: contentsScale, centred: centred)
+    texts[key, default: []].append(layer)
+    return layer
+  }
+
+  private func makeText(
+    _ string: String, font: NSFont, color: NSColor, contentsScale: CGFloat, centred: Bool
   ) -> CATextLayer {
     let layer = CATextLayer()
     var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]

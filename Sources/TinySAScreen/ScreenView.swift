@@ -300,7 +300,7 @@ final class ScreenView: NSView {
     let changes = peaks.noteLabels(
       state, continuing: continuing, speed: speed, at: moment, waits: waits, leavesWait: leavesWait)
     labelsShown &+= 1
-    drawPeaks()
+    peaksChanged()
     setAccessibilityValue(accessibilityText)
     return changes
   }
@@ -315,7 +315,7 @@ final class ScreenView: NSView {
   /// Label `id`, leaving, goes at once (`PeakOverlay.dropGhost`).
   func dropGhost(_ id: Int) {
     peaks.dropGhost(id)
-    drawPeaks()
+    peaksChanged()
   }
   func labelShowsAgain(_ gone: NewLabels.Gone) -> Bool { peaks.showsAgain(gone) }
   /// Whether label `id`, leaving, gave way to a new peak under it (`PeakOverlay.gaveWay`).
@@ -329,33 +329,37 @@ final class ScreenView: NSView {
       set { peaks.clock = newValue }
     }
     var leaving: [Int: TimeInterval?] { peaks.leaving }
-    var leavingPieces: [Float] { peaks.leavingPieces }
-    var leavingDrawn: [Float] { peaks.leavingDrawn }
+    var leavingPieces: [Float] {
+      drawPeaksNow()
+      return peaks.leavingPieces
+    }
+    var leavingDrawn: [Float] {
+      drawPeaksNow()
+      return peaks.leavingDrawn
+    }
   #endif
 
   /// Label `id`, leaving, fades out now, with its sound or the standard way (`PeakOverlay.startFade`).
   func startFade(_ id: Int, _ shape: LabelWash? = nil, age: TimeInterval = 0) {
     guard peaks.startFade(id, shape, age: age) else { return }
-    drawPeaks()
+    peaksChanged()
   }
 
   /// Every label leaving that waits for its sound fades out now.
   func fadeWaiting() {
-    peaks.fadeWaiting()
-    drawPeaks()
+    if peaks.fadeWaiting() { peaksChanged() }
   }
 
   /// Every new label waiting for its sound lights now.
   func lightWaiting() {
-    peaks.lightWaiting()
-    drawPeaks()
+    if peaks.lightWaiting() { peaksChanged() }
   }
 
   /// Label `id`'s wash begins now, with its sound (`PeakOverlay.startWash`): whether it shows.
   @discardableResult
   func startWash(_ id: Int, _ shape: LabelWash) -> Bool {
     guard peaks.startWash(id, shape) else { return false }
-    drawPeaks()
+    peaksChanged()
     return true
   }
 
@@ -437,12 +441,45 @@ final class ScreenView: NSView {
     }
   }
   /// How many of them the picture has, so drew a ring for (the tests).
-  var peakRingsDrawn: Int { peaks.ringsDrawn }
+  var peakRingsDrawn: Int {
+    drawPeaksNow()
+    return peaks.ringsDrawn
+  }
 
   /// How many times the peaks have been drawn (the tests).
   private(set) var peakDraws = 0
 
+  /// The peaks changed (a picture's, a wash or a fade begun): drawn once this turn of the run loop, just before Core
+  /// Animation commits it, however many changes came in it (a picture, then its sounds' washes and fades).
+  private func peaksChanged() {
+    guard peaksDue == nil else { return }
+    let observer = CFRunLoopObserverCreateWithHandler(
+      nil, CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue, false, Self.beforeCommit
+    ) { [weak self] _, _ in
+      MainActor.assumeIsolated { self?.drawPeaksNow() }
+    }
+    CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    peaksDue = observer
+  }
+
+  /// Before Core Animation's own commit (its observer's order is 2,000,000).
+  private static let beforeCommit = 1_999_000
+  private var peaksDue: CFRunLoopObserver?
+
+  /// The peaks drawn now if they changed and wait for this turn's end (the tests look at them at once).
+  func drawPeaksNow() {
+    guard let observer = peaksDue else { return }
+    CFRunLoopObserverInvalidate(observer)
+    peaksDue = nil
+    drawPeaks()
+  }
+
   private func drawPeaks() {
+    if let observer = peaksDue {
+      // Drawn now: the one waiting for the turn's end isn't needed.
+      CFRunLoopObserverInvalidate(observer)
+      peaksDue = nil
+    }
     peakDraws += 1
     let (rect, scale) = pictureRect
     let width = Int(pictureSize.width)
@@ -838,6 +875,7 @@ final class ScreenView: NSView {
   func labelCursor(at point: NSPoint, command: Bool) -> NSCursor? {
     guard tool == .none, controllable, pointerRect.contains(point), let clickLabels else { return nil }
     // On a label's box: its peak, as a click there is.
+    drawPeaksNow()  // the labels where they're drawn
     guard let at = peaks.peak(at: point).map({ (x: $0.column, y: $0.row) }) ?? pixel(atPoint: point) else { return nil }
     let key = LabelCursorKey(x: at.x, y: at.y, command: command, shown: labelsShown)
     if key != labelCursorKey {
@@ -1408,6 +1446,7 @@ final class ScreenView: NSView {
       guard !press.moved, !press.activating, !press.offPicture else { return }
       // A custom label added or taken away there, in place of the tap; not after a long press (with clicks off, a
       // press held still isn't touched).
+      drawPeaksNow()  // the labels where they're drawn
       let at = peaks.peak(at: press.point).map { ($0.column, $0.row) } ?? (press.x, press.y)
       if event.timestamp - press.down.timestamp < Self.holdStill, let onPlainClick, onPlainClick(at.0, at.1) {
         Self.log.notice("held press let go: a custom label at \(at.0, privacy: .public) \(at.1, privacy: .public)")

@@ -151,6 +151,40 @@ final class LabelWashWindowTests: XCTestCase {
     }
   }
 
+  /// The labels are laid out again only when what they go by changed: the same picture drawn again, or a label's wash
+  /// begun with its sound, keeps the layout, and its words' layers.
+  func testAWashOrTheSamePictureDoesntLayTheLabelsOutAgain() throws {
+    let parent = CALayer()
+    parent.frame = CGRect(x: 0, y: 0, width: 960, height: 640)
+    let overlay = PeakOverlay()
+    overlay.readouts = .labels
+    parent.addSublayer(overlay.layer)
+    let one = state([(1, 100, -500)])
+    overlay.noteLabels(one, continuing: false, at: start)
+    let both = state([(1, 100, -500), (2, 300, -400)])
+    let changes = overlay.noteLabels(both, at: start + 1, waits: true)
+    overlay.show(both, in: parent.bounds, scale: 2, contentsScale: 2)
+    XCTAssertEqual(overlay.layouts, 1)
+    func words() -> [CATextLayer] {
+      var found: [CATextLayer] = []
+      func look(_ layer: CALayer) {
+        if let text = layer as? CATextLayer { found.append(text) }
+        layer.sublayers?.forEach(look)
+      }
+      look(overlay.layer)
+      return found
+    }
+    let first = words()
+    overlay.show(both, in: parent.bounds, scale: 2, contentsScale: 2)
+    XCTAssertTrue(overlay.startWash(try XCTUnwrap(changes.entered.first), PeakOverlay.gifWash))
+    overlay.show(both, in: parent.bounds, scale: 2, contentsScale: 2)
+    XCTAssertEqual(overlay.layouts, 1, "laid out once")
+    XCTAssertEqual(words().map(ObjectIdentifier.init), first.map(ObjectIdentifier.init), "the same words' layers")
+    // Another peak: laid out again.
+    overlay.show(state([(1, 100, -500), (2, 300, -400), (3, 200, -300)]), in: parent.bounds, scale: 2, contentsScale: 2)
+    XCTAssertEqual(overlay.layouts, 2)
+  }
+
   /// A label leaving over a new peak's top gives way: no label of that peak could keep clear of it. It fades out in
   /// 0.3 s, waiting for its sound or not, and its leave sound is left out (`PeakSounds`), as it has left already.
   func testALabelLeavingOverANewPeakGivesWay() throws {
