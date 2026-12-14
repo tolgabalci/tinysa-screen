@@ -97,7 +97,7 @@ final class PeakSoundsTests: XCTestCase {
       moved(kind: nil, type: nil, enter: "Sonar", leave: "Sonar Deep Water Return") == ("Sonar", "Sonar Abyss"),
       "its new name")
     // The one Volume: to the two sliders' steps, once.
-    for (volume, enter, leave) in [("low", 6, 3), ("medium", 6, 3), ("high", 6, 3)] {
+    for (volume, enter, leave) in [("low", 7, 3), ("medium", 7, 3), ("high", 7, 3)] {
       defaults.set(volume, forKey: Preferences.Key.peakSoundVolume)
       Preferences.migrateSounds(in: defaults)
       XCTAssertEqual(defaults.integer(forKey: Preferences.Key.peakEnterVolume), enter, volume)
@@ -200,7 +200,7 @@ final class PeakSoundsTests: XCTestCase {
     for key in keys { Preferences.defaults.removeObject(forKey: key) }
     Preferences.register()
     XCTAssertTrue(Preferences.peakSounds, "on")
-    XCTAssertEqual(Preferences.enterVolume, 6)
+    XCTAssertEqual(Preferences.enterVolume, 7)
     XCTAssertEqual(Preferences.leaveVolume, 3)
     XCTAssertEqual(Preferences.enterSound, "Sonar")
     XCTAssertEqual(Preferences.leaveSound, "Sonar Return")
@@ -214,8 +214,8 @@ final class PeakSoundsTests: XCTestCase {
   }
 
   /// At 10 a sound plays as its file is, and each step down is 5 dB quieter, whatever the sound: each keeps its own
-  /// loudness, and none plays louder than its file. The defaults, Enter 6 and Leave 3, play a sonar ping at about
-  /// -30 LUFS and a return 15 dB under it.
+  /// loudness, and none plays louder than its file. The defaults, Enter 7 and Leave 3, play a sonar ping at about
+  /// -40 LUFS and a return 5 dB under it, the pings 15 dB under the returns at one step.
   func testTheVolume() throws {
     for step in PeakSoundLevel.steps {
       XCTAssertEqual(PeakSoundLevel.gain(step), -5 * Double(10 - step), accuracy: 1e-9)
@@ -232,12 +232,12 @@ final class PeakSoundsTests: XCTestCase {
     for key in [Preferences.Key.peakEnterVolume, Preferences.Key.peakLeaveVolume] {
       Preferences.defaults.removeObject(forKey: key)
     }
-    XCTAssertEqual(Preferences.enterVolume, 6)
+    XCTAssertEqual(Preferences.enterVolume, 7)
     XCTAssertEqual(Preferences.leaveVolume, 3)
     let ping = Self.loudness(of: "Sonar") + PeakSounds.gain(of: "Sonar", enter: true)
     let back = Self.loudness(of: "Sonar Return") + PeakSounds.gain(of: "Sonar Return", enter: false)
-    XCTAssertEqual(ping, -30, accuracy: 1, "Enter 6")
-    XCTAssertEqual(back - ping, -15, accuracy: 1, "Leave 3")
+    XCTAssertEqual(ping, -40, accuracy: 1, "Enter 7")
+    XCTAssertEqual(back - ping, -5, accuracy: 1, "Leave 3")
   }
 
   /// Sound `name`'s loudness at its loudest moment, as it plays at 10: momentary LUFS (BS.1770, K-weighted, 400 ms
@@ -302,14 +302,16 @@ final class PeakSoundsTests: XCTestCase {
   }
 
   /// Every sound is evened, each at most -20 LUFS at its loudest moment and never over -1 dBTP, by a gain in its
-  /// samples (sounds.json), and the sonar's among themselves at -10 LUFS over all their versions; none goes over full
-  /// scale. Whoosh, Soft Pop Out and Woodblock are files evened through a limiter, so theirs is 0.
+  /// samples (sounds.json), and the sonar's among themselves, the returns at -10 LUFS over all their versions and
+  /// the pings 15 dB under them (a trial); none goes over full scale. Whoosh, Soft Pop Out and Woodblock are files
+  /// evened through a limiter, so theirs is 0.
   func testEverySoundIsEvened() {
     XCTAssertEqual(PeakSounds.list.sound(named: "Frog")?.gain ?? 0, 11.1, accuracy: 1e-9)
     XCTAssertEqual(PeakSounds.list.sound(named: "Two-Tone Up")?.gain ?? 0, -9.7, accuracy: 1e-9)
     XCTAssertEqual(PeakSounds.list.sound(named: "Hero")?.gain ?? 0, -2.0, accuracy: 1e-9)
     let sonar: [String: Double] = [
-      "Sonar": -0.2, "Sonar Deep Water": -0.3, "Sonar Short Pulse": 2.3, "Sonar Return": 19.6, "Sonar Shallows": 19.8,
+      "Sonar": -15.2, "Sonar Deep Water": -15.3, "Sonar Short Pulse": -12.7, "Sonar Return": 19.6,
+      "Sonar Shallows": 19.8,
       "Sonar Undertow": 19.4, "Sonar Abyss": 19.7, "Sonar Echo": 20.0,
     ]
     for (name, gain) in sonar {
@@ -317,10 +319,13 @@ final class PeakSoundsTests: XCTestCase {
     }
     XCTAssertEqual(Set(PeakSounds.list.sounds.filter { $0.sonar != nil }.map(\.name)), Set(sonar.keys))
     XCTAssertEqual(PeakSounds.list.sounds.filter { $0.gain != nil }.count, 53, "all but those already even")
-    // A ping and a return at one step: within 1 LU.
+    // At one step, the pings within 1 LU of each other and 15 dB under the returns.
     let ping = Self.loudness(of: "Sonar")
-    XCTAssertEqual(ping, -10, accuracy: 1)
-    for name in sonar.keys { XCTAssertEqual(Self.loudness(of: name), ping, accuracy: 1, name) }
+    XCTAssertEqual(ping, -25, accuracy: 1)
+    for name in sonar.keys {
+      let under = PeakSounds.list.sound(named: name)?.sonar == .ping ? 0.0 : 15
+      XCTAssertEqual(Self.loudness(of: name) - under, ping, accuracy: 1, name)
+    }
     XCTAssertEqual(PeakSounds.list.sound(named: "Blow")?.gain ?? 0, -1.2, accuracy: 1e-9)
     for name in ["Whoosh", "Soft Pop Out", "Woodblock"] {
       XCTAssertNil(PeakSounds.list.sound(named: name)?.gain, "\(name): its file evened")

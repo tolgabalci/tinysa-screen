@@ -426,8 +426,8 @@ public enum SonarType: String, CaseIterable, Sendable {
 /// every sound peaked, the quiet ones raised to it.
 public enum PeakSoundLevel {
   public static let steps = 1...10
-  /// Each part's step to begin with: a sonar ping at about -30 LUFS, and a sonar return 15 dB under it.
-  public static let enter = 6
+  /// Each part's step to begin with: a sonar ping at about -40 LUFS, and a sonar return 5 dB under it.
+  public static let enter = 7
   public static let leave = 3
 
   /// The gain, in dB, a sound plays at at `step`: 0 at 10, 5 dB less a step.

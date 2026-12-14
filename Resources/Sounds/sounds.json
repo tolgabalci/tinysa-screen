@@ -16,7 +16,7 @@
       "roles": [
         "enter"
       ],
-      "gain": -0.2,
+      "gain": -15.2,
       "author": "tinySA Screen",
       "source": "Made for tinySA Screen",
       "licence": "CC0 1.0"
@@ -37,7 +37,7 @@
       "roles": [
         "enter"
       ],
-      "gain": -0.3,
+      "gain": -15.3,
       "author": "tinySA Screen",
       "source": "Made for tinySA Screen",
       "licence": "CC0 1.0"
@@ -58,7 +58,7 @@
       "roles": [
         "enter"
       ],
-      "gain": 2.3,
+      "gain": -12.7,
       "author": "tinySA Screen",
       "source": "Made for tinySA Screen",
       "licence": "CC0 1.0"
