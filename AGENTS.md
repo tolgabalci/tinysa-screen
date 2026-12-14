@@ -285,8 +285,9 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   with the width sweep (`TINYSA_SCREEN_SHOWCASE_TOOLBAR`) in both looks: it must say "All passed."
 - **Room for buttons.** The app's own look keeps every step to a narrower window than the look up to 1.7 did, and
   goes down to 480 points. Liquid Glass needs more room for the same step, since the system's segments are wider: its
-  narrowest window is 638 points, 673 with Last recording, as twelve of the system's 36-point segments don't fit in
-  less. Compare a change's sweep with the one before it, in each look, and let no step come at a wider window.
+  narrowest window is 676 points, 711 with Last recording, as thirteen of the system's 36-point segments don't fit in
+  less. Compare a change's sweep with the one before it, in each look, and let no step come at a wider window but by a
+  new button's own width.
 - **Feedback.** Every button shows hover and press. An action with no visible result gives feedback, as a screenshot
   plays the system's screen capture sound and flashes the picture.
 - **UI text.** Labels name things instead of describing them. Menus and buttons use Title Case, and Settings rows,

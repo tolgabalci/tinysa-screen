@@ -183,8 +183,9 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   second after the one before, which rings on under it. A part whose sound is None has its labels light at once. Its
   new row in the side list lights with it. A label you add or take away by hand sounds at once, ahead of the others,
   which carry on after it, the sound playing turned down under it. Settings › Peak Sounds has them: **Peak sounds**
-  turns them on and off (on to begin with, and ⌥S or Peaks › Peak Sounds does too). **Peak enter sound** and **Peak
-  leave sound** each choose a sound, and **Enter volume** and **Leave volume** under them how loud it plays, from 1 to
+  turns them on and off (on to begin with, and ⌥S, Peaks › Peak Sounds or the speaker beside Peaks in the title bar
+  does too). **Peak enter sound** and **Peak leave sound** each choose a sound, and **Enter volume** and **Leave
+  volume** under them how loud it plays, from 1 to
   10 under your Mac's own volume: at 10 every sound plays as loud as the others, evened from its file, and the
   sonar's as loud as each other, each step down 5 dB quieter, and its sound plays as the slider rests a second at a
   level, the button still down, and as it's let go. They begin at 6 and 3, a return sounding far off. Each pop-up lists

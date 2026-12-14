@@ -95,6 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private let waterfallButton = ToolbarButton()
   /// The side list's button, at the title bar's right: its picture alone, lit while the list shows.
   private let sideListButton = ToolbarButton()
+  /// Peak Sounds on or off: a speaker beside Peaks, the same setting as ⌥S and Settings › Peak Sounds.
+  private let peakSoundsButton = ToolbarButton()
   private let peaksButton = ToolbarButton()
   /// Beside Peaks while the hold is on.
   private let clearPeaksButton = ToolbarButton()
@@ -337,14 +339,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       DispatchQueue.main.async { self?.peaksChanged(state, at: moment) }
     }
     setUpToolbarButton(sideListButton, "Side List", symbol: "sidebar.right", action: #selector(toggleSideList(_:)))
+    setUpToolbarButton(
+      peakSoundsButton, "Peak Sounds", symbol: "speaker.wave.2", action: #selector(togglePeakSounds(_:)))
+    peakSoundsButton.toolTip = Shortcut.tip(.peakSounds, SettingsView.peakSoundsTip + ".")
     // Icons alone, filled while on.
-    for button in [pointerButton, penButton, sideListButton] {
+    for button in [pointerButton, penButton, sideListButton, peakSoundsButton] {
       button.setButtonType(.pushOnPushOff)
       button.imagePosition = .imageOnly
       button.setAccessibilityLabel(button.title)
     }
     waterfallButton.setButtonType(.pushOnPushOff)  // its words beside its picture, in an outline, as Max Decay's
     sideListButton.toolTip = Shortcut.tip(.sideList, Self.sideListTip)
+    updatePeakSoundsButton()
     pointerButton.toolTip = Shortcut.tip(
       [(.pointer, "Turns the pointer on or off"), (.escape, "Turns it off")],
       "Shows a red dot that follows the mouse over the picture, for people watching in a call.")
@@ -1131,7 +1137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       width: width + listSpace, height: width * picture.height / picture.width + window.barOverContent)
     window.contentResizeIncrements = NSSize(width: 1, height: 1)
     // A shown window narrower than that, as a frame restored from the other look can be (480 points, where Liquid
-    // Glass needs 673), goes out to it at once, rather than through a widening whose room stays as its narrowest.
+    // Glass needs 711), goes out to it at once, rather than through a widening whose room stays as its narrowest.
     let least = window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).width
     if window.isVisible, !Self.neverShown, !window.styleMask.contains(.fullScreen),
       let frame = Self.outToNarrowest(window.frame, least: least, visible: window.screen?.visibleFrame)
@@ -2110,6 +2116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     clicksOnBefore = clicksOn
     if !clicksOn, typing.holdsValue { typing.drop() }  // a value typed for a keypad can't go now
     view.inkSeconds = TimeInterval(Preferences.inkSeconds)
+    updatePeakSoundsButton()
     updatePeakHold()
     followMarkersSettings()
     // The Max Decay button's choice ends once what the rule goes by changes: the Peaks choice, or Peak hold time
@@ -2559,6 +2566,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case .clearPeaks:
       return ToolbarEntry(
         label: "Clear Peaks", button: clearPeaksButton, menuForm: item("Clear Peaks", #selector(clearPeakHold(_:))))
+    case .peakSounds:
+      return ToolbarEntry(
+        label: "Peak Sounds", button: peakSoundsButton,
+        menuForm: item("Peak Sounds", #selector(togglePeakSounds(_:))))
     case .band:
       return ToolbarEntry(label: "Band", button: bandButton, menuForm: menu("Band") { [bands] in bands.overflowMenu })
     case .replay:
@@ -3341,7 +3352,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func widenForLeftOut(_ visible: [NSToolbarItem]) {
     guard let toolbar = window.toolbar, !window.styleMask.contains(.fullScreen) else { return }
     // Narrower than its own narrowest, as a frame the other look saved can be (480 points, where Liquid Glass needs
-    // 673): out to that narrowest first, which is no widening. Widened from there, the whole room it added was taken
+    // 711): out to that narrowest first, which is no widening. Widened from there, the whole room it added was taken
     // for the title bar's, and the window couldn't be narrowed again until the app restarted (805 points).
     let least = window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).width
     if let frame = Self.outToNarrowest(window.frame, least: least, visible: window.screen?.visibleFrame) {
@@ -3622,6 +3633,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     Preferences.peakSounds.toggle()
     view.flash(Preferences.peakSounds ? "Peak sounds on." : "Peak sounds off.")
   }
+
+  /// The speaker beside Peaks as Peak Sounds is, from wherever it was turned on or off: on, filled and with its waves,
+  /// or off, a speaker crossed out.
+  func updatePeakSoundsButton() { Self.showPeakSounds(Preferences.peakSounds, on: peakSoundsButton) }
+
+  /// `button` as Peak Sounds `on` has it: on, with the speaker's waves, or off, the speaker crossed out. Only what
+  /// changed is set, so a segment isn't laid out again for nothing.
+  static func showPeakSounds(_ on: Bool, on button: ToolbarButton) {
+    let state: NSControl.StateValue = on ? .on : .off
+    if button.state != state { button.state = state }
+    let image = speaker(on: on)
+    if button.image !== image { button.image = image }
+  }
+
+  /// The speaker's two pictures, each made once for the look. In macOS 26's look the system's two differ in size, and
+  /// the toolbar is fitted again as one takes the other's place (`ToolbarButton.widthChanged`).
+  static func speaker(on: Bool) -> NSImage? {
+    let key = "\(on) \(ToolbarLook.glass)"
+    if let made = speakers[key] { return made }
+    let image = ToolbarLook.symbol(on ? "speaker.wave.2" : "speaker.slash")
+    speakers[key] = image
+    return image
+  }
+  private static var speakers: [String: NSImage] = [:]
 
   /// Peaks › Edit Sounds…: Settings › Peak Sounds.
   @objc func editPeakSounds(_ sender: Any?) { SettingsWindow.shared.showSounds() }
@@ -5852,6 +5887,8 @@ extension NSToolbarItem.Identifier {
   static let lastGIF = NSToolbarItem.Identifier("lastGIF")
   /// Clear Peaks, beside Peaks while the hold is on.
   static let clearPeaks = NSToolbarItem.Identifier("clearPeaks")
+  /// Peak Sounds on or off, a speaker beside Peaks.
+  static let peakSounds = NSToolbarItem.Identifier("peakSounds")
   static let sideList = NSToolbarItem.Identifier("sideList")
   /// The window's title, the first item (`WindowTitleView`).
   static let windowTitle = NSToolbarItem.Identifier("windowTitle")

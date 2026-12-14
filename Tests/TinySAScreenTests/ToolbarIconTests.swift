@@ -4,7 +4,7 @@
 
   @testable import TinySAScreen
 
-  /// The title bar's icon-only buttons, Pointer, Pen and Side List: the same kind of button, the app's own line icons
+  /// The title bar's icon-only buttons, Pointer, Pen, Side List and Peak Sounds (on and off): the same kind of button, the app's own line icons
   /// at one size (`ToolbarLook.symbol`), drawn whole in their ink. Pictured at 1x and 2x, light and dark, on and off
   /// (with TINYSA_SCREEN_TEST_PICTURES set, into that folder). Nothing is shown.
   @MainActor
@@ -23,7 +23,10 @@
       try await super.tearDown()
     }
 
-    private let symbols = [("Pointer", "cursorarrow.rays"), ("Pen", "pencil.tip"), ("Side List", "sidebar.right")]
+    private let symbols = [
+      ("Pointer", "cursorarrow.rays"), ("Pen", "pencil.tip"), ("Side List", "sidebar.right"),
+      ("Peak Sounds", "speaker.wave.2"), ("Peak Sounds Off", "speaker.slash"),
+    ]
 
     private func button(_ title: String, _ symbol: String) -> ToolbarButton {
       let button = ToolbarButton()
@@ -37,7 +40,7 @@
       return button
     }
 
-    /// Each is drawn from its lines at the toolbar's size, a template taking the ink, the same size for all three.
+    /// Each is drawn from its lines at the toolbar's size, a template taking the ink, the same size for all of them.
     func testTheSymbolsAreOneConfiguration() throws {
       for (title, name) in symbols {
         let image = try XCTUnwrap(ToolbarLook.symbol(name), title)
@@ -49,7 +52,7 @@
       }
     }
 
-    /// The three buttons drawn as AppKit draws them, at 1x and 2x, light and dark, off and on; and where each symbol
+    /// The buttons drawn as AppKit draws them, at 1x and 2x, light and dark, off and on; and where each symbol
     /// lands, to see it's on whole pixels.
     func testTheButtonsPictured() throws {
       for (title, name) in symbols {

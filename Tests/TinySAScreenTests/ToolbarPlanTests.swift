@@ -12,8 +12,8 @@ final class ToolbarPlanTests: XCTestCase {
     XCTAssertEqual(
       ToolbarPlan.members.map(\.id),
       [
-        .pointer, .pen, .reset, .maxDecay, .waterfall, .traces, .peaks, .clearPeaks, .band, .replay, .record, .lastGIF,
-        .sideList,
+        .pointer, .pen, .reset, .maxDecay, .waterfall, .traces, .peaks, .peakSounds, .clearPeaks, .band, .replay, .record,
+        .lastGIF, .sideList,
       ])
     XCTAssertEqual(Set(ToolbarPlan.members.map(\.id)).count, ToolbarPlan.members.count)
     XCTAssertEqual(ToolbarPlan.members.filter(\.optional).map(\.id), [.clearPeaks, .lastGIF])
@@ -29,7 +29,7 @@ final class ToolbarPlanTests: XCTestCase {
       ToolbarPlan.items(glass: false),
       [
         .flexibleSpace, .pointer, .pen, gap(.reset), .reset, gap(.maxDecay), .maxDecay, gap(.waterfall), .waterfall,
-        gap(.traces), .traces, gap(.peaks), .peaks, gap(.band), .band, gap(.replay), .replay, gap(.record), .record,
+        gap(.traces), .traces, gap(.peaks), .peaks, gap(.peakSounds), .peakSounds, gap(.band), .band, gap(.replay), .replay, gap(.record), .record,
         gap(.sideList), .sideList, ToolbarPlan.edgeGap,
       ])
     let all = ToolbarPlan.items(glass: false, showing: [.clearPeaks, .lastGIF])
@@ -45,6 +45,7 @@ final class ToolbarPlanTests: XCTestCase {
     XCTAssertEqual(ToolbarPlan.gapWidth(gap(.sideList), narrow: false), 8)
     XCTAssertEqual(ToolbarPlan.gapWidth(gap(.maxDecay), narrow: false), 2, "within a section")
     XCTAssertEqual(ToolbarPlan.gapWidth(gap(.clearPeaks), narrow: false), 2)
+    XCTAssertEqual(ToolbarPlan.gapWidth(gap(.peakSounds), narrow: false), 2, "the speaker in Peaks' section")
     XCTAssertEqual(ToolbarPlan.gapWidth(gap(.lastGIF), narrow: false), 2)
     XCTAssertEqual(ToolbarPlan.gapWidth(ToolbarPlan.edgeGap, narrow: false), 4)
     for gap in ToolbarPlan.gaps {
@@ -67,17 +68,18 @@ final class ToolbarPlanTests: XCTestCase {
     XCTAssertEqual(ToolbarPlan.platter(named: .pointer)?.map(\.id), [.pointer, .pen])
     XCTAssertEqual(ToolbarPlan.platter(named: .reset)?.map(\.id), [.reset], "Reset acts: apart from what holds a state")
     XCTAssertEqual(ToolbarPlan.platter(named: .maxDecay)?.map(\.id), [.maxDecay, .waterfall])
-    XCTAssertEqual(ToolbarPlan.platter(named: .peaks)?.map(\.id), [.peaks, .clearPeaks])
+    XCTAssertEqual(ToolbarPlan.platter(named: .peaks)?.map(\.id), [.peaks, .peakSounds, .clearPeaks])
+    XCTAssertNil(ToolbarPlan.platter(named: .peakSounds), "a segment of Peaks' platter")
     XCTAssertNil(ToolbarPlan.platter(named: .pen), "not a platter's first button")
     XCTAssertNil(ToolbarPlan.platter(named: .lastGIF), "not a platter's first button")
     XCTAssertEqual(ToolbarPlan.platter(named: .replay)?.map(\.id), [.replay, .record, .lastGIF])
     let names: [ID: String] = [
-      .pointer: "Pointer", .pen: "Pen", .peaks: "Peaks", .clearPeaks: "Clear Peaks", .replay: "Replay",
-      .record: "Record",
+      .pointer: "Pointer", .pen: "Pen", .peaks: "Peaks", .peakSounds: "Peak Sounds", .clearPeaks: "Clear Peaks",
+      .replay: "Replay", .record: "Record",
     ]
     func name(_ id: ID) -> String { ToolbarPlan.name(of: ToolbarPlan.platter(named: id) ?? []) { names[$0] ?? "" } }
     XCTAssertEqual(name(.pointer), "Pointer and Pen")
-    XCTAssertEqual(name(.peaks), "Peaks", "named for the buttons that are always there")
+    XCTAssertEqual(name(.peaks), "Peaks and Peak Sounds", "named for the buttons that are always there")
     XCTAssertEqual(name(.replay), "Replay and Record")
   }
 }

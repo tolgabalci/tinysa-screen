@@ -30,7 +30,8 @@ enum ToolbarPlan {
     Section(platters: [[Member(id: .pointer), Member(id: .pen)]], apart: 0),
     Section(platters: [[Member(id: .reset)], [Member(id: .maxDecay), Member(id: .waterfall)]]),
     Section(platters: [[Member(id: .traces)]]),
-    Section(platters: [[Member(id: .peaks), Member(id: .clearPeaks, optional: true)]]),
+    // Peak Sounds, a speaker alone, on Peaks' platter: the peaks' own section, as little room as a button takes.
+    Section(platters: [[Member(id: .peaks), Member(id: .peakSounds), Member(id: .clearPeaks, optional: true)]]),
     Section(platters: [[Member(id: .band)]]),
     Section(platters: [[Member(id: .replay), Member(id: .record), Member(id: .lastGIF, optional: true)]]),
     Section(platters: [[Member(id: .sideList)]]),
