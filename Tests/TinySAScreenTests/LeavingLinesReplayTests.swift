@@ -180,11 +180,11 @@ final class LeavingLinesReplayTests: XCTestCase {
         }
         keptByColumn = [:]
         for peak in state.peaks {
-          if let kept = PeakHold.kept(rows, under: peak, in: state.graph) { keptByColumn[peak.column] = kept }
+          if let kept = PeakHold.kept(rows, under: peak, in: state.graph, scale: state.scale) { keptByColumn[peak.column] = kept }
         }
         for peak in state.peaks {
           let i = peak.column - state.graph.left
-          guard let piece = PeakHold.linePiece(rows, under: peak, in: state.graph) else {
+          guard let piece = PeakHold.linePiece(rows, under: peak, in: state.graph, scale: state.scale) else {
             letGo += 1
             continue
           }

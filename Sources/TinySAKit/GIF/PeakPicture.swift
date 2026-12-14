@@ -518,7 +518,7 @@ struct PeakPicture {
         let place = layout.places[k]
         drawn.byNumber[peak.number] = Drawn(
           lines: layout.lines[k], rect: place.rect, arrow: place.arrowStart.map { ($0, layout.tops[k]) },
-          byHand: peak.byHand, line: PeakHold.kept(state.lineRows, under: peak, in: state.graph))
+          byHand: peak.byHand, line: state.kept(under: peak))
       }
     }
     for (place, top) in zip(layout.places, layout.tops) {
@@ -548,7 +548,7 @@ struct PeakPicture {
       drawTag(number, rect: place.rect, byHand: peak.byHand, into: &pixels)
       drawn?.byNumber[peak.number] = Drawn(
         lines: [number], rect: place.rect, arrow: place.arrowStart.map { ($0, layout.tops[k]) }, byHand: peak.byHand,
-        tag: true, line: PeakHold.kept(state.lineRows, under: peak, in: state.graph))
+        tag: true, line: state.kept(under: peak))
     }
   }
 

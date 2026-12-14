@@ -148,6 +148,35 @@ final class LabelWashTests: XCTestCase {
     XCTAssertEqual(PeakHold.linePiece(wide, around: 19), 6...34)
   }
 
+  /// A signal's two tips at one level, joined as one peak at their middle (`PeakHold.together`) in the dip between
+  /// them, keep the whole signal: from the valley left of one tip, over both, to the valley right of the other. On a
+  /// reader's recording, tips 9 columns apart at the graph's top kept one side of a tip.
+  func testAJoinedPeaksPieceRunsOverBothTips() {
+    let graph = Graph(left: 30, right: 480, top: 0, bottom: 290, gridRows: Array(stride(from: 0, through: 290, by: 29)))
+    let scale = GraphScale(level0: 10, perRow: -10.0 / 29, start: 902_000_000, stop: 928_000_000)
+    // The line at frame 19 of that recording: tips at 32 four columns left and five right of the middle, a dip to 48.
+    var rows = [Int?](repeating: 250, count: 450)
+    let around: [Int] = [250, 200, 120, 52, 43, 37, 34, 32, 34, 34, 37, 43, 48, 40, 36, 34, 32, 34, 36, 44, 120, 200, 250]
+    for (k, row) in around.enumerated() { rows[300 + k] = row }
+    func tip(_ i: Int) -> PeakHold.Peak {
+      var peak = PeakHold.Peak(column: graph.left + i, row: rows[i]!, time: t0)
+      peak.frequency = scale.frequency(column: peak.column, of: graph)
+      return peak
+    }
+    let state = PeakHold.State(graph: graph, rows: rows, scale: scale, peaks: [], since: t0, window: 10)
+    let joined = PeakHold.together([tip(307), tip(316)], in: state)
+    XCTAssertEqual(joined.count, 1, "one signal")
+    let peak = joined[0]
+    XCTAssertEqual(peak.column - graph.left, 311, "at their middle, in the dip")
+    XCTAssertEqual(PeakHold.linePiece(rows, under: peak, in: graph), 308...312, "without the scale: a tip's one side")
+    XCTAssertEqual(PeakHold.linePiece(rows, under: peak, in: graph, scale: scale), 300...322, "valley to valley")
+    XCTAssertEqual(state.kept(under: peak)?.start, 300, "as a label leaving keeps it")
+    // A tip alone, the other lower: its own peak, valley to valley.
+    var one = rows
+    one[316] = 40
+    XCTAssertEqual(PeakHold.linePiece(one, under: tip(307), in: graph, scale: scale), 300...312, "a tip alone")
+  }
+
   /// A label leaving draws its kept peak where it stands above the line drawn now, its ends on that line: out of it
   /// and into it again, wherever the line is now, the kept valleys above it included, at its start and as the line
   /// changes while it fades. Where the kept peak stands nowhere above the line, nothing.

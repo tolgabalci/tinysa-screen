@@ -341,12 +341,40 @@ extension PeakHold {
   /// rising side alone, a broken stroke (1.8.0).
   /// `peak`'s piece (`linePiece(_:around:)`) while the line still holds its top: nil once the line under it has let go
   /// of it, a column at a time as each column's level is let go, though its label still shows. A label keeps the
-  /// piece it last had then.
-  public static func linePiece(_ rows: [Int?], under peak: PeakHold.Peak, in graph: Graph) -> ClosedRange<Int>? {
-    guard let piece = linePiece(rows, around: peak.column - graph.left),
-      let top = piece.compactMap({ rows[$0] }).min(), top <= peak.row + 2
-    else { return nil }
-    return piece
+  /// piece it last had then. A signal's tips joined as one peak (`together`), at their middle, run from the valley
+  /// left of the first tip over each to the valley right of the last: with `scale`, the first and last tops at the
+  /// peak's megahertz where the line reads its decibels, as they were joined. A peak alone has those in its own piece.
+  ///
+  /// It started from the peak's column alone, a few columns at most from a top, so a joined peak between tips more
+  /// than that apart, in the dip between them, kept one side of a tip. Strong tops in the graph's top two divisions
+  /// joined that way once they were no longer taken for the tinySA's text (1.8.0).
+  public static func linePiece(
+    _ rows: [Int?], under peak: PeakHold.Peak, in graph: Graph, scale: GraphScale? = nil
+  ) -> ClosedRange<Int>? {
+    func holding(_ piece: ClosedRange<Int>?) -> ClosedRange<Int>? {
+      guard let piece, let top = piece.compactMap({ rows[$0] }).min(), top <= peak.row + 2 else { return nil }
+      return piece
+    }
+    let i = peak.column - graph.left
+    let own = holding(linePiece(rows, around: i))
+    guard let scale, scale.perRow != 0, rows.indices.contains(i) else { return own }
+    func megahertz(_ k: Int) -> Int {
+      Int((Double(scale.frequency(column: graph.left + k, of: graph)) / 1e6).rounded())
+    }
+    func decibels(_ row: Int) -> Int { Int(scale.level(atRow: Double(row)).rounded()) }
+    let (mhz, db) = (megahertz(i), decibels(peak.row))
+    var (first, last) = (i, i)
+    while first - 1 >= 0, megahertz(first - 1) == mhz { first -= 1 }
+    while last + 1 < rows.count, megahertz(last + 1) == mhz { last += 1 }
+    // Tops only, as `together` joins peaks: no higher column beside it (a slope at that level isn't a tip).
+    func row(_ k: Int) -> Int { rows.indices.contains(k) ? rows[k] ?? .max : .max }
+    let tips = (first...last).filter { k in
+      rows[k].map { decibels($0) == db && $0 <= row(k - 1) && $0 <= row(k + 1) } ?? false
+    }
+    let pieces = ([own] + [tips.first, tips.last].map { $0.flatMap { holding(linePiece(rows, around: $0)) } })
+      .compactMap { $0 }
+    guard let low = pieces.map(\.lowerBound).min(), let high = pieces.map(\.upperBound).max() else { return nil }
+    return low...high
   }
 
   /// The held line's rows a label leaving keeps of its peak (`linePiece(_:under:in:)`), from `start` (an index of
@@ -361,8 +389,10 @@ extension PeakHold {
     }
   }
 
-  public static func kept(_ rows: [Int?], under peak: PeakHold.Peak, in graph: Graph) -> LineKept? {
-    linePiece(rows, under: peak, in: graph).map { LineKept(start: $0.lowerBound, rows: Array(rows[$0])) }
+  public static func kept(_ rows: [Int?], under peak: PeakHold.Peak, in graph: Graph, scale: GraphScale? = nil)
+    -> LineKept?
+  {
+    linePiece(rows, under: peak, in: graph, scale: scale).map { LineKept(start: $0.lowerBound, rows: Array(rows[$0])) }
   }
 
   /// What a label leaving draws of its peak over the line drawn now (`current`): the part of the kept line standing
@@ -435,5 +465,12 @@ extension PeakHold {
       return end
     }
     return down(from: left, by: -1)...down(from: right, by: 1)
+  }
+}
+
+extension PeakHold.State {
+  /// `peak`'s piece of the line as drawn (`PeakHold.kept`, `lineRows`), its tips found by this state's scale.
+  public func kept(under peak: PeakHold.Peak) -> PeakHold.LineKept? {
+    PeakHold.kept(lineRows, under: peak, in: graph, scale: scale)
   }
 }

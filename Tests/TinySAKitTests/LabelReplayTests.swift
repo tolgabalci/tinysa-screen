@@ -314,7 +314,7 @@ final class LabelReplayTests: XCTestCase {
       for (k, peak) in state.peaks.enumerated() {
         // With its piece of the held line, as the window keeps it while the label leaves.
         // Its whole peak in the line, broken where the line is (`PeakHold.kept`), in the picture's points.
-        let line: [[CGPoint]] = PeakHold.kept(state.lineRows, under: peak, in: state.graph).map { kept -> [[CGPoint]] in
+        let line: [[CGPoint]] = state.kept(under: peak).map { kept -> [[CGPoint]] in
           var runs: [[CGPoint]] = [[]]
           for (k, row) in kept.rows.enumerated() {
             guard let row else {

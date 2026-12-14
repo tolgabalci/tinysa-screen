@@ -585,7 +585,7 @@ final class PeakOverlay {
           frame: CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height),
           words: words[k], byHand: peak.byHand, arrow: place.arrowStart.map { (inLayer($0), inLayer(top)) },
           dim: newLabels.waitingNumbers.contains(peak.number),
-          line: PeakHold.kept(state.lineRows, under: peak, in: state.graph) ?? before[id]?.line,  // as it last held it
+          line: state.kept(under: peak) ?? before[id]?.line,  // as it last held it
           picture: rect, scale: scale)
       }
       // A label new and waiting for its sound: its box solid, its edge, arrow and words faint till the sound.
@@ -637,8 +637,7 @@ final class PeakOverlay {
       drawn[id] = Ghost.Look(
         frame: CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height),
         words: "\(peak.number)", byHand: peak.byHand, arrow: place.arrowStart.map { (inLayer($0), inLayer(top)) },
-        tag: true, line: PeakHold.kept(state.lineRows, under: peak, in: state.graph) ?? before[id]?.line,
-        picture: rect, scale: scale)
+        tag: true, line: state.kept(under: peak) ?? before[id]?.line, picture: rect, scale: scale)
     }
     for (place, top) in zip(places, tops) {
       if let start = place.arrowStart { marks.addSublayer(arrow(from: inLayer(start), to: inLayer(top), scale: scale)) }
