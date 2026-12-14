@@ -46,4 +46,19 @@ final class WindowPlaceTests: XCTestCase {
     XCTAssertFalse(
       AppDelegate.narrowsBack(recording: false, itemsWidth: 660, reserve: 59, before: before), "Stop's room not there")
   }
+
+  /// Saved while widened for a recording, a quit or a crash among them, the window's place keeps the frame it narrows
+  /// back to, where the person put it if they moved it: it opened wide after a quit mid-recording.
+  func testAWidenedWindowsPlaceKeepsItsWidthFromBefore() {
+    let before = NSRect(x: 740, y: 40, width: 700, height: 600)
+    let widened = NSRect(x: 690, y: 40, width: 750, height: 600)
+    XCTAssertEqual(AppDelegate.frameToKeep(now: widened, widenedFrom: before, widenedTo: widened), before)
+    let moved = NSRect(x: 300, y: 120, width: 750, height: 600)
+    XCTAssertEqual(
+      AppDelegate.frameToKeep(now: moved, widenedFrom: before, widenedTo: widened),
+      NSRect(x: 300, y: 120, width: 700, height: 600))
+    XCTAssertEqual(AppDelegate.frameToKeep(now: widened, widenedFrom: nil, widenedTo: nil), widened, "not widened")
+    let narrower = NSRect(x: 740, y: 40, width: 650, height: 600)  // narrowed by the person: theirs stands
+    XCTAssertEqual(AppDelegate.frameToKeep(now: narrower, widenedFrom: before, widenedTo: widened), narrower)
+  }
 }

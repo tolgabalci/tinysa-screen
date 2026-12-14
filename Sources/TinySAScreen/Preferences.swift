@@ -725,13 +725,15 @@ enum WindowPlace {
   /// Not one of the settings the app follows (`SettingsSeen`): it's saved at the end of every move.
   nonisolated static let key = "windowPlace"
 
-  static func save(_ window: NSWindow, defaults: UserDefaults = Preferences.defaults) {
+  /// `frame` is the one to keep, where it isn't the window's own now (a window widened for a recording keeps the frame
+  /// it narrows back to).
+  static func save(_ window: NSWindow, frame: NSRect? = nil, defaults: UserDefaults = Preferences.defaults) {
     // Not in full screen, whose frame is the screen's: AppKit's own saved frame leaves it out too, and the window
     // would open next time as large as the screen without being in full screen.
     guard let screen = window.screen, !window.styleMask.contains(.fullScreen) else { return }
     defaults.set(
       [
-        "frame": NSStringFromRect(window.frame), "screen": NSStringFromRect(screen.frame),
+        "frame": NSStringFromRect(frame ?? window.frame), "screen": NSStringFromRect(screen.frame),
         "display": number(of: screen) ?? 0,
       ], forKey: key)
   }

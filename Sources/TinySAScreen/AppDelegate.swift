@@ -438,10 +438,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     for name in [NSWindow.didMoveNotification, NSWindow.didEndLiveResizeNotification, NSWindow.willCloseNotification] {
       NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-        MainActor.assumeIsolated {
-          guard let window = self?.window, window.isVisible, !Self.neverShown else { return }
-          WindowPlace.save(window)
-        }
+        MainActor.assumeIsolated { self?.savePlace() }
       }
     }
     window.delegate = self
@@ -458,10 +455,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // Its place saved once the size settles, whoever resized it: a size alone wasn't, and a force quit or a crash
         // restored the size from before (673 points for a window 700 wide).
         self.placeSave?.cancel()
-        let save = DispatchWorkItem { [weak self] in
-          guard let window = self?.window, window.isVisible, !Self.neverShown else { return }
-          WindowPlace.save(window)
-        }
+        let save = DispatchWorkItem { [weak self] in self?.savePlace() }
         self.placeSave = save
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: save)
       }
@@ -1020,6 +1014,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   func applicationWillTerminate(_ notification: Notification) {
     Self.log.notice("quitting")
+    // Quit while widened for a recording: the window goes back to its width first, so AppKit's own saved frame and
+    // its place keep that width, not the wide one, as the narrowing back would have.
+    if widenedFrom != nil, window.isVisible, !Self.neverShown, !window.styleMask.contains(.fullScreen) {
+      let frame = Self.frameToKeep(now: window.frame, widenedFrom: widenedFrom, widenedTo: widenedTo)
+      toolbarSetWidth = frame.width
+      window.setFrame(frame, display: false)
+      WindowPlace.save(window, frame: frame)
+    }
     control?.stop()
     // Each program's session told (session.closed, "app-quit") and ended by its connection: its recordings saved, its
     // end commands sent, as its own end would (20 s at most, for long GIFs); then any recording left.
@@ -3327,8 +3329,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     Self.log.notice("toolbar: the window back to \(Int(before.width)) points after the recording it widened for")
     toolbarSetWidth = frame.width
     window.setFrame(frame, display: true, animate: false)
-    if window.isVisible, !Self.neverShown { WindowPlace.save(window) }  // the frame kept is this one, not the wide one
+    savePlace()  // the frame kept is this one, not the wide one
     fitToolbarSoon()
+  }
+
+  /// The window's place saved (`WindowPlace`), while it's widened for a recording as the frame it narrows back to, so a
+  /// quit, a crash or a force quit meanwhile doesn't bring it back wide.
+  private func savePlace() {
+    guard window.isVisible, !Self.neverShown else { return }
+    WindowPlace.save(window, frame: Self.frameToKeep(now: window.frame, widenedFrom: widenedFrom, widenedTo: widenedTo))
+  }
+
+  /// The frame a window's place keeps: while it's widened for a recording, the one it narrows back to.
+  nonisolated static func frameToKeep(now: NSRect, widenedFrom: NSRect?, widenedTo: NSRect?) -> NSRect {
+    guard let before = widenedFrom, now.width > before.width else { return now }
+    return narrowedFrame(now: now, before: before, widenedTo: widenedTo)
   }
 
   /// Whether a window widened for a recording goes back: not while a recording runs (it would widen again at once),
