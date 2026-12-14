@@ -2900,6 +2900,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     recordingPreview.content = { [weak self] in self?.previewContent() }
     recordingPreview.anchor = { [weak self] in self?.previewAnchor() }
     recordingPreview.open = { [weak self] in self?.openLastGIF(nil) }
+    recordingPreview.menu = { [weak self] in self?.lastRecordingMenu() }
   }
 
   /// What the preview shows: the recording the button stands for, while it's a button.

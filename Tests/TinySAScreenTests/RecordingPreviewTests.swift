@@ -358,6 +358,91 @@ final class RecordingPreviewTests: XCTestCase {
     XCTAssertFalse(window.isVisible, "never shown")
   }
 
+  /// Each look in turn.
+  private func inBothLooks(_ body: (String) throws -> Void) rethrows {
+    let look = ToolbarLook.glass
+    defer { ToolbarLook.glass = look }
+    for glass in [false, true] {
+      ToolbarLook.glass = glass
+      try body(glass ? "glass" : "own")
+    }
+  }
+
+  /// A press of the mouse at a point of a view, as its window would send it.
+  private func mouse(
+    _ type: NSEvent.EventType, at point: NSPoint, in view: NSView, _ flags: NSEvent.ModifierFlags = []
+  ) throws -> NSEvent {
+    try XCTUnwrap(
+      NSEvent.mouseEvent(
+        with: type, location: view.convert(point, to: nil), modifierFlags: flags, timestamp: 0,
+        windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+  }
+
+  /// The frame does what the link does, in both looks: a click opens the recording and the preview goes, an
+  /// Option-click or a right-click shows the recording's menu. Under the pointer its edge is in the theme colour,
+  /// pressed the frame is darker, and a press dragged off and let go there does nothing.
+  func testThePictureDoesWhatTheLinkDoes() throws {
+    try inBothLooks { look in
+      let trial = Trial(url: url)
+      var menus = 0
+      trial.preview.menu = {
+        menus += 1
+        return NSMenu()
+      }
+      trial.preview.pointer(overPicture: true)
+      trial.wait(RecordingPreview.rest)
+      let controller = try XCTUnwrap(trial.preview.shown, look)
+      controller.popUp = { _, _, _ in }
+      let window = NSWindow(contentViewController: controller)
+      controller.view.layoutSubtreeIfNeeded()
+      let picture = controller.picture
+      let middle = NSPoint(x: picture.bounds.midX, y: picture.bounds.midY)
+      let outside = NSPoint(x: picture.bounds.midX, y: picture.bounds.maxY + 40)
+      trial.preview.pointer(overPreview: true)
+
+      picture.mouseEntered(with: try mouse(.mouseMoved, at: middle, in: picture))
+      XCTAssertTrue(picture.hovering, look)
+      XCTAssertEqual(picture.edge.opacity, 1, "\(look): its edge under the pointer")
+      XCTAssertEqual(picture.edgeColor, Look.accentFill(hovering: true), "\(look): in the theme colour")
+      XCTAssertEqual(picture.shade.opacity, 0, look)
+      // Pressed, dragged off and let go there: nothing.
+      picture.mouseDown(with: try mouse(.leftMouseDown, at: middle, in: picture))
+      XCTAssertTrue(picture.isPressed, look)
+      XCTAssertEqual(picture.shade.opacity, RecordingPreviewController.PictureButton.shading, "\(look): darker pressed")
+      XCTAssertEqual(picture.edgeColor, Look.accentFill(pressed: true), look)
+      picture.mouseDragged(with: try mouse(.leftMouseDragged, at: outside, in: picture))
+      XCTAssertFalse(picture.isPressed, "\(look): not pressed off the frame")
+      picture.mouseUp(with: try mouse(.leftMouseUp, at: outside, in: picture))
+      XCTAssertEqual(trial.opened, 0, look)
+      XCTAssertNotNil(trial.preview.shown, look)
+      // An Option-click and a right-click: the recording's menu, and the preview goes as it closes.
+      picture.mouseDown(with: try mouse(.leftMouseDown, at: middle, in: picture, .option))
+      XCTAssertEqual(menus, 1, look)
+      XCTAssertEqual(trial.opened, 0, "\(look): an Option-click doesn't open it")
+      XCTAssertNil(trial.preview.shown, look)
+      controller.picture.rightMouseDown(with: try mouse(.rightMouseDown, at: middle, in: picture))
+      XCTAssertEqual(menus, 2, look)
+      controller.link.rightMouseDown(with: try mouse(.rightMouseDown, at: .zero, in: controller.link))
+      XCTAssertEqual(menus, 3, "\(look): the link's right-click too")
+
+      // A click: the recording opens, as from the link, and the preview goes.
+      trial.preview.pointer(overPicture: false)
+      trial.preview.pointer(overPicture: true)
+      trial.wait(RecordingPreview.rest)
+      let again = try XCTUnwrap(trial.preview.shown, look)
+      let window2 = NSWindow(contentViewController: again)
+      again.view.layoutSubtreeIfNeeded()
+      let frame = again.picture
+      frame.mouseDown(with: try mouse(.leftMouseDown, at: middle, in: frame))
+      frame.mouseUp(with: try mouse(.leftMouseUp, at: middle, in: frame))
+      XCTAssertEqual(trial.opened, 1, look)
+      XCTAssertNil(trial.preview.shown, look)
+      XCTAssertFalse(frame.isPressed, look)
+      XCTAssertEqual(frame.accessibilityRole(), .button, look)
+      XCTAssertFalse(window.isVisible || window2.isVisible, "never shown")
+    }
+  }
+
   /// The link opens the recording and the preview goes.
   func testTheLinkOpensTheRecording() throws {
     let trial = Trial(url: url)

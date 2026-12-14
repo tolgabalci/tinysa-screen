@@ -483,8 +483,8 @@ minutes after Record and opens the editor, and quitting saves a recording that's
 It's still there when tinySA Screen starts again, for as long as the file is.
 The picture is the graph and the top of the waterfall at a moment whose peaks are spread over the graph, not heaped
 in one place, each group of peaks a small box apart from the others. Rest the pointer on it for
-a preview: when it was recorded, that frame full size, the file's path as a link that opens it, and the app a
-click opens it in. When a GIF is saved its picture shows the new recording at once, and its border breathes, a slow
+a preview: when it was recorded, that frame full size, the file's path as a link, and the app a click opens it in.
+A click on the frame or the link opens it too, and an Option-click or a right-click there shows the menu below. When a GIF is saved its picture shows the new recording at once, and its border breathes, a slow
 glow up and down for about 15 seconds (a steady glow that fades with Reduce Motion), so you can see where it went. While a GIF is being written it says Saving… (or Copying…) instead, so
 it never opens the one before, and while the GIF opens its picture dims and takes no more presses. Option-click or
 right-click it for more: **Open in Chrome** (or whichever app plays it on your Mac), **Show in Finder**, **Copy File Name**, **Copy Full

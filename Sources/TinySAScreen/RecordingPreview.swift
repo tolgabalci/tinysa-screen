@@ -3,7 +3,7 @@ import TinySAKit
 
 /// Last recording's preview: a popover under the toolbar's picture while the pointer rests on it, in place of a
 /// tooltip. It has the recording's frame at the screen's own pixels, when it was recorded, its file as a link that
-/// opens it, and what a click and an Option-click do. It stays while the pointer is over the picture or over the
+/// opens it, and what a click and an Option-click do. The frame does what the link does. It stays while the pointer is over the picture or over the
 /// preview itself, so its link can be clicked.
 @MainActor
 final class RecordingPreview: NSObject {
@@ -73,8 +73,10 @@ final class RecordingPreview: NSObject {
   var content: () -> Content? = { nil }
   /// Where it points: a view of the toolbar and a rectangle in it.
   var anchor: () -> (view: NSView, rect: NSRect)? = { nil }
-  /// Its link was clicked.
+  /// Its link or its frame was clicked.
   var open: () -> Void = {}
+  /// The recording's menu, for an Option-click or a right-click on its link or its frame, as on the toolbar's picture.
+  var menu: () -> NSMenu? = { nil }
 
   /// Runs a block later, and gives what cancels it: tests give their own clock.
   var later: (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void = { seconds, block in
@@ -169,6 +171,8 @@ final class RecordingPreview: NSObject {
       self?.close()
       self?.open()
     }
+    controller.recordingMenu = { [weak self] in self?.menu() }
+    controller.menuClosed = { [weak self] in self?.close() }
     controller.pointerOver = { [weak self] over in self?.pointer(overPreview: over) }
     shown = controller
     present(controller, anchor.view, anchor.rect)
@@ -230,7 +234,8 @@ final class RecordingPreview: NSObject {
   }
 }
 
-/// The preview's content: the title and when it was recorded, the frame, the file as a link, and the two hints.
+/// The preview's content: the title and when it was recorded, the frame, the file as a link, and the two hints. The
+/// frame and the link are clicked alike (`clicked(_:in:)`).
 final class RecordingPreviewController: NSViewController {
   static let padding: CGFloat = 12
   static let textSize: CGFloat = 12
@@ -239,11 +244,18 @@ final class RecordingPreviewController: NSViewController {
   private let room: NSSize
   private let backing: CGFloat
   var open: () -> Void = {}
+  var recordingMenu: () -> NSMenu? = { nil }
+  /// The menu an Option-click or a right-click showed has closed.
+  var menuClosed: () -> Void = {}
+  /// Shows a menu at a point of a view, until it closes: tests see it and show nothing.
+  var popUp: (NSMenu, NSPoint, NSView) -> Void = { menu, point, view in
+    menu.popUp(positioning: nil, at: point, in: view)
+  }
   var pointerOver: (Bool) -> Void = { _ in }
 
   private(set) var titleLabel = NSTextField(labelWithString: "")
   private(set) var timesLabel = NSTextField(labelWithString: "")
-  private(set) var picture = NSView()
+  private(set) var picture = PictureButton()
   private(set) var link = LinkButton()
   private(set) var hintLabels: [(keys: NSTextField, does: NSTextField)] = []
 
@@ -292,9 +304,12 @@ final class RecordingPreviewController: NSViewController {
     picture.layer?.cornerRadius = 4
     picture.layer?.masksToBounds = true
     picture.setAccessibilityElement(true)
-    picture.setAccessibilityRole(.image)
+    picture.setAccessibilityRole(.button)
     picture.setAccessibilityLabel("The recording's picture")
+    picture.setAccessibilityHelp(RecordingPreview.hints(viewer: content.viewer).first.map { "\($0.keys)  \($0.does)" })
     picture.translatesAutoresizingMaskIntoConstraints = false
+    picture.clicked = { [weak self, unowned picture] event in self?.clicked(event, in: picture) }
+    picture.menuAsked = { [weak self, unowned picture] event in self?.showMenu(event, in: picture) }
 
     // The file, in the heading's font: its whole path where it fits two lines as wide as the frame, else with ~ for
     // the home folder.
@@ -305,6 +320,7 @@ final class RecordingPreviewController: NSViewController {
     link.toolTip = content.url.path
     link.target = self
     link.action = #selector(linkPressed(_:))
+    link.menuAsked = { [weak self, unowned link] event in self?.showMenu(event, in: link) }
     link.setAccessibilityLabel("Open \(content.url.lastPathComponent)")
 
     let hints = NSGridView()
@@ -349,7 +365,118 @@ final class RecordingPreviewController: NSViewController {
     view = root
   }
 
-  @objc private func linkPressed(_ sender: Any?) { open() }
+  @objc private func linkPressed(_ sender: Any?) { clicked(NSApp.currentEvent, in: link) }
+
+  /// The link or the frame was clicked: with Option, the recording's menu, else it opens, as a click on the toolbar's
+  /// picture does. ⌘O opens it from the File menu.
+  func clicked(_ event: NSEvent?, in view: NSView) {
+    if let event, event.modifierFlags.contains(.option) { return showMenu(event, in: view) }
+    open()
+  }
+
+  /// The recording's menu at the pointer (an Option-click or a right-click), the preview gone once it closes.
+  func showMenu(_ event: NSEvent?, in view: NSView) {
+    guard let menu = recordingMenu() else { return }
+    MenuLook.adopt(menu)
+    let point = event.map { view.convert($0.locationInWindow, from: nil) } ?? NSPoint(x: 0, y: view.bounds.midY)
+    popUp(menu, point, view)
+    menuClosed()
+  }
+
+  /// The recording's frame, clicked as the link is: the pointing hand over it, its edge in the theme colour under the
+  /// pointer, and darker while it's pressed. A click takes effect as it's let go over the frame.
+  final class PictureButton: NSView {
+    var clicked: (NSEvent?) -> Void = { _ in }
+    var menuAsked: (NSEvent?) -> Void = { _ in }
+    private(set) var hovering = false { didSet { if hovering != oldValue { restyle() } } }
+    private(set) var isPressed = false { didSet { if isPressed != oldValue { restyle() } } }
+    /// Its edge, under the pointer and while pressed.
+    let edge = CALayer()
+    /// The frame darkened while pressed.
+    let shade = CALayer()
+    static let edgeWidth: CGFloat = 2
+    static let shading: Float = 0.25
+
+    override init(frame: NSRect) {
+      super.init(frame: frame)
+      wantsLayer = true
+      for part in [shade, edge] {
+        part.cornerRadius = 4
+        part.actions = ["opacity": NSNull(), "borderColor": NSNull(), "bounds": NSNull(), "position": NSNull()]
+        layer?.addSublayer(part)
+      }
+      shade.backgroundColor = NSColor.black.cgColor
+      shade.opacity = 0
+      edge.borderWidth = Self.edgeWidth
+      edge.opacity = 0
+    }
+
+    required init?(coder: NSCoder) { fatalError("not from a nib") }
+
+    override func layout() {
+      super.layout()
+      shade.frame = bounds
+      edge.frame = bounds
+    }
+
+    /// The edge's colour: the theme colour, a little lighter under the pointer and darker pressed, as a button's.
+    var edgeColor: NSColor { Look.accentFill(hovering: hovering && !isPressed, pressed: isPressed) }
+
+    private func restyle() {
+      effectiveAppearance.performAsCurrentDrawingAppearance { edge.borderColor = edgeColor.cgColor }
+      edge.opacity = hovering || isPressed ? 1 : 0
+      shade.opacity = isPressed ? Self.shading : 0
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+      super.viewDidChangeEffectiveAppearance()
+      restyle()
+    }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+
+    override func updateTrackingAreas() {
+      super.updateTrackingAreas()
+      trackingAreas.forEach(removeTrackingArea)
+      addTrackingArea(
+        NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    private func inside(_ event: NSEvent) -> Bool { bounds.contains(convert(event.locationInWindow, from: nil)) }
+
+    /// The button is down after a press on the frame: dragged off, the frame isn't pressed, and let go there, nothing.
+    private var down = false
+
+    override func mouseDown(with event: NSEvent) {
+      if event.modifierFlags.contains(.control) { return menuAsked(event) }
+      if event.modifierFlags.contains(.option) { return clicked(event) }
+      down = true
+      isPressed = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+      guard down else { return }
+      isPressed = inside(event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+      guard down else { return }
+      down = false
+      isPressed = false
+      if inside(event) { clicked(event) }
+    }
+
+    override func rightMouseDown(with event: NSEvent) { menuAsked(event) }
+
+    override func accessibilityPerformPress() -> Bool {
+      clicked(nil)
+      return true
+    }
+  }
 
   /// A view that says when the pointer is over it.
   final class PointerView: NSView {
@@ -461,5 +588,13 @@ final class RecordingPreviewController: NSViewController {
 
     override func mouseEntered(with event: NSEvent) { hovering = true }
     override func mouseExited(with event: NSEvent) { hovering = false }
+
+    /// A right-click or a Control-click: the recording's menu.
+    var menuAsked: (NSEvent?) -> Void = { _ in }
+    override func rightMouseDown(with event: NSEvent) { menuAsked(event) }
+    override func mouseDown(with event: NSEvent) {
+      if event.modifierFlags.contains(.control) { return menuAsked(event) }
+      super.mouseDown(with: event)
+    }
   }
 }
