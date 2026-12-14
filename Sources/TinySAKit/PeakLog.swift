@@ -329,8 +329,17 @@ public struct PeakLog: Sendable {
       // A label with no signal seen near it is for a level the hold still holds: the row that shows it, whenever its
       // signal went (Number of peaks lowered and raised, a pause, a label freed), not a second one. A signal that came
       // back has a row open for it, which comes first.
+      // So is the row that saw its level come in: at its column, its sightings around the level's time. As the hold
+      // lets go, a label falls back to an older level, timed when that level came: that signal's row, not a new one
+      // beside it from the same second (a 5 GHz recording, 1.8.0).
+      func saw(_ i: Int) -> Bool {
+        guard abs(rows[i].column - peak.column) <= sweepReach, let first = rows[i].firstSeen, let last = rows[i].lastSeen
+        else { return false }
+        return rows[i].shownTime <= time && first <= time && time <= last
+      }
       func again(_ i: Int) -> Bool {
-        rows[i].holdSince == since && (rows[i].time == time || (rows[i].megahertz == megahertz && rows[i].dBm == dBm))
+        rows[i].holdSince == since
+          && (rows[i].time == time || (rows[i].megahertz == megahertz && rows[i].dBm == dBm) || saw(i))
       }
       // The row it marked before: open, or closed and still showing its level. A closed row is a signal that went, and
       // a label's number passes to another signal as the labels go and come: label 1 left a closed row at 5744 MHz

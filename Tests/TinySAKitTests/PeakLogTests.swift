@@ -289,6 +289,19 @@ final class PeakLogTests: XCTestCase {
     XCTAssertTrue(log.entries.contains { $0.held && $0.column == 103 }, "the other signal's own row")
   }
 
+  /// A label falling back to an older level as the hold lets go marks the row that saw that level come in, not a new
+  /// row beside it from the same second (a 5 GHz recording, 1.8.0).
+  func testALabelFallingBackTakesTheRowThatSawItsLevel() {
+    var log = PeakLog()
+    let older = [peak(1, at: 100, 905, -41, 0)]
+    let higher = [peak(1, at: 100, 905, -40, 1.5)]
+    for k in 0..<4 { log.update(with: swept(Double(k) / 2, labels: k < 3 ? older : higher, columns: [100])) }
+    for k in 4..<20 { log.update(with: swept(Double(k) / 2, labels: higher, columns: [])) }
+    log.update(with: swept(10, labels: older, columns: []))  // the hold let go of −40: −41 from 0 s shows again
+    XCTAssertEqual(log.entries.count, 1, "the row that saw it")
+    XCTAssertTrue(log.entries[0].held)
+  }
+
   /// A change of setting splits no row and clears nothing: the RBW from 300 to 30 kHz (the floor 10 dB down, a
   /// carrier where it was, a wideband block down with the floor) and the attenuation from 0 to 10 dB (the floor
   /// 10 dB up, the signals where they were, as the tinySA makes up for it).
