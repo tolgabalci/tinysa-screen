@@ -325,7 +325,8 @@ final class PeakSounds {
     // But for sonar with sonar: once the enter sound playing has passed its loud part, its labels as they are till then.
     // (One that waited has its turn: no enter sound started since.)
     if !Self.overlaps, !waited, let enter = queue.enterPlaying(at: now),
-      case let end = enter.at + Self.strike(of: enter.start.sound) / enter.start.rate, end > now
+      case let end = enter.at + Self.strike(of: enter.start.sound, version: enter.start.version) / enter.start.rate,
+      end > now
     {
       leavesWaiting += labels
       leaveFinish = end  // the group waits for it as for a leave sound playing
@@ -648,11 +649,17 @@ final class PeakSounds {
 
   /// When sound `name`'s loud part has passed, in seconds from its start: it has fallen 12 dB under its loudest and
   /// stays there for 50 ms, in 10 ms windows of its level, the latest of its versions, never sooner than 0.15 s. A
-  /// sonar ping's strike has fallen so by 0.16 to 0.2 s, as its return swells in. Found once.
-  static func strike(of name: String) -> TimeInterval {
-    if let known = strikes[name] { return known }
+  /// sonar ping's is where its version first falls 12 dB, where a return would swell in: its rippling echo rises back
+  /// over the line, and waiting for it to stay under put another leave sound half a second after a ping. Found once.
+  static func strike(of name: String, version: Int? = nil) -> TimeInterval {
+    let ping = list.sound(named: name)?.sonar == .ping
+    let key = ping ? "\(name) \(version ?? -1)" : name
+    if let known = strikes[key] { return known }
     var latest: TimeInterval = 0
-    for url in files(of: name) {
+    let all = files(of: name)
+    let chosen: [URL]
+    if ping, let version, all.indices.contains(version) { chosen = [all[version]] } else { chosen = all }
+    for url in chosen {
       guard let buffer = buffer(url), let channels = buffer.floatChannelData else { continue }
       let window = Int(format.sampleRate / 100)
       let frames = Int(buffer.frameLength)
@@ -670,15 +677,16 @@ final class PeakSounds {
       guard let loudest = levels.indices.max(by: { levels[$0] < levels[$1] }) else { continue }
       let under = levels[loudest] * Float(pow(10, -12.0 / 20))
       var passed = levels.count
+      let stays = ping ? 1 : 5
       for k in (loudest + 1)..<max(loudest + 1, levels.count)
-      where levels[k..<min(k + 5, levels.count)].allSatisfy({ $0 <= under }) {
+      where levels[k..<min(k + stays, levels.count)].allSatisfy({ $0 <= under }) {
         passed = k
         break
       }
       latest = max(latest, Double(passed) / 100)
     }
     let found = max(strikeAtLeast, latest)
-    strikes[name] = found
+    strikes[key] = found
     return found
   }
   private static var strikes: [String: TimeInterval] = [:]

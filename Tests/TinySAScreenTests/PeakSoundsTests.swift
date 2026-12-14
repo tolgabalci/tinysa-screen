@@ -316,9 +316,11 @@ final class PeakSoundsTests: XCTestCase {
   func testOtherSoundsPlayOneAtATime() throws {
     var played: [(String, TimeInterval)] = []
     var faded: [Int] = []
+    var lastVersion: Int?
     func sounding() -> PeakSounds {
       let sounds = PeakSounds()
       sounds.play = {
+        lastVersion = $0.version
         played.append((($0.event.enter ? "+" : "-") + "\($0.event.label)", ProcessInfo.processInfo.systemUptime))
       }
       sounds.fades = { id, _ in faded.append(id) }
@@ -337,6 +339,10 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertEqual(PeakSounds.strike(of: "Submarine"), 0.29, accuracy: 0.03)
     XCTAssertEqual(PeakSounds.strike(of: "Glass"), 0.26, accuracy: 0.03)
     XCTAssertEqual(PeakSounds.strike(of: "Whoosh"), PeakSounds.strikeAtLeast, accuracy: 0.01)
+    // A sonar ping's, its version's first fall of 12 dB, as a return would swell in: 0.21 to 0.54 s, not where its
+    // rippling echo stays under (0.54 s for every version, the latest).
+    let pings = (0..<8).map { PeakSounds.strike(of: "Sonar", version: $0) }
+    XCTAssertEqual(pings, [0.26, 0.23, 0.38, 0.26, 0.32, 0.21, 0.34, 0.54], accuracy: 0.015)
     // Submarine and Whoosh in one sweep: Whoosh as Submarine's strike has passed, never with it.
     pair("Submarine", "Whoosh")
     XCTAssertFalse(PeakSounds.overlaps)
@@ -377,6 +383,11 @@ final class PeakSoundsTests: XCTestCase {
       sounds = sounding()
       sounds.picture(entered: [7], left: gone([8]))
       XCTAssertEqual(played.map(\.0), ["+7"], "\(enter) with \(leave): the leave waits")
+      if enter == "Sonar", let at = played.first?.1, let version = lastVersion {
+        XCTAssertEqual(
+          try XCTUnwrap(sounds.leaveFinishesAt) - at, PeakSounds.strike(of: "Sonar", version: version), accuracy: 0.05,
+          "where a return would")
+      }
       sounds.leaveFinishes()
       XCTAssertEqual(played.map(\.0), ["+7", "-8"])
       sounds.stopWatching()
@@ -576,4 +587,12 @@ private extension Array where Element: Hashable {
     var seen = Set<Element>()
     return filter { seen.insert($0).inserted }
   }
+}
+
+/// Two lists of numbers alike, each within `accuracy`.
+private func XCTAssertEqual(
+  _ a: [Double], _ b: [Double], accuracy: Double, file: StaticString = #filePath, line: UInt = #line
+) {
+  XCTAssertEqual(a.count, b.count, file: file, line: line)
+  for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: accuracy, "\(a)", file: file, line: line) }
 }
