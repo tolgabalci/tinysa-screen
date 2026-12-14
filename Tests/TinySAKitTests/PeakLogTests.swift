@@ -248,6 +248,47 @@ final class PeakLogTests: XCTestCase {
     XCTAssertEqual(nearer.first?.number, 1, "the row at 239 is label 1's")
   }
 
+  /// The hold with `labels`, after a sweep at `seconds` whose live signals stand at `columns`.
+  func swept(_ seconds: TimeInterval, labels: [PeakHold.Peak], columns: [Int]) -> PeakHold.State {
+    var swept = state(labels)
+    var rows: [Int?] = (0..<450).map { 200 + ($0 * 7) % 3 }
+    for column in columns { for dx in -1...1 { rows[column - 30 + dx] = 150 + abs(dx) * 3 } }
+    swept.liveRows = rows
+    swept.liveFloor = 201
+    swept.minimumRows = 14
+    swept.liveTops = columns
+    swept.sweep = start.addingTimeInterval(seconds)
+    return swept
+  }
+
+  /// A label takes no open row the sweeps found further off than they follow one: a signal 7 columns from a label
+  /// keeps its own row, at its own frequency. A label at 5799 MHz took the rows of a signal 7 columns up, which closed
+  /// as the sweeps missed it at the label's column and opened again a second later: a row a second (1.8.0).
+  func testALabelTakesNoRowOfASignalFurtherOff() {
+    var log = PeakLog()
+    let label = [peak(3, at: 230, 913.3, -45, 0)]
+    for k in 0..<30 { log.update(with: swept(Double(k) / 2, labels: label, columns: [237])) }
+    XCTAssertEqual(log.entries.count, 2, "the label's row and the signal's")
+    XCTAssertEqual(log.entries.filter { $0.column == 237 }.count, 1)
+    XCTAssertTrue(log.entries.first { $0.column == 237 }?.present ?? false, "the signal's row stays open")
+  }
+
+  /// A closed row keeps what it showed when its label's number passes to another signal: label 1 left a row whose
+  /// signal went, and came back on another 3 columns off. That row took the other's frequency and stood beside its
+  /// own row from the same second (a 5 GHz recording, 1.8.0).
+  func testAClosedRowKeepsItsReadingWhenItsLabelMovesOn() {
+    var log = PeakLog()
+    let first = [peak(1, at: 100, 905, -40, 0)]
+    for k in 0..<4 { log.update(with: swept(Double(k) / 2, labels: first, columns: [100])) }
+    for k in 4..<20 { log.update(with: swept(Double(k) / 2, labels: first, columns: [])) }
+    XCTAssertFalse(log.entries[0].present, "its signal went")
+    let other = [peak(1, at: 103, 905.2, -38, 10)]
+    log.update(with: swept(10, labels: other, columns: []))
+    XCTAssertEqual(log.entries[0].megahertz, "905.00", "the closed row as it was")
+    XCTAssertEqual(log.entries[0].column, 100)
+    XCTAssertTrue(log.entries.contains { $0.held && $0.column == 103 }, "the other signal's own row")
+  }
+
   /// A change of setting splits no row and clears nothing: the RBW from 300 to 30 kHz (the floor 10 dB down, a
   /// carrier where it was, a wideband block down with the floor) and the attenuation from 0 to 10 dB (the floor
   /// 10 dB up, the signals where they were, as the tinySA makes up for it).

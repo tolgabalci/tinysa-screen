@@ -279,7 +279,7 @@ public struct PeakLog: Sendable {
       )
     }
     let decibels = Double(state.minimumRows) * abs(scale.perRow)
-    labelRows(state.peaks, perColumn: resolution, scale: scale, minimum: decibels, since: state.since)
+    labelRows(state.peaks, perColumn: resolution, scale: scale, minimum: decibels, since: state.since, reach: state.reach)
     entries.removeAll(where: \.dismissed)
     // Then the sweep, after the labels, so a label's new row is seen in the sweep that brought it; then the labels
     // again, onto the rows the sweep opened for their signals.
@@ -289,7 +289,7 @@ public struct PeakLog: Sendable {
     var took = false
     if let sweep = state.sweep, sweep != lastSweep {
       take(state, at: sweep, minimum: Double(state.minimumRows) * abs(scale.perRow), reading: reading)
-      labelRows(state.peaks, perColumn: resolution, scale: scale, minimum: decibels, since: state.since)
+      labelRows(state.peaks, perColumn: resolution, scale: scale, minimum: decibels, since: state.since, reach: state.reach)
       took = true
     }
     return took || entries != before || title != beforeTitle || unit != beforeUnit
@@ -298,7 +298,7 @@ public struct PeakLog: Sendable {
   /// The labels: each marks its signal's row, the open one nearest it (the one it marked before first), or one it
   /// marked before its signal went, or one it had before its label went, else a row of its own.
   private mutating func labelRows(
-    _ peaks: [PeakHold.Peak], perColumn: Double, scale: GraphScale, minimum decibels: Double, since: Date
+    _ peaks: [PeakHold.Peak], perColumn: Double, scale: GraphScale, minimum decibels: Double, since: Date, reach sweepReach: Int
   ) {
     var labelled = Set<Int>()
     for i in entries.indices where !entries[i].sharedBy.isEmpty { entries[i].sharedBy = [] }
@@ -319,14 +319,25 @@ public struct PeakLog: Sendable {
       func nearerLabel(_ i: Int) -> Bool {
         peaks.contains { $0.number != peak.number && abs($0.column - rows[i].column) < abs(peak.column - rows[i].column) }
       }
-      let open: Int? = entries.indices.filter { free($0) && rows[$0].present && !nearerLabel($0) }
+      // Nor an open row the sweeps found further off than they follow a row (`take`'s reach from its anchor): that's
+      // another signal. A label at 5799 MHz took the rows of a signal 7 columns up, which its sweeps then missed at the
+      // label's column: closed, opened again a second later, taken again, a row a second for one signal (a 5 GHz
+      // recording, 1.8.0).
+      func elsewhere(_ i: Int) -> Bool { rows[i].anchor.map { abs($0 - peak.column) > sweepReach } ?? false }
+      let open: Int? = entries.indices.filter { free($0) && rows[$0].present && !nearerLabel($0) && !elsewhere($0) }
         .min { rank($0) < rank($1) }
-      let marked: Int? = entries.indices.last { free($0) && rows[$0].held && rows[$0].number == peak.number }
       // A label with no signal seen near it is for a level the hold still holds: the row that shows it, whenever its
       // signal went (Number of peaks lowered and raised, a pause, a label freed), not a second one. A signal that came
       // back has a row open for it, which comes first.
       func again(_ i: Int) -> Bool {
         rows[i].holdSince == since && (rows[i].time == time || (rows[i].megahertz == megahertz && rows[i].dBm == dBm))
+      }
+      // The row it marked before: open, or closed and still showing its level. A closed row is a signal that went, and
+      // a label's number passes to another signal as the labels go and come: label 1 left a closed row at 5744 MHz
+      // and came back on the 5740 MHz signal, and that row took 5740 MHz and stood beside the signal's own row, both
+      // from one second (a 5 GHz recording, 1.8.0).
+      let marked: Int? = entries.indices.last {
+        free($0) && rows[$0].held && rows[$0].number == peak.number && (rows[$0].present || again($0))
       }
       // A label still showing a level its signal has fallen from (the hold keeps the highest) is the row that shows
       // that level, not the open row of the new level.
