@@ -8,7 +8,8 @@ import XCTest
 
 /// The labels' states with Peak sounds on, pictured side by side on a real screen, in the window's picture with no
 /// window shown: a label waiting for its sound (its box solid, its edge and words faint), one just lit by its ping, one
-/// settled, and one leaving halfway through its fade. Dark and light, the picture's black drawn clear (the app's own
+/// settled, and one leaving halfway through its fade, its peak gone from the held line and its piece of the line kept
+/// with it. Dark and light, the picture's black drawn clear (the app's own
 /// look) and kept (Liquid Glass's pictures). `scripts/scenarios.sh label-states`, the pictures into the folder
 /// TINYSA_SCREEN_TEST_PICTURES names.
 @MainActor
@@ -38,10 +39,14 @@ final class LabelStatesPictureTests: XCTestCase {
       return peak
     }
     let peaks = zip(1...4, columns).map { peak($0, $1) }
+    // The leaving peak's hold ends as its label leaves: its bump gone from the line after.
+    let withIt = rows
+    for d in -5...5 { rows[columns[1] - graph.left + d] = graph.bottom - 30 }
+    let without = rows
     func state(_ shown: [PeakHold.Peak]) -> PeakHold.State {
       var state = PeakHold.State(
-        graph: graph, rows: rows, times: Array(repeating: t0, count: width), scale: scale, peaks: shown, since: t0,
-        window: 60)
+        graph: graph, rows: shown.contains { $0.number == 2 } ? withIt : without,
+        times: Array(repeating: t0, count: width), scale: scale, peaks: shown, since: t0, window: 60)
       state.peaks = shown
       return state
     }

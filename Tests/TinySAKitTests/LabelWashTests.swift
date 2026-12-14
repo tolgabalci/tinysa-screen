@@ -126,6 +126,57 @@ final class LabelWashTests: XCTestCase {
     }
   }
 
+  /// A peak's piece of the held line runs from the valley on its left to the valley on its right.
+  func testAPeaksPieceOfTheLine() {
+    let rows: [Int?] = [200, 200, 190, 150, 120, 150, 180, 185, 170, 200, nil, 100]
+    XCTAssertEqual(PeakHold.linePiece(rows, around: 4), 1...7, "valley to valley, not across the flat")
+    XCTAssertEqual(PeakHold.linePiece(rows, around: 8), 7...9, "down to the gap")
+    XCTAssertNil(PeakHold.linePiece(rows, around: 10))
+  }
+
+  /// A GIF's label leaving keeps its piece of the held line, dissolving with it beneath the line drawn now.
+  func testALabelLeavingKeepsItsPieceOfTheLine() throws {
+    let graph = Graph(left: 30, right: 480, top: 0, bottom: 290, gridRows: Array(stride(from: 0, through: 290, by: 29)))
+    let scale = GraphScale(level0: 10, perRow: -10.0 / 29, start: 902_000_000, stop: 928_000_000)
+    let flat = [Int?](repeating: 250, count: 450)
+    var bump = flat
+    for d in -6...6 { bump[300 - 30 + d] = 200 + abs(d) * 8 }
+    var peak = PeakHold.Peak(column: 300, row: 200, time: t0)
+    peak.number = 1
+    peak.frequency = scale.frequency(column: 300, of: graph)
+    peak.level = scale.level(atRow: 200)
+    func state(_ rows: [Int?], _ peaks: [PeakHold.Peak]) -> PeakHold.State {
+      var state = PeakHold.State(
+        graph: graph, rows: rows, times: Array(repeating: t0, count: 450), scale: scale, peaks: peaks, since: t0,
+        window: 60)
+      state.peaks = peaks
+      return state
+    }
+    for readouts in [PeakLook.Readouts.labels, .box] {
+      let picture = PeakPicture(width: 480, height: 320, scale: 1, look: PeakLook(readouts: readouts, wash: wash))
+      let drawn = PeakPicture.DrawnLabels()
+      _ = picture.pixels(for: state(bump, [peak]), drawn: drawn)
+      let label = try XCTUnwrap(drawn.byNumber[1])
+      XCTAssertFalse(label.line.isEmpty)
+      // Its peak gone from the held line too: the line is flat there now.
+      let gone = state(flat, [])
+      let none = picture.pixels(for: gone)
+      let whole = picture.pixels(for: gone, leaving: [.init(drawn: label, shown: 1)])
+      let half = picture.pixels(for: gone, leaving: [.init(drawn: label, shown: 0.5)])
+      // The bump's top, over the flat line: the piece, at full while it shows whole, about half dissolving.
+      let top = (190 ..< 215).flatMap { y in (295 ..< 306).map { y * 480 + $0 } }
+      let piece = top.filter { whole[$0] != none[$0] }
+      XCTAssertGreaterThan(piece.count, 10, "\(readouts): its piece drawn")
+      let kept = Double(piece.filter { half[$0] == whole[$0] }.count) / Double(piece.count)
+      XCTAssertEqual(kept, 0.5, accuracy: 0.2, "\(readouts): fading with it")
+      XCTAssertTrue(Set(half).isSubset(of: Set(whole).union(none)), "no colour of its own")
+      XCTAssertEqual(picture.pixels(for: gone, leaving: [.init(drawn: label, shown: 0)]), none, "gone with it")
+      // The line drawn now stays on top: where the flat line runs, it's the line's.
+      let flatLine = (248 ..< 252).flatMap { y in (100 ..< 200).map { y * 480 + $0 } }
+      XCTAssertTrue(flatLine.allSatisfy { whole[$0] == none[$0] })
+    }
+  }
+
   /// Held at its fullest, then eased out: half way through its fade, half of it; none after. A GIF draws it in
   /// eighths.
   func testTheWashsStrengthByItsAge() {

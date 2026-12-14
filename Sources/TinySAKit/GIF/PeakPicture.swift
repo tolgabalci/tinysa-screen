@@ -247,6 +247,8 @@ struct PeakPicture {
     drawn: DrawnLabels? = nil
   ) -> [UInt32] {
     var pixels = [UInt32](repeating: 0, count: width * height)
+    // The leaving labels' pieces of the held line beneath it, so a new signal there stays on top.
+    for label in leaving { dissolve(label, line: true, into: &pixels) }
     drawLine(state, into: &pixels)
     switch look.readouts {
     case .box, .numbers:
@@ -268,10 +270,13 @@ struct PeakPicture {
     var byHand: Bool
     /// A number's tag (Box), not a label.
     var tag = false
+    /// The held line's piece under its peak, valley to valley, as drawn: its points in the picture's pixels.
+    var line: [[(x: Int, y: Int)]] = []
 
     static func == (a: Drawn, b: Drawn) -> Bool {
       a.lines == b.lines && a.rect == b.rect && a.byHand == b.byHand && a.tag == b.tag && a.arrow?.from == b.arrow?.from
         && a.arrow?.to == b.arrow?.to
+        && a.line.map { $0.map { [$0.x, $0.y] } } == b.line.map { $0.map { [$0.x, $0.y] } }
     }
   }
 
@@ -291,10 +296,16 @@ struct PeakPicture {
   /// the analyzer's picture brings new ones at every step, and a GIF holds 256.
   static let bayer: [Double] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map { (Double($0) + 0.5) / 16 }
 
-  /// A label leaving, dissolved into `pixels` as much as it shows: its own pixels kept by the ordered dither.
-  private func dissolve(_ label: Leaving, into pixels: inout [UInt32]) {
+  /// A label leaving, dissolved into `pixels` as much as it shows: its own pixels kept by the ordered dither. Its piece
+  /// of the held line (`line`), or the rest of it.
+  private func dissolve(_ label: Leaving, line: Bool = false, into pixels: inout [UInt32]) {
     guard label.shown > 0 else { return }
     var own = [UInt32](repeating: 0, count: width * height)
+    if line {
+      drawPiece(label.drawn.line, into: &own)
+      keep(own, label.shown, into: &pixels)
+      return
+    }
     if let arrow = label.drawn.arrow { drawArrow(arrow, into: &own) }
     let rect = label.drawn.rect
     if label.drawn.tag {
@@ -307,11 +318,48 @@ struct PeakPicture {
         centred: true, filled: label.drawn.byHand, darkWords: look.labelColor.takesDarkWords, edgeWidth: labelEdge,
         clear: !label.drawn.byHand, wash: 0, into: &own)
     }
+    keep(own, label.shown, into: &pixels)
+  }
+
+  /// `own`'s pixels kept in `pixels` by the ordered dither, as much as `shown`.
+  private func keep(_ own: [UInt32], _ shown: Double, into pixels: inout [UInt32]) {
     for y in 0..<height {
-      for x in 0..<width where own[y * width + x] != 0 && Self.bayer[(y % 4) * 4 + x % 4] < label.shown {
+      for x in 0..<width where own[y * width + x] != 0 && Self.bayer[(y % 4) * 4 + x % 4] < shown {
         pixels[y * width + x] = own[y * width + x]
       }
     }
+  }
+
+  /// A piece of the held line as `drawLine` draws it, its dark edge and all.
+  private func drawPiece(_ runs: [[(x: Int, y: Int)]], into pixels: inout [UInt32]) {
+    let thickness = max(1, Int((0.75 * Double(scale)).rounded()))
+    var line = [Bool](repeating: false, count: width * height)
+    var edge = line
+    for run in runs {
+      var previous: (x: Int, y: Int)?
+      for point in run {
+        stroke(from: previous ?? point, to: point, thickness: thickness, into: &line)
+        stroke(from: previous ?? point, to: point, thickness: thickness + 2, into: &edge)
+        previous = point
+      }
+    }
+    for i in pixels.indices where edge[i] { pixels[i] = line[i] ? color : Self.black }
+  }
+
+  /// The held line's piece under `peak` in the picture's pixels, valley to valley (`PeakHold.linePiece`), in runs
+  /// where it's drawn.
+  func linePiece(_ peak: PeakHold.Peak, _ state: PeakHold.State) -> [[(x: Int, y: Int)]] {
+    let rows = state.lineRows
+    guard let piece = PeakHold.linePiece(rows, around: peak.column - state.graph.left) else { return [] }
+    var runs: [[(x: Int, y: Int)]] = [[]]
+    for i in piece {
+      guard let row = rows[i] else {
+        if !(runs.last?.isEmpty ?? true) { runs.append([]) }
+        continue
+      }
+      runs[runs.count - 1].append(center(state.graph.left + i, row))
+    }
+    return runs.filter { !$0.isEmpty }
   }
 
   /// The middle of one of the screen's pixels, in the picture's.
@@ -409,7 +457,7 @@ struct PeakPicture {
         let place = layout.places[k]
         drawn.byNumber[peak.number] = Drawn(
           lines: layout.lines[k], rect: place.rect, arrow: place.arrowStart.map { ($0, layout.tops[k]) },
-          byHand: peak.byHand)
+          byHand: peak.byHand, line: linePiece(peak, state))
       }
     }
     for (place, top) in zip(layout.places, layout.tops) {
@@ -439,7 +487,7 @@ struct PeakPicture {
       drawTag(number, rect: place.rect, byHand: peak.byHand, into: &pixels)
       drawn?.byNumber[peak.number] = Drawn(
         lines: [number], rect: place.rect, arrow: place.arrowStart.map { ($0, layout.tops[k]) }, byHand: peak.byHand,
-        tag: true)
+        tag: true, line: linePiece(peak, state))
     }
   }
 

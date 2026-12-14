@@ -302,3 +302,17 @@ public struct NewLabels: Sendable {
     next(peaks, nearby: nearby, continuing: continuing, now: now).new
   }
 }
+
+extension PeakHold {
+  /// The held line's piece under a peak at index `i` of `rows` (the line as drawn, `State.lineRows`): from the valley
+  /// on its left to the valley on its right, where the line stops falling either way. A label leaving keeps it, so
+  /// it never points at a line that's gone.
+  public static func linePiece(_ rows: [Int?], around i: Int) -> ClosedRange<Int>? {
+    guard rows.indices.contains(i), rows[i] != nil else { return nil }
+    var (left, right) = (i, i)
+    // Rows count down from the top: falling is a row growing.
+    while left > 0, let here = rows[left], let next = rows[left - 1], next > here { left -= 1 }
+    while right < rows.count - 1, let here = rows[right], let next = rows[right + 1], next > here { right += 1 }
+    return left...right
+  }
+}

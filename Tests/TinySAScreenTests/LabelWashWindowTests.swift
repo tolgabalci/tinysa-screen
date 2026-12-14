@@ -136,9 +136,16 @@ final class LabelWashWindowTests: XCTestCase {
         let drawn = readouts == .labels ? words.filter { $0.contains("MHz") } : words.filter { $0 == "1" || $0 == "2" }
         XCTAssertEqual(drawn.count, 2, "\(readouts): the one leaving drawn too")
         if readouts != .labels { XCTAssertEqual(drawn, ["2", "1"], "\(readouts): its tag beneath") }
+        // Its piece of the held line, beneath the line drawn now: at full while waiting, fading with it.
+        let pieces = overlay.layer.sublayers?.first?.sublayers ?? []
+        XCTAssertEqual(pieces.count, 1, "\(readouts): its piece of the line")
+        XCTAssertNotNil((pieces.first as? CAShapeLayer)?.path)
+        XCTAssertNotNil(pieces.first?.animation(forKey: "fade"), "\(readouts): fading with it")
         // Back within a sweep: itself again.
         overlay.noteLabels(both, speed: speed, at: start + 1.5, leavesWait: waits)
         XCTAssertTrue(overlay.leaving.isEmpty)
+        overlay.show(both, in: parent.bounds, scale: 2, contentsScale: 2)
+        XCTAssertEqual(overlay.layer.sublayers?.first?.sublayers?.count ?? 0, 0, "gone with it")
         overlay.layer.removeFromSuperlayer()
       }
     }

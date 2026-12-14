@@ -168,6 +168,8 @@ final class PeakOverlay {
       var dim = false
       /// A number's tag (Box), not a label.
       var tag = false
+      /// The held line's piece under its peak as it was drawn, valley to valley, kept with it (`PeakHold.linePiece`).
+      var line: CGPath?
     }
 
     var look: Look
@@ -212,6 +214,27 @@ final class PeakOverlay {
   }
   /// The longest a label leaving waits for its sound: past it, it fades out anyway.
   nonisolated static let waitsAtMost: CFTimeInterval = 30
+
+  /// The leaving labels' pieces of the held line, beneath it.
+  private let leavingLines = CALayer()
+
+  /// The held line's piece under `peak`, valley to valley, as a path in the layer (`PeakHold.linePiece`).
+  private func linePiece(_ peak: PeakHold.Peak, _ state: PeakHold.State, _ point: (Int, Int) -> CGPoint) -> CGPath? {
+    let rows = state.lineRows
+    guard let piece = PeakHold.linePiece(rows, around: peak.column - state.graph.left) else { return nil }
+    let path = CGMutablePath()
+    var drawing = false
+    for i in piece {
+      guard let row = rows[i] else {
+        drawing = false
+        continue
+      }
+      let p = point(state.graph.left + i, row)
+      if drawing { path.addLine(to: p) } else { path.move(to: p) }
+      drawing = true
+    }
+    return path
+  }
 
   /// The labels leaving, by their own numbers, and every label's look as last drawn.
   private var ghosts: [Int: Ghost] = [:]
@@ -271,6 +294,20 @@ final class PeakOverlay {
       box.addSublayer(words)
       group.addSublayer(box)
       group.opacity = Float(ghost.shown(at: now))
+      // Its piece of the held line, beneath the line drawn now, fading with it.
+      var line: CAShapeLayer?
+      if let path = ghost.look.line {
+        let piece = CAShapeLayer()
+        piece.path = path
+        piece.fillColor = nil
+        piece.strokeColor = color.cgColor
+        piece.lineWidth = max(1, scale * 0.75)
+        piece.lineJoin = .round
+        piece.frame = layer.bounds
+        piece.opacity = group.opacity
+        leavingLines.addSublayer(piece)
+        line = piece
+      }
       if let fade = ghost.fade {
         // Run by Core Animation from its fade's start, as a wash is.
         let total = fade.shape.total
@@ -284,6 +321,7 @@ final class PeakOverlay {
         out.fillMode = .both
         out.isRemovedOnCompletion = false
         group.add(out, forKey: "fade")
+        line?.add(out, forKey: "fade")
       }
       marks.addSublayer(group)
     }
@@ -322,6 +360,7 @@ final class PeakOverlay {
   #endif
 
   init() {
+    layer.addSublayer(leavingLines)  // beneath the held line, so a new signal there stays on top
     faint.fillColor = nil
     faint.lineJoin = .round
     layer.addSublayer(faint)
@@ -346,6 +385,8 @@ final class PeakOverlay {
     defer { CATransaction.commit() }
     layer.frame = layer.superlayer?.bounds ?? rect
     marks.sublayers = nil
+    leavingLines.sublayers = nil
+    leavingLines.frame = layer.bounds
     boxes = []
     ringsDrawn = 0
     if let across {
@@ -438,7 +479,7 @@ final class PeakOverlay {
           frame: CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height),
           words: peak.label(hours24: hours24, unit: state.unit).joined(separator: "\n"), byHand: peak.byHand,
           arrow: place.arrowStart.map { (inLayer($0), inLayer(top)) },
-          dim: newLabels.waitingNumbers.contains(peak.number))
+          dim: newLabels.waitingNumbers.contains(peak.number), line: linePiece(peak, state, point))
       }
       // A label new and waiting for its sound: its box solid, its edge, arrow and words faint till the sound.
       let dim = newLabels.waitingNumbers
@@ -487,7 +528,7 @@ final class PeakOverlay {
       drawn[id] = Ghost.Look(
         frame: CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height),
         words: "\(peak.number)", byHand: peak.byHand, arrow: place.arrowStart.map { (inLayer($0), inLayer(top)) },
-        tag: true)
+        tag: true, line: linePiece(peak, state, point))
     }
     for (place, top) in zip(places, tops) {
       if let start = place.arrowStart { marks.addSublayer(arrow(from: inLayer(start), to: inLayer(top), scale: scale)) }
