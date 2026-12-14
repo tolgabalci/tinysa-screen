@@ -246,10 +246,16 @@ final class MaxDecayButtonTests: XCTestCase {
 
   // MARK: The Peaks menu
 
-  /// Clear Peaks is the Peaks menu's last item, after Side List, Pause Peaks and a separator: the toolbar button's action, name and
-  /// shortcut.
+  /// Clear Peaks comes after Side List and Pause Peaks, ahead of only the sounds' items: the toolbar button's action,
+  /// name and shortcut.
   func testThePeaksMenuEndsWithClearPeaks() throws {
-    let menu = AppDelegate.peaksMenu()
+    let all = AppDelegate.peaksMenu()
+    XCTAssertEqual(all.items.suffix(3).map { $0.isSeparatorItem ? "-" : $0.title }, ["-", "Peak Sounds", "Edit Sounds…"])
+    let menu = NSMenu()
+    for item in all.items.dropLast(3) {
+      all.removeItem(item)
+      menu.addItem(item)
+    }
     let last = try XCTUnwrap(menu.items.last)
     XCTAssertEqual(last.title, "Clear Peaks")
     XCTAssertEqual(last.action, #selector(AppDelegate.clearPeakHold(_:)))

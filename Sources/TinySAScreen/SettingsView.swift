@@ -37,6 +37,9 @@ struct SettingsView: View {
     private var peakDisplay = PeakDisplay.labels.rawValue
   @AppStorage(Preferences.Key.peakLabelColor, store: Preferences.defaults)
     private var peakLabelColor = PeakColor.accent.rawValue
+  @AppStorage(Preferences.Key.peakSounds, store: Preferences.defaults) private var peakSounds = true
+  @AppStorage(Preferences.Key.peakSoundVolume, store: Preferences.defaults)
+    private var peakSoundVolume = PeakSoundVolume.medium.rawValue
   @AppStorage(Preferences.Key.peakEnterSound, store: Preferences.defaults)
     private var peakEnterSound = Preferences.defaultPeakEnterSound
   @AppStorage(Preferences.Key.peakLeaveSound, store: Preferences.defaults)
@@ -82,8 +85,18 @@ struct SettingsView: View {
   var body: some View {
     HStack(spacing: 0) {
       sections
-      ScrollView {
-        content(choice.section)
+      ScrollViewReader { proxy in
+        ScrollView {
+          content(choice.section)
+        }
+        // A part of a section asked for (Peaks › Edit Sounds…): scrolled to its top once it's drawn.
+        .onChange(of: choice.scrollTo) { place in
+          guard let place else { return }
+          DispatchQueue.main.async {
+            withAnimation { proxy.scrollTo(place, anchor: .top) }
+            choice.scrollTo = nil
+          }
+        }
       }
       .background(Color(nsColor: Look.window))
     }
@@ -300,32 +313,63 @@ struct SettingsView: View {
         "Include in screenshots", $screenshotPeaks,
         help: "Screenshots (\(Shortcut.saveScreenshot.text), \(Shortcut.copyScreenshot.text)) include the peak hold "
           + "while it's on, at twice the screen's size so it can be read")
+      toggle("Peak sounds", $peakSounds, help: Self.peakSoundsTip)
+        .id(Self.soundsAnchor)
       popup(
-        "Peak enter sound", played($peakEnterSound), Self.peakSounds(),
-        help: "Plays as peaks get labels on the live screen, once for all that come together. It plays over a leave "
-          + "sound, and never in Replay or recordings.")
-      popup(
-        "Peak leave sound", played($peakLeaveSound), Self.peakSounds(),
+        "Volume", played($peakSoundVolume, sound: peakEnterSound.isEmpty ? peakLeaveSound : peakEnterSound),
+        PeakSoundVolume.allCases.map { PopupChoice($0.rawValue, $0.name) },
+        help: "Sets how loud the peak sounds play, under your Mac's own volume", enabled: peakSounds)
+      soundRow(
+        "Peak enter sound", $peakEnterSound, role: .enter,
+        help: "Plays as peaks get labels on the live screen, once for all that come together, over a leave sound. "
+          + "Never in Replay or recordings.")
+      soundRow(
+        "Peak leave sound", $peakLeaveSound, role: .leave,
         help: "Plays as labels go from the live screen, once for all that go together, unless the enter sound is "
           + "playing. Never in Replay or recordings.")
     }
   }
 
-  /// A sound's choice that plays the sound as it's chosen, as System Settings › Sound does.
-  private func played(_ choice: Binding<String>) -> Binding<String> {
+  /// Peak sounds' tooltip, the switch's and the Peaks menu's.
+  static let peakSoundsTip =
+    "Plays a sound as peaks get labels on the live screen and as labels go, never in Replay or recordings"
+  /// Where Peaks › Edit Sounds… opens Settings › Peaks (`SettingsWindow.showSounds`).
+  static let soundsAnchor = "peak sounds"
+
+  /// A sound's row: its pop-up, which plays each sound under the pointer, and a button that plays the one chosen.
+  private func soundRow(_ label: String, _ choice: Binding<String>, role: PeakSoundList.Role, help: String)
+    -> some View
+  {
+    SettingRow(label, help: help, enabled: peakSounds) {
+      HStack(spacing: 8) {
+        PlayButton(name: "Play \(label)") { PeakSounds.shared.preview(choice.wrappedValue) }
+          .disabled(!peakSounds || choice.wrappedValue.isEmpty)
+        SettingPopup(
+          name: label, choices: Self.peakSounds(for: role), selection: played(choice),
+          highlighted: { if let name = $0 { PeakSounds.shared.preview(name) } }  // None: silence
+        )
+        .disabled(!peakSounds)
+      }
+    }
+  }
+
+  /// A choice that plays a sound as it's chosen, as System Settings › Sound does: the sound chosen, or `sound` (a
+  /// volume's choice plays the enter sound at it).
+  private func played(_ choice: Binding<String>, sound: String? = nil) -> Binding<String> {
     Binding(
       get: { choice.wrappedValue },
       set: {
         choice.wrappedValue = $0
-        PeakSounds.shared.preview($0)
+        PeakSounds.shared.preview(sound ?? $0)
       })
   }
 
-  /// The peaks' sounds: None, the Mac's own, then the app's own.
-  static func peakSounds() -> [PopupChoice<String>] {
-    let bundled = PeakSounds.bundled.map(\.name)
-    return [PopupChoice("", "None"), .divider] + PeakSounds.system.map { PopupChoice($0, $0) }
-      + (bundled.isEmpty ? [] : [.divider] + bundled.map { PopupChoice($0, $0) })
+  /// The sounds offered for `role`: None, the Mac's own, then the app's own.
+  static func peakSounds(for role: PeakSoundList.Role) -> [PopupChoice<String>] {
+    let (mac, own) = PeakSounds.list.offered(for: role)
+    return [PopupChoice("", "None")]
+      + (mac.isEmpty ? [] : [.divider] + mac.map { PopupChoice($0.name, $0.name) })
+      + (own.isEmpty ? [] : [.divider] + own.map { PopupChoice($0.name, $0.name) })
   }
 
   private var bands: some View {
@@ -687,6 +731,8 @@ final class SettingsChoice: ObservableObject {
   @Published var section = SettingsSection.allCases[0]
   /// The view that takes the list's keys, once the window has made it.
   weak var keys: SectionKeysView?
+  /// A row to scroll to, by its id, once the section shows (`SettingsWindow.showSounds`).
+  @Published var scrollTo: String?
   /// Whether the list has the keyboard (its view the first responder of the window in front): the chosen row is
   /// filled in the theme colour then, and in the grey of a row out of reach otherwise, as the Mac's lists do.
   @Published var listHasKeyboard = false
@@ -954,9 +1000,20 @@ struct SettingPopup<Value: Hashable>: View {
   var name: String
   var choices: [PopupChoice<Value>]
   @Binding var selection: Value
+  /// Told of each choice as the pointer or the keyboard highlights it in the open menu (a sound plays it).
+  var highlighted: ((Value?) -> Void)?
   @State private var hovering = false
   @State private var open = false
   @State private var anchor = MenuAnchor.Box()
+
+  init(
+    name: String, choices: [PopupChoice<Value>], selection: Binding<Value>, highlighted: ((Value?) -> Void)? = nil
+  ) {
+    self.name = name
+    self.choices = choices
+    _selection = selection
+    self.highlighted = highlighted
+  }
 
   private var chosen: PopupChoice<Value>? { choices.first { $0.value == selection } }
 
@@ -989,8 +1046,14 @@ struct SettingPopup<Value: Hashable>: View {
       if let value = choices[k].value { selection = value }
     }
     open = true
+    let watcher = highlighted.map { told in
+      HighlightWatcher { tag in told(tag.flatMap { choices.indices.contains($0) ? choices[$0].value : nil }) }
+    }
+    menu.delegate = watcher
     MenuLook.adopt(menu)
-    menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.height + 4 : -4), in: view)
+    withExtendedLifetime(watcher) {
+      menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.height + 4 : -4), in: view)
+    }
     open = false
   }
 
@@ -1061,6 +1124,30 @@ struct SettingStepper: View {
 }
 
 /// A button with words, filled at rest.
+/// An open menu's highlighted item, by its tag (nil for none): a pop-up's choice under the pointer.
+final class HighlightWatcher: NSObject, NSMenuDelegate {
+  let told: (Int?) -> Void
+  init(_ told: @escaping (Int?) -> Void) { self.told = told }
+  func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) { told(item.map(\.tag)) }
+}
+
+/// A button with the play icon, filled as Settings' buttons are: plays a sound.
+struct PlayButton: View {
+  var name: String
+  var action: () -> Void
+  @State private var hovering = false
+
+  var body: some View {
+    Button(action: action) {
+      Image(.play, size: 12).frame(width: 28)
+    }
+    .buttonStyle(FilledControlStyle(hovering: hovering))
+    .onHover { hovering = $0 }
+    .accessibilityLabel(name)
+    .help("Plays the sound chosen")
+  }
+}
+
 struct LookButton: View {
   var title: String
   var action: () -> Void
@@ -1087,6 +1174,13 @@ final class SettingsWindow {
   private var window: NSWindow?
   /// The section it shows.
   let choice = SettingsChoice()
+
+  /// Settings › Peaks at its sounds (Peaks › Edit Sounds…).
+  func showSounds() {
+    choice.section = .peaks
+    show()
+    choice.scrollTo = SettingsView.soundsAnchor
+  }
 
   /// Shows the window with the keyboard in its list of sections, as System Settings opens.
   func show() {

@@ -3559,8 +3559,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// The Peaks menu's items, the Peaks button's and the View menu's: None; the peak hold's peaks as Labels or a Box,
   /// and Custom Labels… (a window, not a choice); tinySA Markers; then Side List, the list beside the screen, on or off
-  /// with any of them.
-  static func peaksItems() -> [NSMenuItem] {
+  /// with any of them; and last the sounds' items (`soundItems`), unless `sounds` is false (the Peaks button's menu
+  /// puts them after its Clear Peaks).
+  static func peaksItems(sounds: Bool = true) -> [NSMenuItem] {
     func item(_ title: String, _ action: Selector, _ shortcut: Shortcut, tag: Int = 0) -> NSMenuItem {
       let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
       shortcut.apply(to: item)
@@ -3583,22 +3584,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         item(display.menuTitle, #selector(choosePeaks(_:)), display.shortcut, tag: i)
       }
       + [custom, .separator(), spurs, .separator(), own, .separator(), side, pause]
+      + (sounds ? soundItems() : [])
   }
+
+  /// The Peaks menus' last items: Peak Sounds, on or off, and Edit Sounds…, after a separator.
+  static func soundItems() -> [NSMenuItem] {
+    let toggle = NSMenuItem(title: "Peak Sounds", action: #selector(togglePeakSounds(_:)), keyEquivalent: "")
+    toggle.toolTip = SettingsView.peakSoundsTip
+    let edit = NSMenuItem(title: "Edit Sounds…", action: #selector(editPeakSounds(_:)), keyEquivalent: "")
+    edit.toolTip = "Opens Settings › Peaks at the peak sounds"
+    for item in [toggle, edit] { item.keyEquivalentModifierMask = [] }
+    return [.separator(), toggle, edit]
+  }
+
+  /// Peaks › Peak Sounds: the peaks' sounds on or off, as Settings › Peaks › Peak sounds.
+  @objc func togglePeakSounds(_ sender: Any?) {
+    Preferences.peakSounds.toggle()
+    view.flash(Preferences.peakSounds ? "Peak sounds on." : "Peak sounds off.")
+  }
+
+  /// Peaks › Edit Sounds…: Settings › Peaks at its sounds.
+  @objc func editPeakSounds(_ sender: Any?) { SettingsWindow.shared.showSounds() }
 
   /// Check for tinySA Spurs' tooltip.
   static let spursTip =
     "Raises the tinySA's attenuation (LEVEL › ATTENUATE) by 10 dB for a few sweeps, then puts it back. Signals the "
     + "tinySA makes itself change level, and their rows are struck through in the side list."
 
-  /// The Peaks button's menu: `peaksItems`, then Clear Peaks.
+  /// The Peaks button's menu: `peaksItems`, then Clear Peaks, then the sounds' items (`soundItems`).
   static func peaksMenu() -> NSMenu {
     let menu = NSMenu(title: "Peaks")
-    for item in peaksItems() { menu.addItem(item) }
+    for item in peaksItems(sounds: false) { menu.addItem(item) }
     // The toolbar's Clear Peaks, enabled as it is (`validateMenuItem`).
     let clear = NSMenuItem(title: "Clear Peaks", action: #selector(clearPeakHold(_:)), keyEquivalent: "")
     Shortcut.clearPeaks.apply(to: clear)
     clear.toolTip = clearPeaksTip
     menu.addItem(clear)
+    for item in soundItems() { menu.addItem(item) }
     return menu
   }
 
@@ -5684,6 +5706,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return status.instrument != .nanoVNA && (item.tag != Self.ownMarkers || ownMarkersAvailable)
     case #selector(toggleSideList(_:)):
       item.state = Preferences.sideList ? .on : .off
+      return true
+    case #selector(togglePeakSounds(_:)):
+      item.state = Preferences.peakSounds ? .on : .off
       return true
     case #selector(togglePausePeaks(_:)):
       item.title = peakHold.paused ? "Resume Peaks" : "Pause Peaks"

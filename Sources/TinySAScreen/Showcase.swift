@@ -804,7 +804,8 @@
     }
 
     /// The window's menus pictured (TINYSA_SCREEN_SHOWCASE_MENUS, a folder), in dark and light: the Peaks button's menu
-    /// with Labels and Side List on and the pointer over Box, and Settings' Peak hold time and Line color popups. Each is
+    /// with Labels, Side List and Peak Sounds on and the pointer over Box, and Settings' Peak hold time, Line color and
+    /// Peak enter sound popups. Each is
     /// the menu's own rows as the app draws them, in a frame standing in for the system's: a menu itself can't be drawn
     /// without being shown.
     static func menusIfAsked() -> Bool {
@@ -814,7 +815,7 @@
       Preferences.register()
       try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
       let peaks = AppDelegate.peaksMenu()
-      for item in peaks.items where item.title == "Labels" || item.title == "Side List" { item.state = .on }
+      for item in peaks.items where ["Labels", "Side List", "Peak Sounds"].contains(item.title) { item.state = .on }
       let target = MenuTarget()
       let hold = SettingPopup<Int>.menu(
         Preferences.peakWindows.map { PopupChoice($0, SettingsView.holding($0)) }, chosen: 300, target: target)
@@ -829,7 +830,12 @@
         .init(on: true, mode: .live), .init(on: true, mode: .maxDecay), .init(on: false, mode: .live),
         .init(on: false, mode: .live),
       ])
-      var menus: [(String, NSMenu, Int)] = [("peaks", peaks, 3), ("hold-time", hold, 2), ("line-color", colours, 1)]
+      let enter = SettingPopup<String>.menu(
+        SettingsView.peakSounds(for: .enter), chosen: Preferences.defaultPeakEnterSound, target: target)
+      var menus: [(String, NSMenu, Int)] = [
+        ("peaks", peaks, 3), ("hold-time", hold, 2), ("line-color", colours, 1),
+        ("enter-sound", enter, enter.indexOfItem(withTitle: "Glass")),
+      ]
       if let list = traces.togetherButton.menuOnPress { menus.append(("traces", list, 3)) }
       dotsPictured(folder)
       for (name, menu, highlighted) in menus {

@@ -128,20 +128,21 @@ final class CustomLabelsTests: XCTestCase {
     XCTAssertTrue(Preferences.defaults.bool(forKey: key), "kept")
   }
 
-  /// The Peaks menu: None, Labels, Box, Custom Labels…, Check for tinySA Spurs (no key), tinySA Markers, Side List
-  /// and Clear Peaks, in groups, each with its key; Side List and Custom Labels… aren't choices of the radio group. The View menu has them too.
+  /// The Peaks menu: None, Labels, Box, Custom Labels…, Check for tinySA Spurs (no key), tinySA Markers, Side List,
+  /// Clear Peaks, then Peak Sounds and Edit Sounds…, in groups, each with its key; Side List and Custom Labels… aren't
+  /// choices of the radio group. The View menu has them too, the sounds' items last.
   func testThePeaksMenusOrderAndKeys() {
     let menu = AppDelegate.peaksMenu()
     XCTAssertEqual(
       menu.items.map { $0.isSeparatorItem ? "-" : $0.title },
       [
         "None", "-", "Labels", "Box", "Custom Labels…", "-", "Check for tinySA Spurs", "-", "tinySA Markers", "-",
-        "Side List", "Pause Peaks", "Clear Peaks",
+        "Side List", "Pause Peaks", "Clear Peaks", "-", "Peak Sounds", "Edit Sounds…",
       ])
     let keys = menu.items.filter { !$0.isSeparatorItem }.map {
       Shortcut($0.keyEquivalent, $0.keyEquivalentModifierMask).text
     }
-    XCTAssertEqual(keys, ["⌥0", "⌥L", "⌥B", "⌥C", "", "⌥M", "⌘B", "⌥P", "⌘⌫"])
+    XCTAssertEqual(keys, ["⌥0", "⌥L", "⌥B", "⌥C", "", "⌥M", "⌘B", "⌥P", "⌘⌫", "", ""])
     let choices = menu.items.filter { $0.action == #selector(AppDelegate.choosePeaks(_:)) }.map(\.title)
     XCTAssertEqual(choices, ["None", "Labels", "Box", "tinySA Markers"])
     _ = NSApplication.shared
@@ -149,6 +150,7 @@ final class CustomLabelsTests: XCTestCase {
     let view = bar.items.first { $0.submenu?.title == "View" }?.submenu
     let peaks = view?.items.first { $0.title == "Peaks" }?.submenu
     XCTAssertEqual(peaks?.items.map(\.title), AppDelegate.peaksItems().map(\.title))
+    XCTAssertEqual(peaks?.items.suffix(3).map { $0.isSeparatorItem ? "-" : $0.title }, ["-", "Peak Sounds", "Edit Sounds…"])
   }
 
   func save(_ image: CGImage, _ name: String) throws {

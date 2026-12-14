@@ -1,58 +1,72 @@
 import AppKit
 import TinySAKit
 
-/// The peaks' sounds (Settings › Peaks › Peak enter sound and Peak leave sound): played as labels come and go on the
-/// live picture, never in Replay or a recording, at the Mac's volume, when to play decided by `PeakSoundRules`.
+/// The peaks' sounds (Settings › Peaks › Peak sounds, Volume, Peak enter sound and Peak leave sound): played as labels
+/// come and go on the live picture, never in Replay or a recording, when to play decided by `PeakSoundRules`, at the
+/// chosen volume (`PeakSoundVolume`) under the Mac's own.
 ///
-/// The sounds are the Mac's own, played by name, and any short WAV, AIFF or CAF file put in the app's
-/// Resources/Sounds, named by its file name, which `scripts/build-app.sh` copies from the repository's
-/// Resources/Sounds.
+/// The sounds are the ones `Resources/Sounds/sounds.json` lists (`PeakSoundList`): the Mac's own, played by name, and
+/// the app's own files beside it, each offered for entering, leaving or both. `scripts/build-app.sh` copies the
+/// folder into the app.
 @MainActor
 final class PeakSounds {
   static let shared = PeakSounds()
 
-  /// The Mac's own sounds, as System Settings › Sound lists them.
-  static let system = [
-    "Basso", "Blow", "Bottle", "Frog", "Funk", "Glass", "Hero", "Morse", "Ping", "Pop", "Purr", "Sosumi", "Submarine",
-    "Tink",
-  ]
-  /// The extensions of the sound files the app takes.
-  static let fileTypes: Set<String> = ["wav", "aif", "aiff", "caf"]
-
-  /// The app's own sounds: the files in its Resources/Sounds, by name, sorted.
-  static var bundled: [(name: String, url: URL)] {
-    guard let folder = Bundle.main.resourceURL?.appendingPathComponent("Sounds"),
-      let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-    else { return [] }
-    return files.filter { fileTypes.contains($0.pathExtension.lowercased()) }
-      .map { ($0.deletingPathExtension().lastPathComponent, $0) }
-      .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+  /// The app's Resources/Sounds: the app's own, or in a debug build run bare the repository's.
+  static var folder: URL? {
+    if let own = Bundle.main.resourceURL?.appendingPathComponent("Sounds"),
+      FileManager.default.fileExists(atPath: own.appendingPathComponent("sounds.json").path)
+    {
+      return own
+    }
+    #if DEBUG
+      return URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("Resources/Sounds")
+    #else
+      return nil
+    #endif
   }
 
-  /// A sound by its name, the app's own before the Mac's; nil for none or a name not found.
-  static func sound(named name: String) -> NSSound? {
-    guard !name.isEmpty else { return nil }
-    if let file = bundled.first(where: { $0.name == name }) { return NSSound(contentsOf: file.url, byReference: true) }
-    return (NSSound(named: name)?.copy() as? NSSound)
+  /// Every sound offered, read once.
+  static let list: PeakSoundList = {
+    guard let folder, let list = try? PeakSoundList(contentsOf: folder.appendingPathComponent("sounds.json")) else {
+      return PeakSoundList(sounds: [])
+    }
+    return list
+  }()
+
+  /// A sound by its name, at `volume`; nil for none, or a name the list doesn't have.
+  static func sound(named name: String, volume: PeakSoundVolume = Preferences.peakSoundVolume) -> NSSound? {
+    guard let found = list.sound(named: name) else { return nil }
+    var sound: NSSound?
+    if let file = found.file, let folder {
+      sound = NSSound(contentsOf: folder.appendingPathComponent(file), byReference: true)
+    } else if let system = found.system {
+      sound = NSSound(named: system)?.copy() as? NSSound
+    }
+    sound?.volume = volume.level
+    return sound
   }
 
   private var rules = PeakSoundRules()
-  /// The sounds as chosen, loaded once a choice, and the one playing.
-  private var loaded: [PeakSoundRules.Sound: (name: String, sound: NSSound?)] = [:]
+  /// The sounds as chosen, loaded once a choice and volume, and the one playing.
+  private var loaded: [PeakSoundRules.Sound: (name: String, volume: PeakSoundVolume, sound: NSSound?)] = [:]
   private var playing: NSSound?
   /// When labels away will be gone, to sound their leave with no new picture.
   private var leaveCheck: Timer?
 
   private func sound(_ kind: PeakSoundRules.Sound) -> NSSound? {
     let name = kind == .enter ? Preferences.peakEnterSound : Preferences.peakLeaveSound
-    if let had = loaded[kind], had.name == name { return had.sound }
-    let sound = Self.sound(named: name)
-    loaded[kind] = (name, sound)
+    let volume = Preferences.peakSoundVolume
+    if let had = loaded[kind], had.name == name, had.volume == volume { return had.sound }
+    let sound = Self.sound(named: name, volume: volume)
+    loaded[kind] = (name, volume, sound)
     return sound
   }
 
-  /// A live picture's labels: `entered`, labels came; `gone`, how many went for good.
+  /// A live picture's labels: `entered`, labels came; `gone`, how many went for good. Nothing with Peak sounds off.
   func picture(entered: Bool, gone: Int) {
+    guard Preferences.peakSounds else { return }
     let (enter, leave) = (sound(.enter), sound(.leave))
     guard
       let kind = rules.next(
@@ -63,9 +77,12 @@ final class PeakSounds {
     playing?.stop()
     sound.stop()
     sound.currentTime = 0
-    sound.play()
+    play(sound)
     playing = sound
   }
+
+  /// Plays a sound (tests note it instead, and play nothing).
+  var play: (NSSound) -> Void = { $0.play() }
 
   /// A live picture of `view`'s: sounds for what came and went on it (`changes`), then a leave sounded for labels
   /// away once they're gone, if no new picture tells it first (`ScreenView.nextLabelGone`).
@@ -93,7 +110,8 @@ final class PeakSounds {
     }
   }
 
-  /// A choice in Settings, played as System Settings › Sound plays its choices.
+  /// A sound played in Settings, as System Settings › Sound plays its choices: one chosen, one under the pointer in
+  /// an open pop-up, or a play button's. The one before stops. None stops it too.
   private var preview: NSSound?
   func preview(_ name: String) {
     preview?.stop()

@@ -64,6 +64,8 @@ enum Preferences {
     static let peakListOrder = "peakListOrder"
     static let peakListReversed = "peakListReversed"
     static let peakLabelColor = "peakLabelColor"
+    static let peakSounds = "peakSounds"
+    static let peakSoundVolume = "peakSoundVolume"
     static let peakEnterSound = "peakEnterSound"
     static let peakLeaveSound = "peakLeaveSound"
     static let screenshotPeaks = "screenshotPeaks"
@@ -144,6 +146,8 @@ enum Preferences {
       Key.peakDisplay: PeakDisplay.labels.rawValue,
       Key.sideListTextSize: SideListTextSize.medium.rawValue,
       Key.peakLabelColor: PeakColor.accent.rawValue,
+      Key.peakSounds: true,
+      Key.peakSoundVolume: PeakSoundVolume.medium.rawValue,
       Key.peakEnterSound: defaultPeakEnterSound,
       Key.peakLeaveSound: defaultPeakLeaveSound,
       Key.screenshotPeaks: true,
@@ -290,12 +294,22 @@ enum Preferences {
     PeakColor(rawValue: defaults.string(forKey: Key.peakLabelColor) ?? "") ?? .accent
   }
 
-  /// The sounds played as labels come and go (Settings › Peaks): a sound's name (`PeakSounds`), empty for none.
+  /// Whether labels coming and going play their sounds (Settings › Peaks › Peak sounds, Peaks › Peak Sounds).
+  static var peakSounds: Bool {
+    get { defaults.bool(forKey: Key.peakSounds) }
+    set { defaults.set(newValue, forKey: Key.peakSounds) }
+  }
+  /// How loud they play, apart from the Mac's volume.
+  static var peakSoundVolume: PeakSoundVolume {
+    PeakSoundVolume(rawValue: defaults.string(forKey: Key.peakSoundVolume) ?? "") ?? .medium
+  }
+
+  /// The sounds played as labels come and go (Settings › Peaks): a sound's name (`PeakSounds.list`), empty for none.
   static var peakEnterSound: String { defaults.string(forKey: Key.peakEnterSound) ?? defaultPeakEnterSound }
   static var peakLeaveSound: String { defaults.string(forKey: Key.peakLeaveSound) ?? defaultPeakLeaveSound }
-  /// Each one's default, a sound's name or empty for None.
-  static let defaultPeakEnterSound = ""
-  static let defaultPeakLeaveSound = ""
+  /// Each one's default, a sound's name or empty for None: the Mac's Submarine, and the app's own Whoosh Out.
+  static let defaultPeakEnterSound = "Submarine"
+  static let defaultPeakLeaveSound = "Whoosh Out"
 
   /// How the window shows the peak hold's readouts: beside each peak, in a box, or in a list beside the screen.
   static var peakDisplay: PeakDisplay {
