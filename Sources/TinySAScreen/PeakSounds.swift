@@ -369,7 +369,7 @@ final class PeakSounds {
   }
 
   /// A group's leave sound that isn't a sonar return: its labels begin their 2 s fade at once, and the sound comes as
-  /// they're seen to fade, its loudest moment `soundInFade` into it (about 15% faded), never before the enter sound
+  /// they're seen to fade, its loudest moment `soundInFade` into it (about 30% faded), never before the enter sound
   /// playing has passed its loud part. Struck as the fade began, a short sound was over before a label looked any
   /// different. Enter sounds wait from now till its own loud part has passed.
   private func leaveInFade(_ labels: [NewLabels.Gone], sound: PeakSoundQueue.Sound, now: TimeInterval) {
@@ -407,8 +407,9 @@ final class PeakSounds {
     }
   }
 
-  /// How far into its labels' fade another leave sound is loudest: 0.5 s, the labels some 15% faded.
-  static let soundInFade: TimeInterval = 0.5
+  /// How far into its labels' fade another leave sound is loudest: 0.75 s, the labels some 30% faded on their 2 s
+  /// cosine. At 0.5 s (15%) it still came a little before the fade was seen.
+  static let soundInFade: TimeInterval = 0.75
 
   /// The leave sound has finished: the labels gone since leave together, those shown again staying.
   private func leaveDone() {
