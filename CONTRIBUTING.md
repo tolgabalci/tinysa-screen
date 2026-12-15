@@ -26,7 +26,7 @@ swift test                  # the tests: the screen formats, the live stream, th
 swift run tinysa-screen     # run it from the terminal (without its icon)
 scripts/build-app.sh        # build/tinySA Screen.app, universal, signed ad hoc
 scripts/install.sh          # the same, put in ~/Applications
-scripts/check.sh            # what CI runs, on a clean checkout of the last commit
+scripts/check.sh            # every test and the build, on a clean checkout of the last commit
 ```
 
 `Package.swift` opens in Xcode too. [AGENTS.md](AGENTS.md) has notes on the analyzer's firmware, the checks to run
@@ -188,7 +188,7 @@ line and its MCP server. The files, by part (`.swift` left out):
 - `Tests/TinySAKitTests` (with recordings from a tinySA Ultra+ in `Fixtures`) and `Tests/TinySAScreenTests` (the app's
   own logic, with no window).
 - `scripts`: building, installing and releasing the app (`build-app.sh`, `install.sh`, `release.sh`), a debug build
-  with macOS 26's look (`glass-debug.sh`), what CI runs on a clean checkout of a commit (`check.sh`), the checks with
+  with macOS 26's look (`glass-debug.sh`), every test and the build on a clean checkout of a commit (`check.sh`), the checks with
   stand-ins (`live-check.py`, `mcp-check.py`, `standin-analyzer.py`, `standin-feeder.py`), and a long recording's
   memory measured (`recording-memory.py`).
 - `tools/make-icon.swift`: draws the app's icon.

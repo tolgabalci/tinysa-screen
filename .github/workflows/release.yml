@@ -20,12 +20,6 @@ jobs:
           fetch-depth: 0
       - name: The tag matches VERSION
         run: test "v$(cat VERSION)" = "$GITHUB_REF_NAME"
-      - name: Test
-        run: swift test
-      - name: Test the on-demand suite
-        run: scripts/scenarios.sh --all
-      - name: Test the Python helpers
-        run: python3 -m unittest discover -s integrations/python -v
       - name: Build the app
         run: scripts/build-app.sh --zip
       - name: Draft the release

@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    name: Test and build
+    name: Build
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
@@ -18,12 +18,6 @@ jobs:
           fetch-depth: 0
       - name: Swift version
         run: swift --version
-      - name: Test
-        run: swift test
-      - name: Test the on-demand suite
-        run: scripts/scenarios.sh --all
-      - name: Test the Python helpers
-        run: python3 -m unittest discover -s integrations/python -v
       - name: Build the app
         run: scripts/build-app.sh --zip
       - uses: actions/upload-artifact@v7

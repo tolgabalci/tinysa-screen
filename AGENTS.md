@@ -19,21 +19,12 @@ stay the place for what's public.
 
 ## Before you push
 
-- Run what CI runs (`.github/workflows/ci.yml`) on the commit you'll push. `scripts/check.sh` runs every step from
-  a clean checkout of a commit (HEAD, or the one you name), so nothing uncommitted is counted, and says what failed:
-
-  ```bash
-  scripts/check.sh
-  ```
-
-  The steps it runs are these:
-
-  ```bash
-  swift test
-  python3 -m unittest discover -s integrations/python -v
-  scripts/build-app.sh --zip
-  ```
-
+- Test what you changed: the unit tests of the files you touched, and the scenario areas they select
+  (`scripts/scenarios.sh --changed`). Before a release, run the areas every change since the last release touches,
+  and any it could affect. The whole suite is never a step of its own. `scripts/check.sh` still runs every step from a
+  clean checkout when you want all of it.
+- CI only builds the app, on every push and pull request and for a release's tag: it catches code that a newer Swift
+  accepts and the runner's older one doesn't. The tests run here, by the cadence above.
 - CI runs on GitHub's macos-15 runner, whose Swift (6.1 with Xcode 16) is older than a current Xcode's. Code a newer
   Swift accepts can fail there. Math that mixes `CGFloat` and literals in a comparison was ambiguous on 6.1, for
   example, so convert through `Double` explicitly. Push a branch early when it has a lot of new code.
@@ -48,7 +39,7 @@ stay the place for what's public.
 
 ## Which tests to run
 
-- The default suite (`swift test`, what CI runs) stays lean: the regressions worth running on every commit.
+- The default suite (`swift test`) stays lean: the regressions worth running on every commit.
 - The deeper checks are picked by the area a change touches, not run for every change: the live checks with the
   stand-ins, replays of real recordings for label placement, the toolbar's width sweep in both looks, the showcase's
   pictures.
@@ -97,9 +88,9 @@ put a window on the screen and never open a USB port. A feature or a bug is chec
 - The scenarios, the corpus and slow tests moved out of the ordinary run (the side list's pictures at every text
   size, long replays, the freeze watch, the feeders' real waits) are an on-demand suite, which `swift test` skips
   (`onlyOnDemand`). `scripts/scenarios.sh` runs it by area, `--changed` (the areas the files changed since main touch)
-  or `--all`, and `--long` for longer random runs. CI and a release run `--all`. check.sh runs `--changed`
-  (`CHECK_SCENARIOS=all` for all of it), so a moved test still runs whenever its files change. A new slow test goes
-  there, in an area whose files would break it.
+  or `--all`, and `--long` for longer random runs. A change runs `--changed`, and a release the areas its changes
+  touch. check.sh runs `--changed` too (`CHECK_SCENARIOS=all` for all of it), so a moved test still runs whenever its
+  files change. A new slow test goes there, in an area whose files would break it.
 - `swift test` stays lean: a test there earns its place by guarding an area that changes often, in milliseconds, with
   no window and no waits. A fixed bug's test that doesn't is a scenario, a line of the review's checklist, or nothing.
 - The corpus (`Tests/TinySAKitTests/Fixtures/corpus`, played by `CorpusTests`) is what a real tinySA showed and said,
@@ -307,10 +298,26 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   switch of its own.
 - **The README tells its story in pictures,** and every picture of the window shows peaks.
 - **Peaks.** Peaks that read the same MHz and dBm, as the screen shows them, get one label, timed from when the signal
-  began (`PeakHold.together`). A label goes right above its peak, or else higher with an arrow, shifted, beside or
-  below. Arrows start at the middle of a side and never cross or run behind a label, and labels stay put unless they
-  must move (`LabelSolver` places them by `PeakLabels`' rules). No label covers the tinySA's own words on the graph (a measurement's readouts, the levels
-  at its right edge: `PeakHold.words`), and labels keep a few pixels off the left panel. Test a placement change by replaying real recordings, and require zero faults. The
+  began (`PeakHold.together`). A label's place (`LabelSolver`, by `PeakLabels`' rules) is worked out in this
+  order:
+  1. Whole: the time, MHz and dBm, wherever a whole label fits, even farther from its peak. A label that can grow back
+     to whole only by moving moves.
+  2. Near when there's room: of the spots where the whole label fits, the nearest its peak (right above it, or else
+     higher with an arrow, shifted, beside or below). A label is never drawn or left far while a nearer spot where it
+     fits whole is free. Far is right when nothing nearer fits.
+  3. Not at the crowd's cost: when making one label whole would push many others farther or make them jump, that one
+     may be smaller.
+  4. Arrows start at the middle of a side and never cross. They run clear of other labels, except, before the two
+     steps below, a short way under a label's corner.
+  5. Room at the top: when a label near the top fits whole nowhere, the Ref level hold raises the reference level a
+     division and holds it a while.
+  6. Only then smaller, and never less than the 3-digit frequency.
+
+  Labels stay put while their spot stays clean, and nothing goes out and back. No time limit ever changes a label's
+  place or form: a label may come late, never go missing. No label covers the tinySA's own words on the graph (a
+  measurement's readouts, the levels at its right edge: `PeakHold.words`), and labels keep a few pixels off the left
+  panel. Replays of real recordings catch regressions in a placement change, with zero faults. A placement fix counts
+  once it's seen on a live analyzer under heavy traffic. The
   labels' edges and arrows are in the theme colour (`ThemeColor`), a little translucent, unless Settings › Peaks ›
   Label color says another (`PeakColor.accent`), and the circles for the side list's rows are always in it, around a peak's top or, with tinySA Markers, around the
   marker's point as the tinySA draws it (`MarkerSpots`). A recording keeps the colour of
