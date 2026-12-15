@@ -54,15 +54,16 @@ stay the place for what's public.
   pictures.
 - Before a release, walk the whole change as a review: read each change against the design rules below, and try what
   it changed, beyond what its tests say.
-- A check on a real screen, with a window shown and real clicks and keys, is rare, and only with the agreement of the
-  person at the Mac. Everything else is checked without a window.
+- A feature or a bug is checked on the screen, with the app, where the person at the Mac can watch. The code's tests
+  (`swift test`, check.sh, CI) never show a window.
 
-## Never take a real analyzer, never show a window
+## The tests never take a real analyzer or show a window
 
-Whoever runs the tests may be using the Mac and its tinySA at the same time.
+`swift test`, `scripts/check.sh` and GitHub's CI run while the Mac and its tinySA are in use, so the code's tests never
+put a window on the screen and never open a USB port. A feature or a bug is checked on the screen, with the app.
 
-- Tests never put a window on the screen and never open a USB port. In a debug build with XCTest loaded,
-  `DeviceFinder.instruments()` finds nothing unless `TINYSA_SCREEN_STANDIN_PORT` is set.
+- In a debug build with XCTest loaded, `DeviceFinder.instruments()` finds nothing unless
+  `TINYSA_SCREEN_STANDIN_PORT` is set, a guard since 1.6.1, when a test opened a real tinySA.
   `InstrumentTests.testNoAnalyzerOnUSBInTests` checks it.
 - A test run has settings of its own. Under XCTest `Preferences.defaults` is a file in a temporary folder that goes
   as the run ends (`TestSettings`), since every `swift test` on a Mac shares the test runner's standard settings and
@@ -144,7 +145,7 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   appearance.
 - To look at the frost or the glass, `TINYSA_SCREEN_SHOWCASE_ON_SCREEN=<seconds>` puts the showcase's window on the
   screen for that long after its frames (closing it ends the run), at `TINYSA_SCREEN_SHOWCASE_ORIGIN=x,y` if given.
-  Only when the person at the Mac agrees. A theme colour or glass level for that run alone goes in the binary's own
+  A theme colour or glass level for that run alone goes in the binary's own
   settings (`AppleAccentColor`, `NSGlassTintAmount` from 0 to 1), never the Mac's.
   `TINYSA_SCREEN_SHOWCASE_BACKDROP=red,<picture file>` puts a plain window of the showcase's own behind it, each click
   on which shows the next backdrop (`_BACKDROP_FRAME=x,y,width,height` where it shouldn't cover the screen), and
@@ -163,7 +164,7 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
 - Don't use `cacheDisplay`, which blurs the analyzer's pixels. On macOS 27, `CGWindowListCreateImage` returns blank
   pictures of the app's own windows.
 - The other demos (`TINYSA_SCREEN_EDITOR_DEMO`, `TINYSA_SCREEN_RECORD_DEMO`, `TINYSA_SCREEN_WINDOW_DEMO`,
-  `TINYSA_SCREEN_SPAN_DEMO`) open real windows. Run them only when the person at the Mac agrees.
+  `TINYSA_SCREEN_SPAN_DEMO`) open real windows.
 
 ## The tinySA's firmware
 
