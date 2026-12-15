@@ -73,8 +73,9 @@ final class HeldLineTests: XCTestCase {
     var unread = held
     unread.scale = nil
     XCTAssertEqual(PeakHold.thresholdRow(in: unread, rule: .standard), 200 - 14, "a division taken as 10 dB before the labels are read")
-    // Never above the graph's top, and none with nothing held.
-    XCTAssertEqual(state(Array(repeating: 5, count: 450)).threshold, 0)
+    // A line held high everywhere: its floor no higher than the middle of the graph's range (row 120 of 240), so the
+    // threshold is 6 dB over that, and none with nothing held.
+    XCTAssertEqual(state(Array(repeating: 5, count: 450)).threshold, 120 - 14)
     XCTAssertNil(state(Array(repeating: nil, count: 450)).threshold)
   }
 

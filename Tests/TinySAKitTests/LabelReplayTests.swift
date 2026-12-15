@@ -16,8 +16,9 @@ import XCTest
 /// LABELS_VARIANTS plays the labels as they ship ("B", the default: one line, then the frequency, then its figures
 /// where a label doesn't fit whole), with a tag alone ("A"), or every label whole ("today", a comparison, which can't
 /// keep clear in a crowd), each against the whole-label layout picture by picture. LABELS_READ_ONCE gives the hold the
-/// labels' scale for a part's first picture alone, as the app knows only labels it has read. On demand (`scripts/scenarios.sh labels`), and only where that folder is. LABELS_ZERO=1 fails on any fault and on
-/// any picture whose held line is under the live trace it drew.
+/// labels' scale for a part's first picture alone, as the app knows only labels it has read. On demand
+/// (`scripts/scenarios.sh labels`), and only where that folder is. LABELS_ZERO=1 fails on any fault, on any picture
+/// whose held line is under the live trace it drew, and on any where held labels went at once or were lost.
 final class LabelReplayTests: XCTestCase {
   enum Fault: String, CaseIterable {
     case overlap = "labels over each other"
@@ -86,6 +87,10 @@ final class LabelReplayTests: XCTestCase {
     var joins = [Int](repeating: 0, count: 8)
     /// Pictures where most of the held labels went at once (half or more of four or more), as the window would drop them.
     var vanished = 0
+    /// Pictures of a hold until cleared with fewer than three quarters of the most peaks it held (four or more): what's
+    /// held only goes by a stronger peak, so it was lost (the floor risen with an RFID inventory's held line, 1.8.0
+    /// build 893: 0 of 20).
+    var lost = 0
     /// Labels drawn smaller, a picture each (as they begin), and of those checked (LABELS_CHECK), the ones that had a
     /// whole spot with the others where they were.
     var shortened = 0
@@ -129,6 +134,7 @@ final class LabelReplayTests: XCTestCase {
       pairs += other.pairs
       for k in 0..<8 { joins[k] += other.joins[k] }
       vanished += other.vanished
+      lost += other.lost
       shortened += other.shortened
       shortenedOnsets += other.shortenedOnsets
       checked += other.checked
@@ -163,7 +169,7 @@ final class LabelReplayTests: XCTestCase {
         pastFour, formText, formChanges, cleanToday, changedFromClean)
         + String(format: "labels on one signal %d (%.0f/h); tips joined by span %@; ", pairs, Double(pairs) / hours, joins.description)
         + String(format: "held line under the live trace in %d pictures (%d columns); ", underLive, underColumns)
-        + String(format: "held labels gone at once in %d pictures; ", vanished)
+        + String(format: "held labels gone at once in %d pictures, held peaks lost in %d; ", vanished, lost)
         + String(format: "jumps out and back %d, rows formed and gone within 2 s %d; smaller settling %d, steady %d; ", jumps, rowsBriefly, smallerSettling, smallerSteady)
         + String(format: "smaller labels %d a picture each, %d as they begin; checked %d, of those with a whole spot %d, a whole row %d; ", shortened, shortenedOnsets, checked, hadWholeSpot, hadWholeRow)
         + (causes.isEmpty ? "" : "smaller by cause (pictures, with a whole spot): " + causes.sorted { $0.value.0 > $1.value.0 }.map { "\($0.key) \($0.value.0) (\($0.value.1))" }.joined(separator: ", ") + "; ")
@@ -240,6 +246,8 @@ final class LabelReplayTests: XCTestCase {
         if env["LABELS_ZERO"] != nil {
           XCTAssertEqual(total.faults, 0, "\(variant), \(count) peaks: \(total.line)")
           XCTAssertEqual(total.underLive, 0, "\(variant), \(count) peaks: \(total.line)")
+          XCTAssertEqual(total.vanished, 0, "\(variant), \(count) peaks: \(total.line)")
+          XCTAssertEqual(total.lost, 0, "\(variant), \(count) peaks: \(total.line)")
         }
       }
     }
@@ -301,45 +309,9 @@ final class LabelReplayTests: XCTestCase {
     surroundings s: (tops: [CGPoint], bounds: CGRect, words: [CGRect], trace: [CGPoint?], others: [CGPoint]),
     gap: CGFloat
   ) -> [String] {
-    var found: [String] = []
-    if !s.bounds.insetBy(dx: -1e-6, dy: -1e-6).contains(rect) { found.append("outside the graph") }
-    if s.words.contains(where: { rect.insetBy(dx: -1, dy: -1).intersects($0) }) { found.append("over the analyzer's words") }
-    let cleared = rect.insetBy(dx: -max(3, gap * 0.75), dy: -max(3, gap * 0.75))
-    for (k, top) in tops.enumerated() where cleared.contains(top) { found.append("over the top of \(numbers[k])") }
-    for top in s.others where cleared.contains(top) { found.append("over an unlabelled top at \(top)") }
-    let top = tops[i]
-    let leaving = PeakLabels.leaving(rect, to: top)
-    let start = leaving?.from ?? PeakLabels.arrow(from: rect, to: top).from
-    if leaving == nil { found.append("no side its arrow leaves within 50°") }
-    if hypot(top.x - start.x, top.y - start.y) < gap * 5 { found.append("arrow too short") }
-    for (k, other) in tops.enumerated() where k != i && hypot(other.x - top.x, other.y - top.y) > gap * 1.5 {
-      if PeakLabels.distance(other, from: start, to: top) < gap { found.append("arrow by the top of \(numbers[k])") }
-    }
-    let line = PeakLabels.Line(s.trace, within: s.bounds, words: s.words)
-    if PeakLabels.spot(rect, for: i, tops: tops, within: s.bounds, gap: gap, line: line, others: s.others) == nil {
-      found.append("(spot() refuses it)")
-    }
-    let margin = max(1, gap / 2)
-    let me = PeakLabels.Spot(rect: rect, start: start, cost: 0)
-    for (j, other) in places.enumerated() where j != i {
-      let b = PeakLabels.Spot(rect: other.rect, start: other.arrowStart, cost: 0)
-      if rect.insetBy(dx: -margin, dy: -margin).intersects(other.rect) { found.append("over label \(numbers[j])") }
-      else if !PeakLabels.Layout.apart(me, top, b, tops[j], margin: margin) { found.append("arrow across or behind label \(numbers[j])") }
-    }
-    for (k, gone) in taken.enumerated() {
-      if gone.rect.insetBy(dx: -margin, dy: -margin).intersects(rect) { found.append("over leaving label \(k)'s box") }
-      if let arrow = gone.arrow, PeakLabels.crosses(arrow.from, arrow.to, rect.insetBy(dx: -margin / 2, dy: -margin / 2)) {
-        found.append("leaving label \(k)'s arrow through it")
-      }
-      if PeakLabels.crosses(start, top, gone.rect.insetBy(dx: -margin / 2, dy: -margin / 2)) { found.append("arrow through leaving label \(k)'s box") }
-      if let arrow = gone.arrow, PeakLabels.intersects(start, top, arrow.from, arrow.to) { found.append("arrow across leaving label \(k)'s arrow") }
-      for run in gone.line {
-        if zip(run, run.dropFirst()).contains(where: { PeakLabels.intersects(start, top, $0, $1) }) {
-          found.append("arrow across leaving label \(k)'s piece of the held line (\(run.first.map { "\($0)" } ?? "")–\(run.last.map { "\($0)" } ?? ""))")
-        }
-      }
-    }
-    return found
+    PeakLabels.refusals(
+      i, rect: rect, tops: tops, places: places, names: numbers.map(String.init), taken: taken, within: s.bounds,
+      words: s.words, trace: s.trace, others: s.others, gap: gap)
   }
 
   /// Whether label `i` and its nearest neighbours across, up to `most` of them, all whole, fit side by side in a row
@@ -511,6 +483,7 @@ final class LabelReplayTests: XCTestCase {
     let describe = ProcessInfo.processInfo.environment["LABELS_DESCRIBE"] != nil
     let readOnce = ProcessInfo.processInfo.environment["LABELS_READ_ONCE"] != nil
     var heldBefore = 0
+    var mostHeld = 0
     // LABELS_AT: times in seconds at which to say where every label went and why, and LABELS_CHECK, whether each label
     // drawn smaller had a whole spot.
     let dumpAt = (ProcessInfo.processInfo.environment["LABELS_AT"] ?? "").split(separator: ",").compactMap { Double($0) }
@@ -573,6 +546,8 @@ final class LabelReplayTests: XCTestCase {
       let heldNow = hold.state?.peaks.count ?? 0
       defer { heldBefore = heldNow }
       if heldBefore >= 4, heldNow * 2 <= heldBefore { tally.vanished += 1 }
+      mostHeld = max(mostHeld, heldNow)
+      if hold.window == nil, mostHeld >= 4, heldNow * 4 < mostHeld * 3 { tally.lost += 1 }
       // The held line against the live trace this picture drew: never more than a division under it.
       if let state = hold.state, state.graph == part.graph {
         let graph = part.graph

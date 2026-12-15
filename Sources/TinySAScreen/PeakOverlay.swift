@@ -726,7 +726,7 @@ final class PeakOverlay {
       sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken, growOnly: growOnly,
       outOfTime: { outOfTime = true })
     lastLayout = LabelFlight.Layout(
-      fresh: laidOutFresh, growOnly: growOnly, tries: growOnly ? retries?.count ?? 0 : 0, cut: outOfTime,
+      fresh: laidOutFresh, far: laidOutFar, growOnly: growOnly, tries: growOnly ? retries?.count ?? 0 : 0, cut: outOfTime,
       seconds: CACurrentMediaTime() - began)
     layouts += 1
     // Out of time with labels still smaller (`PeakLabels.windowBudget`): laid out again soon, from where these went, a few
@@ -762,6 +762,8 @@ final class PeakOverlay {
   private var lastLayout = LabelFlight.Layout()
   /// The labels the last layout had no place of before for (new, or their peak moved, or no clean spot last time).
   private var laidOutFresh = Set<Int>()
+  /// What refused the spots by their peaks, for the labels the last layout placed away from them.
+  private var laidOutFar: [Int: String] = [:]
   private let flight = LabelFlight()
   /// A layout ran out of time with labels still smaller: the peaks are drawn again soon (`nextPeakLetGo`).
   private var layOutAgain = false
@@ -812,6 +814,45 @@ final class PeakOverlay {
       words: words, around: taken, givingWay: { gone = $0 }, outOfTime: outOfTime, budget: PeakLabels.windowBudget,
       growOnly: growOnly, wanted: memory.wantedMoves(for: state), wantedNow: { memory.rememberWanted($0, for: state) })
     let places = formed.map(\.place)
+    // For the flight recorder: what refused the spots right by its peak, for each label placed away from it (with an
+    // arrow) that's new there.
+    laidOutFar = [:]
+    if forms.count > 1 {
+      let names = state.peaks.map { peak in
+        peak.frequency.map { String(format: "%.0f MHz", Double($0) / 1e6) } ?? "#\(peak.number)"
+      }
+      let g = CGFloat(gap) * scale
+      for k in places.indices where places[k].arrowStart != nil && k < sizes.count && !sizes[k].isEmpty {
+        if k < previous.count, let was = previous[k],
+          hypot(was.midX - places[k].rect.midX, was.midY - places[k].rect.midY) <= places[k].rect.height
+        {
+          continue
+        }
+        let size = sizes[k][0]
+        let top = tops[k]
+        let near: [(String, CGRect)] = [
+          ("above", CGRect(x: top.x - size.width / 2, y: top.y - g - size.height, width: size.width, height: size.height)),
+          ("below", CGRect(x: top.x - size.width / 2, y: top.y + g, width: size.width, height: size.height)),
+          ("left", CGRect(x: top.x - g - size.width, y: top.y - size.height / 2, width: size.width, height: size.height)),
+          ("right", CGRect(x: top.x + g, y: top.y - size.height / 2, width: size.width, height: size.height)),
+        ]
+        // Sides refused for the same reasons said once.
+        var said: [(sides: [String], why: String)] = []
+        for (side, rect) in near {
+          var found: [String] = []
+          for reason in PeakLabels.refusals(
+            k, rect: rect, tops: tops, places: places, names: names, taken: taken, within: graph, words: words,
+            trace: trace, others: others, gap: g) where !found.contains(reason)
+          {
+            found.append(reason)
+          }
+          let why = found.isEmpty ? "free" : found.joined(separator: ", ")
+          if let k = said.firstIndex(where: { $0.why == why }) { said[k].sides.append(side) } else { said.append(([side], why)) }
+        }
+        laidOutFar[state.peaks[k].number] = said.map { $0.sides.joined(separator: ", ") + ": " + $0.why }
+          .joined(separator: "; ")
+      }
+    }
     memory.remember(places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
     return (tops, places, formed.map(\.form), gone)
   }

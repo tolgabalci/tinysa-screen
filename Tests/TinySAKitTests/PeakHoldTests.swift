@@ -60,6 +60,39 @@ final class PeakHoldTests: XCTestCase {
   /// The signal generator's form (MODE › Signal Generator, as a program's `menu 11 2` opened it on a tinySA Ultra+
   /// ZS406 with v1.4-345) has no graph: its buttons' edges were taken for a grid, so the hold started over and read
   /// their "labels". It holds on through it, as through a keypad.
+  /// A held line that fills most of the span, as an RFID reader's inventory leaves it hopping over its band's channels:
+  /// its middle is the signals' own level, but the floor stays no higher than the middle of the graph's range, so
+  /// every channel standing over its valleys is still a peak (1.8.0 build 893: 0 of 20 peaks while the held line
+  /// showed them all).
+  func testAHeldLineFillingTheSpanKeepsItsPeaks() {
+    let graph = Graph(left: 30, right: 480, top: 0, bottom: 240, gridRows: Array(stride(from: 0, through: 240, by: 24)))
+    let scale = GraphScale(level0: 10, perRow: -100.0 / 240, start: 902_000_000, stop: 928_000_000)
+    // 50 channels 9 columns apart, their tops at +4 dBm, their valleys 8 dB down, and the band's edges at the noise.
+    let rows = (0..<450).map { i -> Int? in
+      guard (10..<440).contains(i) else { return 200 }
+      let d = abs((i - 10) % 9 - 4)
+      return 15 + 5 * d
+    }
+    let state = PeakHold.State(graph: graph, rows: rows, scale: scale, peaks: [], since: Date(), window: 300)
+    let median = PeakHold.floorRow(in: state) ?? 0
+    XCTAssertLessThan(median, 40, "the held line's middle is the signals' level")
+    XCTAssertEqual(PeakHold.peaks(in: state, count: 20).count, 20)
+  }
+
+  /// The tinySA's words are letters, a few pixels wide: a trace's steep edge drawn white where traces cross, a pixel
+  /// or two wide and a line tall, isn't (1.8.0 build 891: labels kept clear of such strokes and moved back after).
+  func testAStrokeIsNotWords() {
+    let graph = Graph(left: 30, right: 480, top: 0, bottom: 240, gridRows: Array(stride(from: 0, through: 240, by: 24)))
+    var screen = Snapshot(
+      width: 480, height: 320, pixels: Array(repeating: Snapshot.pixel(r: 0, g: 0, b: 0), count: 480 * 320))
+    for y in 56..<79 { screen.pixels[y * 480 + 95] = Snapshot.pixel(r: 200, g: 200, b: 200) }
+    for y in 100..<108 {
+      for x in 200..<222 where (x + y) % 3 != 0 { screen.pixels[y * 480 + x] = Snapshot.pixel(r: 255, g: 255, b: 255) }
+    }
+    let words = PeakHold.words(on: screen, graph: graph)
+    XCTAssertEqual(words.map(\.x), [200], "the letters, not the stroke")
+  }
+
   /// A trace across a level's label at the graph's right edge (a strong signal at the graph's top right) changes the
   /// labels' fingerprint for a sweep, while the span and the panel's levels say the same: what's held stays as it is,
   /// its peaks numbered as before (1.8.0 build 891: every held label left and came back at such a sweep).

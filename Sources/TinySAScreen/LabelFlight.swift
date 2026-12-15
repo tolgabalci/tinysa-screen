@@ -16,6 +16,8 @@ final class LabelFlight {
     var cached = false
     /// The labels it had no place of before for, by their peaks' numbers: laid out afresh.
     var fresh = Set<Int>()
+    /// For labels it placed away from their peaks, what refused the spots right by them, by their peaks' numbers.
+    var far: [Int: String] = [:]
     /// A try after one that ran out of time, only growing labels, and which try it was.
     var growOnly = false
     var tries = 0
@@ -119,6 +121,9 @@ final class LabelFlight {
         continue
       }
       guard let before = last.labels[number] else {
+        if let refused = layout.far[number] {
+          Self.say("\(label.words) placed away from its peak, new: \(refused)")
+        }
         if let gone = hidden.removeValue(forKey: number) {
           let away = now.timeIntervalSince(gone.at)
           Self.say(String(format: "%@ shows again after %.1f s: %@", label.words, away, changed))
@@ -126,15 +131,19 @@ final class LabelFlight {
         continue
       }
       let distance = hypot(label.rect.midX - before.rect.midX, label.rect.midY - before.rect.midY)
-      guard distance > max(label.rect.height, before.rect.height) else { continue }
+      guard distance > max(label.rect.height, before.rect.height) else {
+        if label.dim, !before.dim { Self.say("\(label.words) dims, waiting for a sound again: \(changed)") }
+        continue
+      }
       var why = changed
       if before.column != label.column || before.row != label.row {
         why += "; its peak moved (\(before.column),\(before.row) → \(label.column),\(label.row))"
       }
       if before.form != label.form { why += "; form \(before.form) → \(label.form)" }
       if before.dim != label.dim { why += label.dim ? "; now waiting for its sound" : "; its sound played" }
+      if let refused = layout.far[number] { why += "; by its peak, \(refused)" }
       if layout.fresh.contains(number) {
-        why += "; laid out afresh, no place of before (peak moved over 3 columns, or no clean spot)"
+        why += "; laid out afresh, no place of before (new, or its peak moved further than its number keeps)"
       }
       let age = now.timeIntervalSince(label.since)
       let heights = distance / max(label.rect.height, 1)
@@ -153,7 +162,8 @@ final class LabelFlight {
     }
     for (number, before) in last.labels where labels[number] == nil {
       hidden[number] = (before.words, now)
-      Self.say("\(before.words) hides: \(changed)")
+      let hold = state.left[number].map { "the hold: \($0); " } ?? ""
+      Self.say("\(before.words) hides: \(hold)\(changed)")
     }
     hidden = hidden.filter { now.timeIntervalSince($0.value.at) < 600 }
     movedFrom = movedFrom.filter { now.timeIntervalSince($0.value.at) <= 5 }

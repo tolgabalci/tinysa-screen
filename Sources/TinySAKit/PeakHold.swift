@@ -89,6 +89,9 @@ public final class PeakHold: @unchecked Sendable {
     /// tells whether a row's signal was there in the sweep (`PeakLog.see`). Left out of `==` too.
     public var liveRows: [Int?] = []
     public var minimumRows = 0
+    /// The peaks that left the peaks with this sweep, by number, and why, in words: the flight recorder's reason for a
+    /// label gone (`whyLeft`). Left out of `==` too.
+    public var left: [Int: String] = [:]
     /// How many columns either side of a row's own its signal is looked for in that sweep: two, or the RBW's width in
     /// columns where it's known and wider (`PeakHold.rbw`). Left out of `==` too.
     public var reach = 2
@@ -176,7 +179,9 @@ public final class PeakHold: @unchecked Sendable {
       let wide = box.maxX - box.minX + 1
       // Letters: a dozen bright pixels or more, a line's height, no wider than the tinySA's longest readout, and dense
       // as letters are (a thin line of two traces drawn on one another isn't).
-      guard box.count >= 12, (4...24).contains(height), wide <= 200, box.count * 12 >= wide * height else { return nil }
+      guard box.count >= 12, (4...24).contains(height), (4...200).contains(wide), box.count * 12 >= wide * height else {
+        return nil
+      }
       return Words(x: box.minX + left, y: box.minY + top, width: wide, height: height)
     }
   }
@@ -1137,7 +1142,9 @@ public final class PeakHold: @unchecked Sendable {
       state.lastReached = lastReached(held.last)
       state.threshold = Self.thresholdRow(in: state, rule: labelRule)
       let rule = picked(in: state)
+      let before = numbered
       state.peaks = number(byHand(rule, in: state), rule: rule, width: graph.right - graph.left, at: time)
+      state.left = Self.whyLeft(before, now: state.peaks, in: state, rule: labelRule, count: count)
       state.sweep = time
       state.liveTops = Self.liveTops(rows, graph: graph, scale: scale, rule: labelRule)
       state.liveRows = rows
@@ -1720,7 +1727,66 @@ public final class PeakHold: @unchecked Sendable {
   /// the span, as the rule's floor is.
   public static func thresholdRow(in state: State, rule: PeakRule) -> Int? {
     guard flatLine else { return nil }
-    return floorRow(in: state).map { max($0 - minimumRows(rule, in: state), state.graph.top) }
+    let minimum = minimumRows(rule, in: state)
+    return noiseRow(in: state, minimum: minimum).map { max($0 - minimum, state.graph.top) }
+  }
+
+  /// The floor a peak must stand its Minimum height over: the held line's (`floorRow`), its held noise, but never over
+  /// the middle of the graph's range, halfway from the reference level at its top to its bottom line (−40 dBm at
+  /// +10 dBm and 10 dB a division; the levels go evenly down the rows, so it's the middle row, labels read or not).
+  /// Where the hold has filled most of the span, as an RFID reader's inventory does hopping over every channel of its
+  /// band, the held line's middle was the signals' own level, no top stood over it, and every peak went while the
+  /// held line still showed them (1.8.0 build 893: 0 of 20 peaks from 108 s into an inventory, at a 300 s hold).
+  /// `minimum`: the rule's Minimum height in rows, for `whyLeft`.
+  static func noiseRow(in state: State, minimum: Int = 0) -> Int? {
+    guard let held = floorRow(in: state) else { return nil }
+    return max(held, (state.graph.top + state.graph.bottom) / 2)
+  }
+
+  /// Why each of the peaks `before` isn't among those `now` (one within a few columns of it), in words: no top there
+  /// any more, under the floor, valleys too shallow, under the bar the strong ones set, past the Number of peaks, or
+  /// shown as one with another. By number.
+  static func whyLeft(_ before: [Peak], now: [Peak], in state: State, rule: PeakRule, count: Int) -> [Int: String] {
+    let near = max(3, (state.graph.right - state.graph.left) / 50)
+    let gone = before.filter { old in !now.contains { abs($0.column - old.column) <= near } && !old.byHand }
+    guard !gone.isEmpty else { return [:] }
+    let minimum = minimumRows(rule, in: state)
+    guard let noise = noiseRow(in: state, minimum: minimum) else { return [:] }
+    let perRow = state.scale.map { abs($0.perRow) } ?? 10 / Double(max(1, minimum))
+    func dB(_ rows: Int) -> String { String(format: "%.0f dB", Double(rows) * perRow) }
+    let all = peaks(in: state, count: state.rows.count, rule: PeakRule(minimumHeight: rule.minimumHeight, relativeHeight: 0))
+    var why: [Int: String] = [:]
+    for old in gone {
+      let i = old.column - state.graph.left
+      guard i >= 0, i < state.rows.count else {
+        why[old.number] = "its column is off the graph"
+        continue
+      }
+      // The held line's top within a few columns, and how it stands.
+      let lo = max(0, i - near)
+      let hi = min(state.rows.count - 1, i + near)
+      guard let top = (lo...hi).compactMap({ k in state.rows[k].map { (k, $0) } }).min(by: { $0.1 < $1.1 }) else {
+        why[old.number] = "nothing held there"
+        continue
+      }
+      if noise - top.1 < minimum {
+        why[old.number] = "under the floor: \(dB(noise - top.1)) over it, \(dB(minimum)) needed"
+      } else if let found = all.first(where: { abs($0.column - (state.graph.left + top.0)) <= near }) {
+        let height = noise - found.row
+        let bar = rule.bar(over: all.map { Double(noise - $0.row) }.sorted(by: >))
+        let higher = all.filter { $0.row < found.row }.count
+        if Double(height) < bar {
+          why[old.number] = "under the bar the strong peaks set: \(dB(height)) over the floor"
+        } else if higher >= count {
+          why[old.number] = "past the \(count) peaks: \(higher) higher ones"
+        } else {
+          why[old.number] = "shown as one with a peak beside it"
+        }
+      } else {
+        why[old.number] = "its valleys under \(dB(minimum)) deep"
+      }
+    }
+    return why
   }
 
   /// Settings › Peaks › Line at peak minimum: the held line drawn flat at the threshold where nothing reaches a peak's
@@ -1798,7 +1864,7 @@ public final class PeakHold: @unchecked Sendable {
     let rows = state.rows
     guard count > 0, !rows.isEmpty else { return [] }
     let minimum = minimumRows(rule, in: state)
-    guard let noise = floorRow(in: state) else { return [] }
+    guard let noise = noiseRow(in: state, minimum: minimum) else { return [] }
     let skirt = state.scale.map { zeroSkirt(rows, floor: noise, scale: $0, graph: state.graph) } ?? -1
     var found: [Peak] = []
     for i in rows.indices {

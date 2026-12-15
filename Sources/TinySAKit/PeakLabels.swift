@@ -594,15 +594,21 @@ public enum PeakLabels {
     // form, unless the try before wanted it at the same new spot too. What it wants is kept for the next try
     // (`wantedNow`). A layout with no time limit (a GIF saved) goes as it finds.
     func holdStill(_ placed: [(place: Place, form: Form)]) -> [(place: Place, form: Form)] {
-      guard budget != nil, !settling, !growOnly else { return placed }
+      guard budget != nil, !settling else { return placed }
       var placed = placed
       var wanting = [CGRect?](repeating: nil, count: count)
       let margin = max(1, gap / 2)
       for i in order where i < previous.count && i < previousForms.count {
-        guard let was = previous[i], previousForms[i] == placed[i].form else { continue }
+        // In the form it had: a layout cut short by its time took labels smaller and pushed them away, and the next
+        // try put them back (1.8.0 build 891, an RFID inventory). One grown bigger goes where it grew.
+        guard let was = previous[i], let form = previousForms[i], let had = forms.firstIndex(of: form),
+          let has = forms.firstIndex(of: placed[i].form), had <= has, had < sizes[i].count
+        else { continue }
         let now = placed[i].place.rect
-        guard hypot(now.midX - was.midX, now.midY - was.midY) > 2 else { continue }
-        let rect = CGRect(x: was.midX - now.width / 2, y: was.midY - now.height / 2, width: now.width, height: now.height)
+        guard hypot(now.midX - was.midX, now.midY - was.midY) > 2 || had != has else { continue }
+        let size = sizes[i][had]
+        let rect = CGRect(
+          x: was.midX - size.width / 2, y: was.midY - size.height / 2, width: size.width, height: size.height)
         guard let spot = Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others),
           taken.allSatisfy({ $0.clear(of: spot.rect, start: spot.start, top: tops[i], margin: margin) }),
           placed.indices.allSatisfy({ j in
@@ -616,7 +622,7 @@ public enum PeakLabels {
           continue  // wanted there the try before too: it moves
         }
         wanting[i] = now
-        placed[i].place = Place(rect: spot.rect, arrowStart: spot.start)
+        placed[i] = (Place(rect: spot.rect, arrowStart: spot.start), forms[had])
         explain?(i, "stays where it was, still clean; moves next try if that wants it there too")
       }
       wantedNow?(wanting)
@@ -1100,6 +1106,64 @@ public enum PeakLabels {
 
   /// Where an arrow from a label to a peak's top starts: the middle of the side it leaves most squarely (out of the
   /// label, within `steepest` of square), the bottom's or top's when that's as square as a side's; with how far off
+  /// Every hard rule a label's box at `rect` breaks, by name, the others where they are: the analyzer's words, a top,
+  /// a label or its arrow (by `names`), a label leaving or its peak in the held line, the graph's edge. The flight
+  /// recorder says these for the spots near a peak a label didn't take, and the labels replay's LABELS_PROBE.
+  public static func refusals(
+    _ i: Int, rect: CGRect, tops: [CGPoint], places: [Place], names: [String], taken: [Taken], within bounds: CGRect,
+    words: [CGRect], trace: [CGPoint?], others: [CGPoint], gap: CGFloat
+  ) -> [String] {
+    var found: [String] = []
+    if !bounds.insetBy(dx: -1e-6, dy: -1e-6).contains(rect) { found.append("outside the graph") }
+    if words.contains(where: { rect.insetBy(dx: -1, dy: -1).intersects($0) }) { found.append("over the analyzer's words") }
+    let cleared = rect.insetBy(dx: -max(3, gap * 0.75), dy: -max(3, gap * 0.75))
+    for (k, top) in tops.enumerated() where cleared.contains(top) { found.append("over the top of \(names[k])") }
+    for top in others where cleared.contains(top) { found.append("over an unlabelled top") }
+    let top = tops[i]
+    let leaving = Self.leaving(rect, to: top)
+    let start = leaving?.from ?? Self.arrow(from: rect, to: top).from
+    // Its arrow's own rules, where the spot's rules refuse it (a label touching its peak has no arrow).
+    let line = Line(trace, within: bounds, words: words)
+    if Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others) == nil {
+      let before = found.count
+      if leaving == nil { found.append("no side its arrow leaves within 50°") }
+      if hypot(top.x - start.x, top.y - start.y) < gap * 5 { found.append("its arrow too short") }
+      for (k, other) in tops.enumerated() where k != i && hypot(other.x - top.x, other.y - top.y) > gap * 1.5 {
+        if Self.distance(other, from: start, to: top) < gap { found.append("arrow by the top of \(names[k])") }
+      }
+      if found.count == before, before == 0 { found.append("not a spot by its peak's rules") }
+    }
+    let margin = max(1, gap / 2)
+    let me = Spot(rect: rect, start: start, cost: 0)
+    for (j, other) in places.enumerated() where j != i {
+      let b = Spot(rect: other.rect, start: other.arrowStart, cost: 0)
+      if rect.insetBy(dx: -margin, dy: -margin).intersects(other.rect) {
+        found.append("over label \(names[j])")
+      } else if !Layout.apart(me, top, b, tops[j], margin: margin) {
+        found.append("arrow across or behind label \(names[j])")
+      }
+    }
+    for gone in taken {
+      if gone.rect.insetBy(dx: -margin, dy: -margin).intersects(rect) { found.append("over a leaving label") }
+      if let arrow = gone.arrow, Self.crosses(arrow.from, arrow.to, rect.insetBy(dx: -margin / 2, dy: -margin / 2)) {
+        found.append("a leaving label's arrow through it")
+      }
+      if Self.crosses(start, top, gone.rect.insetBy(dx: -margin / 2, dy: -margin / 2)) {
+        found.append("arrow through a leaving label")
+      }
+      if let arrow = gone.arrow, Self.intersects(start, top, arrow.from, arrow.to) {
+        found.append("arrow across a leaving label's arrow")
+      }
+      for run in gone.line {
+        if zip(run, run.dropFirst()).contains(where: { Self.intersects(start, top, $0, $1) }) {
+          found.append("arrow across a leaving label's peak in the held line")
+        }
+      }
+    }
+    return found
+  
+  }
+
   /// square it leans (0 to 1). Nil when it leaves no side squarely enough (a peak by a corner).
   static func leaving(_ rect: CGRect, to top: CGPoint) -> (from: CGPoint, lean: CGFloat)? {
     let sides = [
@@ -1266,11 +1330,16 @@ public final class LabelMemory: @unchecked Sendable {
 
   /// The places of last time for `state`'s peaks: a peak's by its number, while it's where it was within a few
   /// columns (a number freed by a peak gone goes to the next new one, anywhere); none when the hold has started over.
+  /// How far a peak may have moved and still be the one its number was: as far as the hold keeps a number on a peak, a
+  /// fiftieth of the graph's width (`PeakHold.numbersKept`). Three columns lost a label's place as an RFID burst
+  /// widened its held top, and it was laid out afresh, anywhere.
+  static func near(_ state: PeakHold.State) -> Int { max(3, (state.graph.right - state.graph.left) / 50) }
+
   public func previous(for state: PeakHold.State) -> [CGRect?] {
     lock.locked {
       guard since == state.since, graph == state.graph else { return Array(repeating: nil, count: state.peaks.count) }
       return state.peaks.map { peak in
-        guard let was = places[peak.number], abs(was.column - peak.column) <= 3 else { return nil }
+        guard let was = places[peak.number], abs(was.column - peak.column) <= Self.near(state) else { return nil }
         return was.rect
       }
     }
@@ -1285,7 +1354,9 @@ public final class LabelMemory: @unchecked Sendable {
       self.forms = [:]
       for (k, (peak, place)) in zip(state.peaks, placed).enumerated() {
         if k < forms.count { self.forms[peak.number] = (forms[k], peak.column) }
-        if !place.unclear { places[peak.number] = (place.rect, peak.column) }
+        // One with no clean spot too, a start for the next layout, which takes it only where it's clean
+        // (laid out afresh, anywhere, it moved its neighbours: 1.8.0 build 891).
+        places[peak.number] = (place.rect, peak.column)
       }
     }
   }
@@ -1298,7 +1369,7 @@ public final class LabelMemory: @unchecked Sendable {
     lock.locked {
       guard since == state.since, graph == state.graph else { return Array(repeating: nil, count: state.peaks.count) }
       return state.peaks.map { peak in
-        guard let was = wanted[peak.number], abs(was.column - peak.column) <= 3 else { return nil }
+        guard let was = wanted[peak.number], abs(was.column - peak.column) <= Self.near(state) else { return nil }
         return was.rect
       }
     }
@@ -1319,7 +1390,7 @@ public final class LabelMemory: @unchecked Sendable {
     lock.locked {
       guard since == state.since, graph == state.graph else { return Array(repeating: nil, count: state.peaks.count) }
       return state.peaks.map { peak in
-        guard let was = forms[peak.number], abs(was.column - peak.column) <= 3 else { return nil }
+        guard let was = forms[peak.number], abs(was.column - peak.column) <= Self.near(state) else { return nil }
         return was.form
       }
     }
