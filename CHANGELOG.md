@@ -211,6 +211,15 @@ Nothing is lost when the Mac is busy or slow. It may come later.
 - The Python module's `ask()`, and a session's `open()` and `close()`, wait as long as the work takes. Up to 1.7 they gave
   up after 120 seconds. `open()` and `close()` take a `timeout` if you want one, and `close()` never stops a helper
   that's still saving.
+- When the Mac falls behind reading the tinySA, every sweep still gets its own picture for the peaks and recordings,
+  where two sweeps read in one go shared one. Pictures wait to be stored for minutes rather than being skipped after
+  40, and if the Mac is ever that far behind, the window says so.
+- After a setting changes, the sweeps drawn before the tinySA's whole screen comes back are read for peaks once the
+  scale shows it didn't change, and pictures that may still show the old trace are never read as levels.
+- The window never stays on an old picture while new ones keep coming.
+- A click's release waits for the tinySA's drawing however long a busy Mac takes to read it, so the click isn't lost,
+  and a slow drawing is no longer taken for one without end.
+- A program's recording waits for every sweep's levels still on their way, so its peaks come from the exact levels.
 
 ### Fixes
 

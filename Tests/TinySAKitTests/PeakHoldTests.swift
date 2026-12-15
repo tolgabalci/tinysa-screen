@@ -2,6 +2,16 @@ import XCTest
 
 @testable import TinySAKit
 
+extension PeakHold {
+  /// The state after `screens`, one a second.
+  fileprivate func state(after screens: [Snapshot], scale: GraphScale) -> State? {
+    for (k, screen) in screens.enumerated() {
+      add(screen, at: Date(timeIntervalSinceReferenceDate: Double(k)), labels: scale)
+    }
+    return state
+  }
+}
+
 final class PeakHoldTests: XCTestCase {
   /// Text recognition made ready first, untimed: these tests wait a limited time for labels (`VisionWarm`).
   override class func setUp() {
@@ -25,6 +35,33 @@ final class PeakHoldTests: XCTestCase {
     screen.levelsMayBeStale = false
     hold.add(screen, at: Date(), labels: scale)
     XCTAssertNotNil(hold.state)
+  }
+
+  /// Frames marked as maybe stale are read late, once the next unmarked one shows the labels didn't change across them:
+  /// a burst in those sweeps is held as if they hadn't been marked. Up to 1.7 they were passed over for good. With the
+  /// labels changed, they stay passed over.
+  func testFramesMarkedStaleAreReadOnceTheScaleShowsUnchanged() throws {
+    let quiet = try Fixture.screen("screen-915-big.png")  // the burst's labels and waterfall
+    var burst = try Fixture.screen("screen-915-burst.png")
+    let scale = GraphScale(level0: -10, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000)
+    let zero = Date(timeIntervalSinceReferenceDate: 0)
+    let plain = PeakHold()
+    for (k, screen) in [quiet, burst, quiet].enumerated() {
+      plain.add(screen, at: zero.addingTimeInterval(Double(k)), labels: scale)
+    }
+    let marked = PeakHold()
+    burst.levelsMayBeStale = true
+    for (k, screen) in [quiet, burst, quiet].enumerated() {
+      marked.add(screen, at: zero.addingTimeInterval(Double(k)), labels: scale)
+    }
+    let heard = try XCTUnwrap(plain.state).peaks.map(\.frequency)
+    XCTAssertNotEqual(heard, try XCTUnwrap(PeakHold().state(after: [quiet], scale: scale)).peaks.map(\.frequency))
+    XCTAssertEqual(try XCTUnwrap(marked.state).peaks.map(\.frequency), heard, "the burst held, late")
+    let changed = PeakHold()
+    for (k, screen) in [try Fixture.screen("screen-915.png"), burst, quiet].enumerated() {
+      changed.add(screen, at: zero.addingTimeInterval(Double(k)), labels: scale)
+    }
+    XCTAssertNotEqual(changed.state?.peaks.map(\.frequency), heard, "another scale before the mark: passed over")
   }
 
   /// On a span from 0 Hz, the tinySA's own signal there and its skirt, down to where the trace first meets its floor,

@@ -655,6 +655,14 @@ public final class PeakHold: @unchecked Sendable {
   /// a picture can come with "dBm" half drawn.
   private var unitPrintSeen: UInt64?
   private var asideSaid: String?
+  /// Pictures marked as maybe stale (`Snapshot.levelsMayBeStale`), waiting for the first that isn't: read then, in
+  /// order, when the labels before the mark, on each of them and after it are the same, the scale unchanged, so their
+  /// traces are at the levels the labels say. Up to 1.7 they were passed over for good, and a burst in those sweeps got
+  /// no label. The last picture read that wasn't marked, for the labels before the mark.
+  private var staleWaiting: [(screen: Snapshot, time: Date, labels: GraphScale?)] = []
+  private var lastUnmarked: Snapshot?
+  /// The most marked pictures kept waiting: the session's mark lasts 20 s at most, a few sweeps a second.
+  static let staleWaitingMost = 200
 
   /// MULTI BAND on (FREQUENCY › MULTI BAND), as the set-up reads the panel: the tinySA joins several bands on one axis,
   /// and its frequency line names no start or stop ("902.000MHz 2.0MHz/"), so the labels can't be read. The peaks
@@ -708,8 +716,38 @@ public final class PeakHold: @unchecked Sendable {
     onChange?(nil, nil)
   }
 
+  /// The pictures marked as maybe stale that waited for `screen`, the first after them that isn't: read now, before it,
+  /// if the labels didn't change across them, else passed over (their traces may be at other levels than their labels
+  /// say).
+  private func readStaleWaiting(before screen: Snapshot) {
+    let (waited, before) = lock.locked { () -> ([(screen: Snapshot, time: Date, labels: GraphScale?)], Snapshot?) in
+      defer {
+        staleWaiting.removeAll()
+        lastUnmarked = screen
+      }
+      return (staleWaiting, lastUnmarked)
+    }
+    guard !waited.isEmpty else { return }
+    func print(_ picture: Snapshot) -> Int? {
+      guard ScreenState.of(picture) == .graph else { return nil }
+      return Graph.find(on: picture).map { $0.labelPrint(on: picture) }
+    }
+    guard let now = print(screen), let before, print(before) == now, waited.allSatisfy({ print($0.screen) == now })
+    else {
+      note("\(waited.count) pictures marked as maybe stale passed over: the labels changed across them")
+      return
+    }
+    for (picture, time, labels) in waited {
+      var read = picture
+      read.levelsMayBeStale = false
+      add(read, at: time, labels: labels)
+    }
+    lock.locked { lastUnmarked = screen }
+  }
+
   /// Nothing held; the labels read again from the next frame (their fingerprint forgotten, the spans read kept).
   private func startOver() {
+    staleWaiting.removeAll()
     buckets.removeAll()
     apart.removeAll()
     lastSweep = nil
@@ -957,8 +995,19 @@ public final class PeakHold: @unchecked Sendable {
   /// read before (a hold replayed from a recording, as the recording's own hold had read them then), not read again.
   public func add(_ screen: Snapshot, at time: Date, labels known: GraphScale? = nil) {
     // The copy of the screen may still be stale (`Snapshot.levelsMayBeStale`): its labels over a trace drawn at other
-    // levels. Passed over, live and in replays alike.
-    guard !screen.levelsMayBeStale else { return }
+    // levels. Kept till the next picture that isn't, and read then if the scale didn't change, live and in replays
+    // alike (`staleWaiting`).
+    guard !screen.levelsMayBeStale else {
+      let full = lock.locked { () -> Bool in
+        staleWaiting.append((screen, time, known))
+        guard staleWaiting.count > Self.staleWaitingMost else { return false }
+        staleWaiting.removeFirst()
+        return true
+      }
+      if full { note("Over \(Self.staleWaitingMost) pictures marked as maybe stale: the oldest passed over") }
+      return
+    }
+    readStaleWaiting(before: screen)
     // Another level unit (its print under the reference level changed: LEVEL › UNIT): levels of two units never mixed,
     // so the hold starts over, live and in replays alike. In a unit that isn't decibels (V, Vpp, W, RAW), it stands
     // aside: its rules, heights in decibels, don't apply.

@@ -154,12 +154,12 @@ public final class Session {
     return (inside.count, unread)
   }
 
-  /// Until each `data 2` sent with a drawing has its reply (`seconds` at most): what's held from the reads is then all
-  /// of it. A drawing held up half way (the Mac busy, the analyzer waiting on USB) can look over while its read is
-  /// still on its way.
-  public func waitForReadsInFlight(_ seconds: TimeInterval = 2) {
-    let deadline = Date().addingTimeInterval(seconds)
-    while lock.locked({ !readsInFlight.isEmpty }), Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+  /// Until each `data 2` sent with a drawing has its reply, or the session gives it up (it waits a few sweeps' time,
+  /// `replyWait`, and a port gone or the session stopping ends every read): what's held from the reads is then all of
+  /// it. A drawing held up half way (the Mac busy, the analyzer waiting on USB) can look over while its read is still on
+  /// its way. Up to 1.7 the wait was 2 s, and a reply after it left its sweep unread, its peaks from the screen.
+  public func waitForReadsInFlight() {
+    while lock.locked({ !readsInFlight.isEmpty && !stopping }) { Thread.sleep(forTimeInterval: 0.05) }
   }
 
   public init() {
@@ -171,16 +171,27 @@ public final class Session {
   /// reading. On a busy Mac they took a quarter of its time, the analyzer waiting on USB meanwhile.
   private let frames = DispatchQueue(label: "io.github.tolgabalci.tinysa-screen.frames", qos: .userInitiated)
   private static let framesKey = DispatchSpecificKey<Bool>()
-  /// Frames waiting on the queue: past `framesWaiting` (the Mac far behind), a frame is let go rather than kept.
+  /// Frames waiting on the queue, and their pixels' bytes: past `framesWaitingBytes` (the Mac minutes behind), a frame
+  /// is let go rather than kept, and the window says so (`onFramesLetGo`). Up to 1.7, 40 frames: a busy Mac a few
+  /// seconds behind lost the peaks of the sweeps let go, with nothing in the window to say so. A frame that waits comes
+  /// late and still gives its labels.
   private var framesQueued = 0
+  private var framesQueuedBytes = 0
   private var framesLetGo = 0
-  static let framesWaiting = 40
+  /// Half a gigabyte: about 850 of the tinySA's pictures, minutes of sweeps.
+  static let framesWaitingBytes = 512 << 20
+  /// Frames were let go, the Mac too far behind: how many so far. Called from the reading thread.
+  public var onFramesLetGo: (@Sendable (Int) -> Void)? {
+    get { lock.locked { framesLetGoHandler } }
+    set { lock.locked { framesLetGoHandler = newValue } }
+  }
+  private var framesLetGoHandler: (@Sendable (Int) -> Void)?
   /// When frames were let go, the latest thousand: a recording's or a capture's count them among its seconds.
   private var letGoTimes: [Date] = []
   /// The most frames that waited on the queue at once since the session began.
   private var framesDeepest = 0
 
-  /// Frames let go from `start` to `end` (the Mac far behind, `framesWaiting` waiting already): a GIF of those seconds
+  /// Frames let go from `start` to `end` (the Mac far behind, `framesWaitingBytes` waiting already): a GIF of those seconds
   /// skips them.
   public func framesLetGo(from start: Date, to end: Date) -> Int {
     lock.locked { letGoTimes.filter { $0 >= start && $0 <= end }.count }
@@ -297,8 +308,14 @@ public final class Session {
   /// The shortest time from a release to the next touch: while a touch is down the analyzer looks for its release every
   /// 20 ms (`touch_wait_release`), and a touch typed right after a release would make two quick clicks one long press.
   public static let shortestGap: TimeInterval = 0.1
-  /// The longest a release waits for the drawing its touch came into (a slow USB link, a whole-screen redraw).
-  static let longestHold: TimeInterval = 1.5
+  /// A drawing that has gone on past `Bursts.endlessDrawing` and past twice the screen's pixels in bytes: no sweep's,
+  /// but sweeps too fast to tell apart, or a redraw without end. By time alone, a sweep's drawing that a busy Mac read
+  /// slowly (0.9 to 2.3 s under load against 0.28 s) was taken for one up to 1.7.
+  private func drawingEndless() -> Bool {
+    guard bursts.endless() else { return false }
+    let screenBytes = (screen?.size).map { $0.width * $0.height * 2 } ?? 480 * 320 * 2
+    return burstBytes > 2 * screenBytes
+  }
 
   private func tap(_ kind: String, _ x: Int, _ y: Int) {
     let command = "\(kind) \(x) \(y)"
@@ -1291,6 +1308,11 @@ public final class Session {
             }
           }
           if bursts.started > before {
+            // The drawing before is whole on the copy, this one not applied yet: its picture taken now if the pause
+            // after it wasn't seen (the Mac held up, two sweeps' drawings read in one go), so each sweep has its own
+            // and the peak hold sees every one. Up to 1.7 the two shared a picture and a burst in the first got no
+            // label.
+            if frameDue != nil { recordFrame() }
             betweenTimed(now)
             // How long sweeps measure: from a sweep's drawing's end to the next one's start (none with a capture
             // between them, which the next sweep waits for; none read back to back, behind or after a pause inside
@@ -1700,15 +1722,22 @@ public final class Session {
     // recorded as any other.
     var snapshot = screen.snapshot()
     if let until = copyStaleUntil {
-      if Date() < until { snapshot.levelsMayBeStale = true } else { copyStaleUntil = nil }
+      if Date() < until {
+        snapshot.levelsMayBeStale = true
+      } else {
+        copyStaleUntil = nil
+        Self.log.notice(
+          "no whole capture \(Self.copyStaleLongest, format: .fixed(precision: 0)) s after the live screen came back: pictures no longer marked as maybe stale"
+        )
+      }
     }
     took(snapshot, at: Date())
   }
 
   /// Until when the copy of the screen may be stale (`recordFrame`): set as the live screen comes back after a pause
-  /// (`resumeStream`), and cleared as a whole capture lands on the copy. Since when, for its limit.
+  /// (`resumeStream`), and cleared as a whole capture lands on the copy (`copyStaleLongest` at most).
   private var copyStaleUntil: Date?
-  private var copyStaleSince: Date?
+  static let copyStaleLongest: TimeInterval = 20
 
   #if DEBUG
     /// Frames stored and handed out on the thread reading the analyzer, as before the frames queue
@@ -1726,21 +1755,24 @@ public final class Session {
         return
       }
     #endif
-    let (queued, letGo) = lock.locked { () -> (Bool, Int) in
+    let bytes = snapshot.pixels.count * MemoryLayout<UInt32>.size
+    let (queued, letGo, waiting) = lock.locked { () -> (Bool, Int, Int) in
       pictureCameAt = time
-      guard framesQueued < Self.framesWaiting else {
+      guard framesQueuedBytes + bytes <= Self.framesWaitingBytes || framesQueued == 0 else {
         framesLetGo += 1
         letGoTimes.append(time)
         if letGoTimes.count > 1_000 { letGoTimes.removeFirst(letGoTimes.count - 1_000) }
-        return (false, framesLetGo)
+        return (false, framesLetGo, framesQueued)
       }
       framesQueued += 1
+      framesQueuedBytes += bytes
       framesDeepest = max(framesDeepest, framesQueued)
-      return (true, framesLetGo)
+      return (true, framesLetGo, framesQueued)
     }
     guard queued else {
       if letGo == 1 || letGo % 50 == 0 {
-        Self.log.notice("\(letGo) frames let go: \(Self.framesWaiting) waiting already (the Mac far behind)")
+        Self.log.notice("\(letGo) frames let go: \(waiting) waiting already, half a gigabyte (the Mac far behind)")
+        onFramesLetGo?(letGo)
       }
       return
     }
@@ -1748,7 +1780,10 @@ public final class Session {
     frames.async { [recorder] in
       recorder.add(snapshot, at: time)
       for handler in handlers { handler(snapshot, time) }
-      self.lock.locked { self.framesQueued -= 1 }
+      self.lock.locked {
+        self.framesQueued -= 1
+        self.framesQueuedBytes -= bytes
+      }
     }
   }
 
@@ -1762,13 +1797,14 @@ public final class Session {
         // screen it waits for a later turn, the stream read meanwhile: the analyzer looks for a touch only between its
         // drawings, and a drawing it sends while the stream isn't read finishes only once the Mac's USB driver has
         // room for it. A release also waits while the drawing the touch came into is still coming (as read), so the
-        // analyzer has looked before the release clears the touch (`longestHold` at most).
+        // analyzer has looked before the release clears the touch, however long a busy Mac takes to read it (up to
+        // 1.7, 1.5 s at most, and a click cleared early did nothing), unless the drawing has no end.
         var wait: TimeInterval = 0
         if parts[0] == "release", let touchedAt {
           let held = Date().timeIntervalSince(touchedAt)
           heldFor = held
           wait = Self.shortestTouch - held
-          if mode == .stream, wait <= 0, bursts.drawing, held < Self.longestHold { return }
+          if mode == .stream, wait <= 0, bursts.drawing, !drawingEndless() { return }
         }
         if parts[0] == "touch", touchHeld == nil, let releasedAt {
           wait = Self.shortestGap - Date().timeIntervalSince(releasedAt)
@@ -2015,16 +2051,13 @@ public final class Session {
     guard screen != nil else { return }
     streamOff = false
     resumeAt = nil
-    // Until two sweeps after this resume (the capture goes with the next sweep's drawing), a second at least and 6 s at
-    // most; another resume before the capture lands puts it off, but no further than 8 s after the first, so a run of
-    // them can't keep the holds from reading for long. Frames are marked meanwhile, not held back.
+    // Until the whole capture lands (it goes with a sweep's drawing, later on a busy Mac), 20 s after the first resume
+    // at most, for a capture that never comes. Frames are marked meanwhile, not held back, and the peak hold reads them
+    // once a picture after them shows the scale didn't change. Up to 1.7 the mark came off after 1 to 6 s, whether or
+    // not the capture had landed, and pictures that could still be stale were read as true levels.
     let now = Date()
-    let window = min(6, max(1, 2 * (bursts.sweepTime ?? knownSweepTime ?? 1)))
-    if let until = copyStaleUntil, until > now, let since = copyStaleSince {
-      copyStaleUntil = min(max(until, now + window), since + 8)
-    } else {
-      copyStaleSince = now
-      copyStaleUntil = now + window
+    if copyStaleUntil.map({ $0 <= now }) ?? true {
+      copyStaleUntil = now + Self.copyStaleLongest
     }
     if try !startStream() {
       mode = .poll
@@ -2399,7 +2432,7 @@ public final class Session {
     lateLogged = false
     try sendDuringDrawing()
     let wait = Self.replyWait(bursts.sweepTime)
-    guard try streamUntil(timeout: wait, { sentWith != nil || bursts.endless() }), let drawing = sentWith?.sweep else {
+    guard try streamUntil(timeout: wait, { sentWith != nil || drawingEndless() }), let drawing = sentWith?.sweep else {
       return (.failure(.unavailable("The tinySA drew no sweep.")), nil)
     }
     let came = try streamUntil(timeout: wait + 0.05 * Double(lines.count)) { liveAnswer != nil }
@@ -2495,7 +2528,7 @@ public final class Session {
     /// Whether the analyzer sweeps, as its `status` says (the shell's own, answered at once, cutting nothing), asked
     /// over the live screen in the quiet between drawings: nil when the answer was lost.
     func sweepsNow() throws -> Bool? {
-      _ = try streamUntil(timeout: 2) { shellCanGo || bursts.endless() }
+      _ = try streamUntil(timeout: 2) { shellCanGo || drawingEndless() }
       guard !bursts.drawing else { return nil }
       // A command armed meanwhile (not sent: nothing drawn) set aside for it, then made ready again.
       let armed = (sendAtDrawing, liveReply, stream?.expectedEcho)
@@ -2524,10 +2557,10 @@ public final class Session {
       var asked = false
       while true {
         _ = try streamUntil(timeout: max(deadline.timeIntervalSinceNow, 0)) {
-          done() || bursts.endless() || (!asked && bursts.quiet(since: start))
+          done() || drawingEndless() || (!asked && bursts.quiet(since: start))
         }
         if done() { return true }
-        if bursts.endless() || Date() >= deadline { return false }
+        if drawingEndless() || Date() >= deadline { return false }
         // A keypad (or another screen that waits) come up meanwhile: no sweep comes until it closes. The paused way
         // then, where the tinySA refuses at once what its sweep would run.
         if try waits(on: screen) { return false }
@@ -2633,8 +2666,8 @@ public final class Session {
         }
       } else {
         // For the shell, answered at once: sent between sweeps' drawings, its reply not among the regions.
-        _ = try streamUntil(timeout: 2) { shellCanGo || bursts.endless() }
-        if bursts.endless() { return (run, i) }
+        _ = try streamUntil(timeout: 2) { shellCanGo || drawingEndless() }
+        if drawingEndless() { return (run, i) }
         liveReply = LiveReply(command: line)
         liveAnswer = nil
         // A drawing beginning as it's sent may get its echo, in pieces even, and the prompt after its reply.
@@ -3285,6 +3318,7 @@ public final class Session {
     lock.locked {
       connected = nil
       lastSpan = nil
+      readsInFlight.removeAll()  // none answers now
     }
     stream = nil
     screen = nil

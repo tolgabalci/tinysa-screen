@@ -593,6 +593,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     reference.unit = { units.unit }
     _ = session.onFrame { snapshot, time in units.seen(snapshot, at: time) }
+    // Minutes behind, the Mac let pictures go: said in the window, since their peaks and their place in a recording are
+    // lost.
+    session.onFramesLetGo = { [weak self] count in
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          self?.view.flash(
+            "The Mac is too busy to keep up. \(count) pictures were skipped for the peaks and recordings.", for: 6)
+        }
+      }
+    }
     // What covers the analyzer's graph in each picture (its keypad, a menu), for the peak hold not to be drawn over it.
     let keeper: SetupKeeper = setupKeeper  // made above
     let panelWatch = self.panelWatch

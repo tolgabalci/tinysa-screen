@@ -660,11 +660,12 @@ final class ScreenView: NSView {
     guard !drawingPaused else { return }  // the latest kept, shown as the window is seen again
     let clear = blackIsClear
     let floor = blackFloor
-    shownCount &+= 1
+    shownCount += 1
     let count = shownCount
     // The window's colour space, which Core Animation matches the picture to as it shows it.
     let space = window?.colorSpace?.cgColorSpace ?? window?.screen?.colorSpace?.cgColorSpace
     func set(_ contents: CGImage?) {
+      onScreenCount = count
       CATransaction.begin()
       CATransaction.setDisableActions(true)
       picture.contents = contents
@@ -675,8 +676,9 @@ final class ScreenView: NSView {
       return
     }
     let converter = windowPicture
-    // A window on the screen: made ready off the main thread, shown as it's done unless a later one came meanwhile. One
-    // that isn't (the showcase's, the tests'): at once, so it's there when it's pictured.
+    // A window on the screen: made ready off the main thread, shown as it's done unless a newer one is on the screen
+    // already. Up to 1.7 one was dropped when a newer one had been asked for, so a steady stream of pictures could hold
+    // the window on an old one. One that isn't (the showcase's, the tests'): at once, so it's there when it's pictured.
     guard window?.isVisible == true else {
       set(Self.converting.sync { converter.picture(image, in: space, clear: clear, floor: floor) } ?? fallback(image))
       return
@@ -685,7 +687,7 @@ final class ScreenView: NSView {
       let ready = converter.picture(image, in: space, clear: clear, floor: floor)
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
-          guard let self, self.shownCount == count else { return }
+          guard let self, count > self.onScreenCount else { return }
           set(ready ?? self.fallback(image))
         }
       }
@@ -699,6 +701,8 @@ final class ScreenView: NSView {
   private static let converting = DispatchQueue(label: "io.github.tolgabalci.tinysa-screen.window-picture", qos: .userInteractive)
   private let windowPicture = WindowPicture()
   private var shownCount = 0
+  /// The number of the picture on the screen (`shownCount` as it was asked for).
+  private var onScreenCount = 0
   #if DEBUG
     /// What the picture's layer shows (the tests).
     var pictureContents: Any? { picture.contents }
