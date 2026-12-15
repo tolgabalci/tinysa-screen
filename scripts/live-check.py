@@ -896,6 +896,7 @@ def review_cases(args, folder: str) -> None:
         case_13(args, folder, rate)
         case_13_form(args, folder, rate)
         case_13_clicks(args, folder, rate)
+        case_13_reread(args, folder, rate)
         if b'TINYSA_SCREEN_LATE_RELEASE' in open(binary, 'rb').read():
             case_13_late(args, folder, rate)
         else:
@@ -1406,6 +1407,30 @@ def case_14(args, folder: str, rate: str) -> None:
     check(f'{label}: Trace 2 in Max Hold with reset false is cleared in Max Hold, with no wait',
           calcs(asked) == ['calc 2 maxh'] and reply.get('tracesCleared') == [2] and 'quiet' not in reply,
           f'{calcs(asked)}, {said(reply)}')
+    s.close()
+
+
+def case_13_reread(args, folder: str, rate: str) -> None:
+    """A click while the panel's readings are read in the background (the window reads `rbw`, `sweeptime` and
+    `ext_gain` as the tinySA's panel changes), `ext_gain`'s reply lost among the drawings, as in zero span on v1.4-345
+    (--lose-shell-replies): the read gives way and the click goes at once. On the bench (2026-12-15) the clicks
+    waited 12 s for that reply's time to run out, and keys typed meanwhile were lost."""
+    label = 'case 13, a click during a readings read'
+    os.makedirs(os.path.join(folder, 'r13r'))
+    r = StandIn(os.path.join(folder, 'r13r'), '--whole-sweeps', '--rate', rate, '--lose-shell-replies', 'ext_gain')
+    began = time.time()
+    s = open_session(r, os.path.join(folder, 'home-r13r'), TINYSA_SCREEN_TYPE_ON_KEYPAD='',
+                     TINYSA_SCREEN_ON_GRAPH='________R__T')
+    for name in ('TINYSA_SCREEN_TYPE_ON_KEYPAD', 'TINYSA_SCREEN_ON_GRAPH'):
+        os.environ.pop(name, None)
+    lost = r.wait_for(lambda e: e.get('event') == 'reply lost', 15, since=began)
+    touch = r.wait_for(lambda e: e.get('event') == 'touch typed', 20, since=began)
+    # After the session's opening reads, the panel's read, and a click 2 s after it began, ext_gain's reply lost
+    # before it: it waits for nothing.
+    waited = touch['t'] - lost['t'] if lost and touch else None
+    check(f'{label}: ext_gain\'s reply lost, and the click went at once',
+          waited is not None and waited < 3.0,
+          json.dumps({'lost': lost, 'touch': touch, 'the click after the lost reply': waited})[:400])
     s.close()
 
 

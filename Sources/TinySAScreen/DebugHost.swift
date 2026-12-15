@@ -80,8 +80,9 @@
   /// its scripts, split by `|`, and keypads after them are left alone. A script's steps: a character typed (a digit, a
   /// letter, `.`, `,`, `-`), `<` for ⌫, `>` for Return, `[K]` a click on the key showing K (`[5]`, `[.]`, `[<]` the
   /// erase key, `[M]`, `[x1]` for ×1 or ENT, `[line]` the value line), `~` a wait until the pictures show the clicks
-  /// passed on (3 s at most), and `_` a second's wait. A click passed on goes as the window's touch and release. Each step said in the
-  /// Mac's log ("typing").
+  /// passed on (3 s at most), `_` a second's wait, `R` the panel's readings read in the background as the window
+  /// reads them, and `T` a click on the graph's middle. TINYSA_SCREEN_ON_GRAPH is a script run as the graph first shows.
+  /// A click passed on goes as the window's touch and release. Each step said in the Mac's log ("typing").
   enum TypingCheck {
     private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "typing")
 
@@ -93,6 +94,10 @@
         if state.probe(graph: cover == .graph) {
           session.enter("1M") { went in
             log.notice("typing: 1M with no keypad open \(went ? "sent" : "not sent", privacy: .public)")
+          }
+          // A script for the graph itself (TINYSA_SCREEN_ON_GRAPH), run as it first shows.
+          if let onGraph = ProcessInfo.processInfo.environment["TINYSA_SCREEN_ON_GRAPH"] {
+            Thread { run(onGraph, state: state) }.start()
           }
         }
         guard let script = state.picture(snapshot, cover: cover) else { return }
@@ -125,6 +130,25 @@
           }
         case "_":
           Thread.sleep(forTimeInterval: 1)
+          continue
+        case "T":
+          // A click on the graph's middle, as the window passes one on.
+          session.touch(x: 240, y: 160)
+          session.release(x: 240, y: 160)
+          log.notice("typing: T clicked on the graph")
+          continue
+        case "R":
+          // The panel's readings read in the background, as the window reads them as the panel changes
+          // (`SetupKeeper.readReadings`): clicks and values typed never wait behind it.
+          Thread {
+            let started = Date()
+            let lines = ["rbw", "sweeptime", "ext_gain"]
+            let sent = (try? session.console(lines, timeout: 15, keepGoing: true, reads: true, givesWay: true).get())?
+              .sent.count ?? 0
+            let took = String(format: "%.1f", Date().timeIntervalSince(started))
+            log.notice("typing: readings read over after \(took, privacy: .public) s, \(sent) of \(lines.count) read")
+          }.start()
+          Thread.sleep(forTimeInterval: 0.3)
           continue
         case "~":
           let until = Date() + 3

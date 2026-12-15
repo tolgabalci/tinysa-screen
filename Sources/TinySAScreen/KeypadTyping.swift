@@ -80,6 +80,10 @@ final class KeypadTyping {
   static let changedThere = "The value was changed on the tinySA. Type to go on from its value."
   static let notInTime = "The value wasn't sent in time. Type it again, or click the keypad's keys."
   static var eraseAgain: TimeInterval { KeypadInput.eraseAgain }
+  /// Keys typed while clicks were on their way (the window's `heldKeys`) are typed this long after the last click
+  /// went, its picture shown; and dropped, said, this long after it when no keypad came.
+  static let clicksShown: TimeInterval = 0.6
+  static let noKeypadAfter: TimeInterval = 3
 
   /// A key typed while the picture shows `screen` (`cover` read from it): true when it was the keypad's, so the
   /// window does nothing else with it. `repeated`: the key held down, the Mac repeating it.

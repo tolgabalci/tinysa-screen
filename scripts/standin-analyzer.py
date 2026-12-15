@@ -414,6 +414,9 @@ def main() -> None:
                              'first sweep after it draws the whole graph, the same size each time')
     parser.add_argument('--measure-change', default='', help='N:SECONDS: from sweep N on it measures SECONDS')
     parser.add_argument('--lose-replies', default='', help='K,...: the Kth `data 2` gets no reply')
+    parser.add_argument('--lose-shell-replies', default='',
+                        help='WORD,...: over the live screen these shell commands get no reply, as in zero span, '
+                             'whose drawings follow on without a gap (`ext_gain`\'s, seen on v1.4-345)')
     parser.add_argument('--junk-replies', default='', help='K,...: the Kth `data 2` gets a reply that isn\'t numbers')
     parser.add_argument('--keypad', action='store_true', help='a keypad open at its start (SIGUSR2 closes it)')
     parser.add_argument('--keypad-screen', default='',
@@ -1236,6 +1239,9 @@ def main() -> None:
                 if state['mode'] in ('idle', 'measuring'):
                     measure(now)  # a drawing under way is finished first
                 return
+            elif word in replies and len(text.split()) == 1 and state['stream'] \
+                    and word in args.lose_shell_replies.split(','):
+                note(event='reply lost', command=text, sweep=state['sweep'])
             elif word in replies and len(text.split()) == 1:
                 write(replies[word].strip().encode() + b'\r\nch> ')
             else:

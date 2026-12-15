@@ -160,10 +160,13 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
     guard !putOff("readings read", for: why) else { return nil }
     let lines = ["rbw", "sweeptime", "ext_gain"]
     let drawing = session.pictureCame.map { Date().timeIntervalSince($0) < 1.5 } ?? false
-    guard case .success(let run) = session.console(lines, timeout: 15, keepGoing: true, reads: drawing),
+    // A read of the app's own: a click or a value typed for a keypad never waits behind it (bench, 2026-12-15: in zero
+    // span `ext_gain`'s reply was lost among the drawings, and the clicks waited 12 s for its time to run out).
+    guard
+      case .success(let run) = session.console(lines, timeout: 15, keepGoing: true, reads: drawing, givesWay: drawing),
       run.sent.count == lines.count
     else {
-      Self.log.notice("setup: readings (\(why, privacy: .public)): no answer")
+      Self.log.notice("setup: readings (\(why, privacy: .public)): not read, asked again later")
       return nil
     }
     let replies = run.sent.map(\.reply)

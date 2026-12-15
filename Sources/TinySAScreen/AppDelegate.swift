@@ -166,6 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var keptSeconds = -1
 
   static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "window")
+  static let typingLog = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "typing")
 
   /// The window seen or covered, the app shown or not, active or not, the display asleep or not, the screen locked or
   /// not: in the Mac's log.
@@ -271,6 +272,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     setupKeeper.onMayHaveChanged = { [weak self] in DispatchQueue.main.async { self?.readSetupSoon() } }
     // A span set: AUTO's RBW and the sweep's time it leaves, read between sweeps once it's drawn.
     setupKeeper.onReadingsLost = { [weak self] in
+      DispatchQueue.main.async { self?.panelRereads.spanSet() }
       DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
         guard let self, self.traces.available, self.programLock == nil, let keeper = self.setupKeeper else { return }
         DispatchQueue.global(qos: .utility).async { keeper.readReadings(for: "a span set") }
@@ -648,6 +650,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         self.liveCover = cover
         self.typing.picture(snapshot, cover: cover)
+        self.heldKeysPicture(snapshot, cover: cover)
         if self.replay == nil { self.view.cover = cover }
         self.waterfallSeen(waterfall, at: time)
         if let waterfall { self.setupKeeper.waterfallSeen(waterfall) }
@@ -4631,8 +4634,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// it), off the main thread.
   private func panelChanged(_ screen: Snapshot) {
     guard setupKeeper != nil else { return }
+    // Not more often than what the panel says changes (`PanelRereads`): a change meanwhile read once, when it's due.
+    if let wait = panelRereads.wait(now: Date()) {
+      panelRereadLater(after: wait)
+      return
+    }
     // One read at a time: a change while one runs is read once when it ends, from the latest picture.
     panelReads.run((screen, heldMarkers.isRunning, traces.available && programLock == nil))
+  }
+
+  /// When the panel's readings are read again (`PanelRereads`), and whether a read is due later.
+  private var panelRereads = PanelRereads()
+  private var panelRereadDue = false
+
+  /// The panel read again `seconds` from now, from the latest picture then, once however often it's asked meanwhile.
+  private func panelRereadLater(after seconds: TimeInterval) {
+    guard !panelRereadDue else { return }
+    panelRereadDue = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+      guard let self else { return }
+      self.panelRereadDue = false
+      guard let latest = self.session.recorder.latestSnapshot()?.snapshot, ScreenState.of(latest) == .graph else { return }
+      self.panelChanged(latest)
+    }
   }
 
   /// The panel's reads, one at a time (`OneAtATime`): MEASURE's line while the app places the markers (MEASURE turned
@@ -4640,12 +4664,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// stand aside while it runs), and the RBW, sweep time and External gain, from the console where the app has it,
   /// else from the picture (a feeder's or a program's), with the Mac's text recognition.
   private lazy var panelReads = OneAtATime<(screen: Snapshot, measuring: Bool, console: Bool)>("tinySA Screen panel") {
-    [keeper = setupKeeper!, markers = heldMarkers] asked in
+    [weak self, keeper = setupKeeper!, markers = heldMarkers] asked in
     if asked.measuring, let panel = AnalyzerSetup.panel(on: asked.screen) { markers.measurementIs(panel.measurement) }
+    let before = keeper.state
+    let read: AnalyzerSetup.Readings?
     if asked.console {
-      keeper.readReadings(for: "the panel changed")
-    } else if let read = AnalyzerSetup.readings(on: asked.screen) {
-      keeper.panelRead(read)
+      read = keeper.readReadings(for: "the panel changed")
+    } else {
+      read = AnalyzerSetup.readings(on: asked.screen)
+      if let read { keeper.panelRead(read) }
+    }
+    DispatchQueue.main.async {
+      guard let self, let again = self.panelRereads.read(before: before, read: read, now: Date()) else { return }
+      self.panelRereadLater(after: again)
     }
   }
 
@@ -5798,11 +5829,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// A key typed in the window, taken by the tinySA's number keypad (true) or left to the window: only while the live
   /// picture shows one, no sheet is open and no text field is being edited.
   private func keypadKey(_ event: NSEvent) -> Bool {
-    guard window.attachedSheet == nil, replay == nil, liveCover == .numberKeypad, status.instrument != .nanoVNA,
-      !(window.firstResponder is NSText),
+    guard window.attachedSheet == nil, replay == nil, status.instrument != .nanoVNA, !(window.firstResponder is NSText),
       let key = KeypadTyping.key(characters: event.characters, keyCode: event.keyCode, modifiers: event.modifierFlags)
     else { return false }
+    // Clicks on their way to the tinySA (a keypad they open not shown yet, or held up behind other work): the key
+    // waits for them and their picture, in order, rather than being lost (bench, 2026-12-15: M and Return typed while
+    // the clicks that opened CENTER waited were dropped).
+    if heldKeys.typed(
+      key, keypadShown: liveCover == .numberKeypad, clicksOnTheirWay: session.clicksOnTheirWay(),
+      repeated: event.isARepeat)
+    {
+      Self.typingLog.notice("a key typed while clicks were on their way: held for the keypad (\(self.heldKeys.keys.count))")
+      return true
+    }
+    guard liveCover == .numberKeypad else { return false }
     return typing.key(key, on: image.flatMap(Snapshot.init), cover: liveCover, repeated: event.isARepeat)
+  }
+
+  /// Keys typed while clicks were on their way to the tinySA (`keypadKey`), for the keypad they open.
+  private var heldKeys = HeldKeys()
+
+  /// A picture with keys held (`HeldKeys`): typed on the keypad once it shows with every click before them taken,
+  /// said and dropped when the clicks went a while ago and no keypad came.
+  private func heldKeysPicture(_ snapshot: Snapshot, cover: ScreenState) {
+    guard !heldKeys.keys.isEmpty else { return }
+    guard replay == nil else { return heldKeys.clear() }
+    let next = heldKeys.picture(
+      keypadShown: cover == .numberKeypad,
+      clicksShown: !session.clicksOnTheirWay(recently: KeypadTyping.clicksShown),
+      clicksLongGone: !session.clicksOnTheirWay(recently: KeypadTyping.noKeypadAfter))
+    switch next {
+    case .wait:
+      break
+    case .type(let keys):
+      Self.typingLog.notice("\(keys.count) keys held for the keypad: typed now")
+      for key in keys { _ = typing.key(key, on: snapshot, cover: cover) }
+    case .drop(let count):
+      Self.typingLog.notice("\(count) keys held for a keypad that didn't open: dropped, said")
+      view.flash("The keys typed weren't sent, as no keypad opened on the tinySA. Open one and type again.")
+    }
   }
 
   /// A press on the picture while it shows the tinySA's number keypad, taken by it (true: nothing of it goes to the

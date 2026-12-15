@@ -284,6 +284,12 @@ public final class Session {
   public func touch(x: Int, y: Int) { tap("touch", x, y) }
   public func release(x: Int, y: Int) { tap("release", x, y) }
 
+  /// Clicks passed on and not typed on the analyzer's console yet, or one typed within `recently` seconds, whose
+  /// picture may not show yet: a key typed for the keypad they open waits for it (the window's `keypadKey`).
+  public func clicksOnTheirWay(recently: TimeInterval = 1.5) -> Bool {
+    lock.locked { !taps.isEmpty || tapTyped.map { Date().timeIntervalSince($0) < recently } == true }
+  }
+
   /// A value typed in the window for the tinySA's open number keypad ("915M"): `text VALUE` typed on its console after
   /// the taps clicked before it, which sets the value as the keypad's own unit key would and closes the keypad
   /// (`NumberKeypad`). Typed only while the copy of the screen shows a number keypad as it goes: sent with none open,
@@ -448,14 +454,24 @@ public final class Session {
   /// `reads`: every line only reads (`calc 2`, `level` alone, whose replies a refusal rule can't tell from a setting's),
   /// so over the live screen they go between sweeps as `data` does; a program's own lines are judged one by one.
   /// `borrows` false: failed rather than sent through a borrow while a program feeds the pictures.
+  ///
+  /// `givesWay`: the app's own read in the background (the panel's readings), which clicks and values typed for a
+  /// keypad never wait behind. Over the live screen it stops before any line not sent yet while one waits, waits a
+  /// few seconds at most for a reply, and never goes the paused way: what it didn't read it says by a run with fewer
+  /// lines sent, for its caller to ask again later.
   public func console(
-    _ lines: [String], timeout: TimeInterval = 30, keepGoing: Bool = false, reads: Bool = false, borrows: Bool = true
+    _ lines: [String], timeout: TimeInterval = 30, keepGoing: Bool = false, reads: Bool = false, borrows: Bool = true,
+    givesWay: Bool = false
   ) -> Result<ConsoleRun, AnalyzerError> {
     let finished = DispatchSemaphore(value: 0)
     let result = ConsoleBox()
     let id = UUID()
     lock.locked {
       if !borrows { ownOnly.insert(id) }
+      if givesWay {
+        givingWay = givingWay.filter { id in jobs.contains { $0.id == id } }  // none taken back left behind
+        givingWay.insert(id)
+      }
       jobs.append(
         (
           id,
@@ -560,6 +576,11 @@ public final class Session {
   private var currentStatus: Status?
   private var stopping = false
   private var taps: [String] = []
+  /// When the last tap was typed on the analyzer's console.
+  private var tapTyped: Date?
+  /// Console jobs that give way to clicks (`console`'s `givesWay`), by id; and whether the one running does.
+  private var givingWay = Set<UUID>()
+  private var givesWayNow = false
   /// Values typed for a number keypad (`enter`), sent once the taps before them are.
   private var typed: [(value: String, done: @Sendable (Bool) -> Void)] = []
   /// Whether taps go to the feeder: its pictures show, and it passes taps on.
@@ -1867,7 +1888,10 @@ public final class Session {
           releasedAt = Date()
         }
       }
-      lock.locked { _ = taps.removeFirst() }
+      lock.locked {
+        _ = taps.removeFirst()
+        tapTyped = Date()
+      }
       lastTap = Date()
       // Said in the Mac's log, so a click that didn't take can be told from one that never went.
       let held = heldFor.map { String(format: " after %.2f s", $0) } ?? ""
@@ -2150,9 +2174,11 @@ public final class Session {
       let next = lock.locked { () -> Job? in
         guard let at = jobs.firstIndex(where: { $0.id == id }) else { return nil }  // taken back meanwhile
         ownOnly.remove(id)
+        givesWayNow = givingWay.remove(id) != nil
         return jobs.remove(at: at).job
       }
       guard let job = next else { continue }
+      defer { givesWayNow = false }
       if job.mayRestartTraces { lock.locked { settingsChanges += 1 } }
       do {
         switch job {
@@ -2569,6 +2595,17 @@ public final class Session {
     }
     // However the job ends (a lost reply, the analyzer gone): nothing left to go with a drawing after it.
     defer { disarm() }
+    /// A job that gives way (`console`'s `givesWay`), with a click or a value typed for a keypad waiting: it stops at
+    /// line `i`, before sending it, and goes no further, the paused way neither.
+    func personWaits() -> Bool { givesWayNow && lock.locked { !taps.isEmpty || !typed.isEmpty } }
+    func gaveWay(_ i: Int) -> (ConsoleRun, Int?) {
+      Self.log.notice("\(lines[i], privacy: .public) and the rest not sent: a click or a value typed came first")
+      run.stopped = (i, .busy, "A click on the tinySA came first.")
+      return (run, nil)
+    }
+    /// How long a reply is waited for over the live screen: a few seconds at most for a job that gives way, whose
+    /// reply lost among the regions isn't looked for the paused way.
+    func replyWait(_ wait: TimeInterval) -> TimeInterval { givesWayNow ? min(wait, 3) : wait }
     /// The line armed ahead (sent with the sweep a waitscan waits for), by its index; and that waitscan's reply (its
     /// place in the run) and how many sweeps it waited for, its times then the read's sweep's (`Sweep`'s t0 and t1 in
     /// the Python client), the read having gone with a later one when the drawing it waited for came in too late.
@@ -2619,6 +2656,7 @@ public final class Session {
     }
     for (i, line) in lines.enumerated() {
       let word = line.split(separator: " ").first?.lowercased() ?? ""
+      if personWaits() { return gaveWay(i) }
       if analyzerPaused { return (run, i) }  // said paused (its `status`): the rest the paused way
       if AnalyzerConsole.waitsForSweeps(line), try waits(on: screen) {
         if refused(i, .keypad, "A keypad is open on the tinySA, so it isn't sweeping. \"\(line)\" wasn't sent.") { break }
@@ -2676,9 +2714,13 @@ public final class Session {
         lateLogged = false
         var tries = 0
         while true {
-          guard try waitSweeping(timeout: 30, since: Date(), { sentWith != nil }) else {
+          guard try waitSweeping(timeout: replyWait(30), since: Date(), { sentWith != nil || personWaits() }) else {
             disarm()
-            return (run, i)
+            return givesWayNow ? gaveWay(i) : (run, i)
+          }
+          if sentWith == nil {  // a click came first, this line not sent
+            disarm()
+            return gaveWay(i)
           }
           with = sentWith
           // Its reply comes once the drawing it went with is over: within a few sweeps' time, or it was lost among
@@ -2687,15 +2729,21 @@ public final class Session {
           // A sweep's levels are numbers alone: anything else is text taken from among the regions, never a reply to
           // give (seen once on a busy Mac): sent again, as one lost.
           func usable() -> Bool { !reads || liveAnswer.map(isNumbers) == true }
-          var came = try streamUntil(timeout: Self.replyWait(bursts.sweepTime), { liveAnswer != nil })
+          var came = try streamUntil(
+            timeout: replyWait(Self.replyWait(bursts.sweepTime)), { liveAnswer != nil || personWaits() })
           // The drawing it went with still coming (held up: the Mac slow to read it, the analyzer waiting on USB):
           // its reply comes once it's over, so it's waited for, 30 s at most, rather than sent again meanwhile.
           let waitedFrom = Date()
-          while !came, let sweep = with?.sweep, bursts.started == sweep,
+          while !came, !personWaits(), let sweep = with?.sweep, bursts.started == sweep,
             bursts.drawing || lastRegionAt.map({ Date().timeIntervalSince($0) < 1 }) == true,
-            Date().timeIntervalSince(waitedFrom) < 30
+            Date().timeIntervalSince(waitedFrom) < replyWait(30)
           {
-            came = try streamUntil(timeout: 1, { liveAnswer != nil })
+            came = try streamUntil(timeout: 1, { liveAnswer != nil || personWaits() })
+          }
+          // A click waiting: its reply, which comes after the drawing, isn't waited for (nor sent for again).
+          if liveAnswer == nil, personWaits() {
+            disarm()
+            return gaveWay(i)
           }
           if came, usable() { break }
           if came {
@@ -2705,9 +2753,9 @@ public final class Session {
           Self.log.notice(
             "No reply to \(line, privacy: .public) over the live screen (try \(tries), sent with sweep \(with?.sweep ?? -1)): its echo \(self.stream?.expectedEcho == nil ? "seen" : "not seen", privacy: .public), \(self.stream?.piecesTaken ?? 0) regions put back whole, \(self.stream?.skipped ?? 0) bytes skipped; text since: \(Self.shown(self.liveReply?.received ?? ""), privacy: .public)"
           )
-          guard tries < 2, let sweep = with?.sweep else {
+          guard tries < 2, !givesWayNow, let sweep = with?.sweep else {
             disarm()
-            return (run, i)
+            return givesWayNow ? gaveWay(i) : (run, i)
           }
           // Its sweep no longer on its way: sent again, the read gets another (that one unread, and counted so).
           if let read = drawingSweeps[sweep] { lock.locked { _ = readsInFlight.remove(read) } }
@@ -2715,8 +2763,9 @@ public final class Session {
         }
       } else {
         // For the shell, answered at once: sent between sweeps' drawings, its reply not among the regions.
-        _ = try streamUntil(timeout: 2) { shellCanGo || drawingEndless() }
-        if drawingEndless() { return (run, i) }
+        _ = try streamUntil(timeout: 2) { shellCanGo || drawingEndless() || personWaits() }
+        if personWaits() { return gaveWay(i) }
+        if drawingEndless() { return givesWayNow ? gaveWay(i) : (run, i) }
         liveReply = LiveReply(command: line)
         liveAnswer = nil
         // A drawing beginning as it's sent may get its echo, in pieces even, and the prompt after its reply.
@@ -2724,11 +2773,13 @@ public final class Session {
         stream?.expectsPrompt = true
         try port.write(line + "\r")
       }
-      let answered = try liveAnswer != nil || streamUntil(timeout: AnalyzerConsole.timeout(for: line)) { liveAnswer != nil }
+      let answered =
+        try liveAnswer != nil
+        || streamUntil(timeout: replyWait(AnalyzerConsole.timeout(for: line))) { liveAnswer != nil || personWaits() }
       let reply = liveAnswer
       let cameAfter = answeredAfter
       disarm()
-      guard answered, let reply else { return (run, i) }
+      guard answered, let reply else { return givesWayNow ? gaveWay(i) : (run, i) }
       if reads, !isNumbers(reply) { return (run, i) }  // never given as levels: the paused way
       // Its reply after a later sweep's drawing began than the one it was sent with: it went with that one (the one it
       // was sent with read from what the Mac kept, over already), whose levels these are; the one it was sent with is
