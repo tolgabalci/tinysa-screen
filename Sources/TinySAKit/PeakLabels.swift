@@ -1135,7 +1135,8 @@ public enum PeakLabels {
     /// Puts label `i` at its cheapest spot clear of those placed, and says what it cost. With none clear, the
     /// cheapest clear of the other labels at least, priced high so that any spot clear later replaces it.
     mutating func choose(_ i: Int, from spots: [Spot], size: CGSize, within bounds: CGRect) -> CGFloat {
-      if let spot = spots.first(where: { fits($0, for: i) }) {
+      var blocker = -1
+      if let spot = spots.first(where: { fits($0, for: i, blocker: &blocker) }) {
         chosen[i] = spot
         return spot.cost
       }
@@ -1156,6 +1157,27 @@ public enum PeakLabels {
       for j in chosen.indices where j != i {
         guard let other = chosen[j], let near = reaches[j], reach.meets(near) else { continue }
         if !Self.apart(spot, tops[i], other, tops[j], margin: margin) { return false }
+      }
+      return true
+    }
+
+    /// `fits`, asking first the label that kept the last spot out (`blocker`, -1 for none), and noting the one that
+    /// keeps this one out: the same answer, found sooner along a list of spots near each other.
+    func fits(_ spot: Spot, for i: Int, blocker: inout Int) -> Bool {
+      guard clearOfTaken(spot, for: i) else { return false }
+      let reach = Reach(spot, tops[i], margin: margin)
+      let first = blocker
+      if first >= 0, first != i, first < chosen.count, let other = chosen[first], let near = reaches[first],
+        reach.meets(near), !Self.apart(spot, tops[i], other, tops[first], margin: margin)
+      {
+        return false
+      }
+      for j in chosen.indices where j != i && j != first {
+        guard let other = chosen[j], let near = reaches[j], reach.meets(near) else { continue }
+        if !Self.apart(spot, tops[i], other, tops[j], margin: margin) {
+          blocker = j
+          return false
+        }
       }
       return true
     }
@@ -1202,7 +1224,10 @@ public enum PeakLabels {
           // The first that fits, looked for only among those cheaper than its spot now: the spots are cheapest first,
           // so the first that fits past them costs as much at least, and is never taken.
           let under = current.cost - 0.01
-          if let spot = spots[i].first(where: { $0.cost >= under || fits($0, for: i) }), spot.cost < under {
+          var blocker = -1
+          if let spot = spots[i].first(where: { $0.cost >= under || fits($0, for: i, blocker: &blocker) }),
+            spot.cost < under
+          {
             chosen[i] = spot
             better = true
           } else {
@@ -1353,7 +1378,7 @@ public enum PeakLabels {
       /// rectangles that only touch don't meet).
       struct Edges {
         let minX: CGFloat, minY: CGFloat, maxX: CGFloat, maxY: CGFloat
-        init(_ rect: CGRect) { (minX, minY, maxX, maxY) = (rect.minX, rect.minY, rect.maxX, rect.maxY) }
+        init(_ rect: CGRect) { (minX, minY, maxX, maxY) = (rect.lowX, rect.lowY, rect.highX, rect.highY) }
         func meets(_ other: Edges) -> Bool {
           minX < other.maxX && other.minX < maxX && minY < other.maxY && other.minY < maxY
         }
@@ -1389,14 +1414,15 @@ public enum PeakLabels {
       }
       var best: (cost: CGFloat, spots: [Spot])?
       // A label's spot at a place, clean of the labels outside the crowd, is the same whatever the crowd's others do.
-      var made: [Int: [Int64: Spot?]] = [:]
+      var made = [[Int64: Spot?]](repeating: [:], count: tops.count)
+      var blockers = [Int](repeating: -1, count: tops.count)
       func clean(_ i: Int, _ rect: CGRect) -> Spot? {
-        let key = (Int64((rect.minX * 4).rounded()) << 32) ^ (Int64((rect.minY * 4).rounded()) & 0xFFFF_FFFF)
-        if let known = made[i]?[key] { return known }
+        let key = (Int64((rect.lowX * 4).rounded()) << 32) ^ (Int64((rect.lowY * 4).rounded()) & 0xFFFF_FFFF)
+        if let known = made[i][key] { return known }
         let spot = PeakLabels.spot(
           rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others, deepest: deepest
-        ).flatMap { fits($0, for: i) ? $0 : nil }
-        made[i, default: [:]][key] = .some(spot)
+        ).flatMap { fits($0, for: i, blocker: &blockers[i]) ? $0 : nil }
+        made[i][key] = .some(spot)
         return spot
       }
       // Nearest first: once an arrangement is found, a couple further out at most (they only cost more, mostly).
@@ -1473,10 +1499,21 @@ public enum PeakLabels {
       let most = 48
       // Only spots that could make a pair under `limit`: past those, none is ever taken.
       let (lowI, lowJ) = (spots[i].first?.cost ?? 0, spots[j].first?.cost ?? 0)
-      let first = Array(
-        spots[i].lazy.prefix { $0.cost + lowJ < limit }.filter { fits($0, for: i) }.prefix(most))
-      let second = Array(
-        spots[j].lazy.prefix { $0.cost + lowI < limit }.filter { fits($0, for: j) }.prefix(most))
+      // Those that fit of the spots that could make a pair (with the other's cheapest, `other`), `most` at most, in
+      // order.
+      func fitting(_ k: Int, other: CGFloat) -> [Spot] {
+        var found: [Spot] = []
+        var blocker = -1
+        for spot in spots[k] {
+          guard spot.cost + other < limit else { break }
+          guard fits(spot, for: k, blocker: &blocker) else { continue }
+          found.append(spot)
+          if found.count == most { break }
+        }
+        return found
+      }
+      let first = fitting(i, other: lowJ)
+      let second = fitting(j, other: lowI)
       guard let cheapest = second.first?.cost else { return nil }
       var best: (cost: CGFloat, pair: (Spot, Spot))?
       for a in first {
@@ -1681,9 +1718,15 @@ public enum PeakLabels {
       guard !byPeak else { return nil }
       // An arrow leaving no side squarely enough (its peak under a corner) is no arrow.
       guard leaving != nil, length >= shortest else { return nil }
-      // Its arrow by no other peak's top (a twin right by its own excepted), which it would seem to point at.
-      for (k, other) in tops.enumerated() where k != i && hypot(other.x - top.x, other.y - top.y) > gap * 1.5 {
-        if distance(other, from: start, to: top) < gap { return nil }
+      // Its arrow by no other peak's top (a twin right by its own excepted), which it would seem to point at. A top
+      // more than a gap and a pixel off the arrow's box is further than a gap from it: no need to measure.
+      let (nearX0, nearX1) = (min(start.x, top.x) - gap - 1, max(start.x, top.x) + gap + 1)
+      let (nearY0, nearY1) = (min(start.y, top.y) - gap - 1, max(start.y, top.y) + gap + 1)
+      for (k, other) in tops.enumerated() where k != i {
+        guard other.x > nearX0, other.x < nearX1, other.y > nearY0, other.y < nearY1 else { continue }
+        if hypot(other.x - top.x, other.y - top.y) > gap * 1.5, distance(other, from: start, to: top) < gap {
+          return nil
+        }
       }
     }
     cost += Price.covering * CGFloat(line.covered(by: rect))
@@ -1910,9 +1953,13 @@ public enum PeakLabels {
       let last = min(Int(rect.highX.rounded(.up)) - left - 1, low.count - 1)
       guard first <= last else { return 0 }
       let (top, bottom) = (rect.lowY, rect.highY)
-      var count = 0
-      for column in first...last where low[column] <= bottom && high[column] >= top { count += 1 }
-      return count
+      return low.withUnsafeBufferPointer { low in
+        high.withUnsafeBufferPointer { high in
+          var count = 0
+          for column in first...last where low[column] <= bottom && high[column] >= top { count += 1 }
+          return count
+        }
+      }
     }
   }
 }
