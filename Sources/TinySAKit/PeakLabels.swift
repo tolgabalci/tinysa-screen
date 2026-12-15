@@ -267,8 +267,8 @@ public enum PeakLabels {
   /// whatever it leaves smaller, and with `freesKeptLabels` the labels kept in the crowd of one left smaller are free to
   /// move for it, if that makes the labels bigger.
   ///
-  /// Where that leaves labels smaller, the same again with an arrow let run under another label's corner a little
-  /// (`cutsCorners`), taken if it leaves fewer smaller: before any label is smaller (the owner's requirement, 4).
+  /// Then each label left smaller takes a bigger form where its own arrow need only run under another label's corner a
+  /// little for it (`wholeByCorner`), before any label is smaller (the owner's requirement, 4).
   public static func place(
     forms sizes: [[CGSize]], _ forms: [Form], at tops: [CGPoint], order: [Int]? = nil, within bounds: CGRect,
     gap: CGFloat, trace: [CGPoint?] = [], previous: [CGRect?] = [], previousForms: [Form?] = [],
@@ -288,55 +288,77 @@ public enum PeakLabels {
       placed.reduce(0) { $0 + (forms.firstIndex(of: $1.form) ?? 0) + ($1.place.unclear ? forms.count : 0) }
     }
     var gone = Set<Int>()
-    // Laid out with corners let through last time, the same again: laid out strictly first, the labels went back and
-    // forth between the two arrangements, one layout to the next.
-    if cornersAllowed, !cutsCorners, forms.count > 1, cornered(previous, tops: tops, gap: gap) {
-      let placed = $cutsCorners.withValue(true) { once(&gone) }
-      if !gone.isEmpty { givingWay?(gone) }
-      return placed
-    }
     var placed = once(&gone)
-    if cornersAllowed, !cutsCorners, forms.count > 1, shortfall(placed) > 0 {
-      var goneCut = Set<Int>()
-      let cut = $cutsCorners.withValue(true) { once(&goneCut) }
-      if shortfall(cut) < shortfall(placed) {
-        explain?(-1, "an arrow under a label's corner: \(shortfall(placed)) → \(shortfall(cut)) smaller")
-        (placed, gone) = (cut, goneCut)
-      }
+    if cornersAllowed, forms.count > 1, shortfall(placed) > 0 {
+      placed = wholeByCorner(
+        placed, sizes: sizes, forms: forms, at: tops, order: order ?? Array(0..<min(sizes.count, tops.count)),
+        within: bounds, gap: gap, trace: trace, words: words, previous: previous, others: others, around: taken)
     }
     if !gone.isEmpty { givingWay?(gone) }
     return placed
   }
 
-  /// Whether an arrow may run under another label's corner a little where that leaves fewer labels smaller
-  /// (`place(forms:)`): on only for a replay (LABELS_CORNERS) till it's steady. On a raw capture of an RFID inventory
-  /// it left fewer labels smaller, but labels went out and back as corners were let through in one layout and not the
-  /// next, and each layout with a label smaller was laid out twice.
-  nonisolated(unsafe) static var cornersAllowed = ProcessInfo.processInfo.environment["LABELS_CORNERS"] != nil
-  /// Laid out with arrows let run under another label's corner (`throughCorner`).
-  @TaskLocal static var cutsCorners = false
+  /// Whether a label left smaller may be bigger with its arrow under another label's corner (`wholeByCorner`): off
+  /// only for a replay's comparison (LABELS_NO_CORNERS).
+  nonisolated(unsafe) static var cornersAllowed = ProcessInfo.processInfo.environment["LABELS_NO_CORNERS"] == nil
   /// How much of a label's corner an arrow may run under, at most: a share of its smaller side, the arrow's run under
   /// it no longer than that and all of it that near one of the label's corners.
   static let cornerShare: CGFloat = 0.3
 
-  /// Whether labels at `previous` had an arrow under another's corner: each one's arrow as it leaves its box for its
-  /// peak's top.
-  static func cornered(_ previous: [CGRect?], tops: [CGPoint], gap: CGFloat) -> Bool {
+  /// Each label left smaller, the oldest first, in the biggest form it can take where everything is clean by every rule
+  /// but its own arrow, which may run under one other label's corner a little (`throughCorner`): at its spot of last
+  /// time first, else the cheapest. The others stay where they are. Whole, with an arrow under a corner, before smaller
+  /// (the owner's requirement, 4): a corner let through for a whole layout at once was taken a third of the time on RFID
+  /// inventories, the labels went back and forth between the two arrangements, and more were drawn smaller.
+  static func wholeByCorner(
+    _ placed: [(place: Place, form: Form)], sizes: [[CGSize]], forms: [Form], at tops: [CGPoint], order: [Int],
+    within bounds: CGRect, gap: CGFloat, trace: [CGPoint?], words: [CGRect], previous: [CGRect?], others: [CGPoint],
+    around taken: [Taken]
+  ) -> [(place: Place, form: Form)] {
+    var out = placed
+    let count = min(out.count, tops.count, sizes.count)
+    let line = Line(trace, within: bounds, words: words)
     let margin = max(1, gap / 2)
-    let count = min(previous.count, tops.count)
-    for i in 0..<count {
-      guard let rect = previous[i], rect != .zero else { continue }
+    func fits(_ i: Int, _ spot: Spot) -> Bool {
       let top = tops[i]
-      // Right above its peak, touching it, there's no arrow.
-      if rect.maxY <= top.y, rect.maxY >= top.y - gap * 3, rect.minX <= top.x, rect.maxX >= top.x { continue }
-      let start = leaving(rect, to: top)?.from ?? arrow(from: rect, to: top).from
-      for j in 0..<count where j != i {
-        guard let other = previous[j], other != .zero else { continue }
-        let box = other.insetBy(dx: -margin / 2, dy: -margin / 2)
-        if crosses(start, top, box), throughCorner(start, top, box) { return true }
+      var corners = 0
+      for j in 0..<count where j != i && out[j].place.rect != .zero {
+        let other = out[j].place
+        if spot.rect.insetBy(dx: -margin, dy: -margin).intersects(other.rect) { return false }
+        if let start = other.arrowStart, crosses(start, tops[j], spot.rect.insetBy(dx: -margin / 2, dy: -margin / 2)) {
+          return false
+        }
+        if let start = spot.start {
+          if let theirs = other.arrowStart, intersects(start, top, theirs, tops[j]) { return false }
+          let box = other.rect.insetBy(dx: -margin / 2, dy: -margin / 2)
+          if crosses(start, top, box) {
+            guard throughCorner(start, top, box) else { return false }
+            corners += 1
+            if corners > 1 { return false }
+          }
+        }
+      }
+      return taken.allSatisfy { $0.clear(of: spot.rect, start: spot.start, top: top, margin: margin) }
+    }
+    for i in order where i >= 0 && i < count && out[i].place.rect != .zero {
+      guard let now = forms.firstIndex(of: out[i].form), now > 0 else { continue }
+      search: for k in 0..<now where k < sizes[i].count {
+        let size = sizes[i][k]
+        var tried: [CGRect] = []
+        if i < previous.count, let was = previous[i], was != .zero {
+          tried.append(CGRect(x: was.midX - size.width / 2, y: was.midY - size.height / 2, width: size.width, height: size.height))
+        }
+        let candidates =
+          tried.compactMap { Self.spot($0, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others) }
+          + Self.spots(i, size: size, tops: tops, within: bounds, gap: gap, line: line, others: others).all
+        for spot in candidates where fits(i, spot) {
+          explain?(i, "\(forms[k]) with its arrow under a corner, not \(forms[now])")
+          out[i] = (Place(rect: spot.rect, arrowStart: spot.start), forms[k])
+          break search
+        }
       }
     }
-    return false
+    return out
   }
 
   /// Whether the line from `a` to `b` runs under `rect` only through one of its corners, a little (`cornerShare`).
@@ -353,13 +375,6 @@ public enum PeakLabels {
     return corners.contains { c in hypot(p.x - c.x, p.y - c.y) <= limit && hypot(q.x - c.x, q.y - c.y) <= limit }
   }
 
-  /// Whether an arrow from `a` to `b` runs under `rect` as the layout counts it: under a corner a little is let
-  /// through while `cutsCorners`.
-  static func runsUnder(_ a: CGPoint, _ b: CGPoint, _ rect: CGRect) -> Bool {
-    guard crosses(a, b, rect) else { return false }
-    return !(cutsCorners && throughCorner(a, b, rect))
-  }
-
   /// `place(forms:)` laid out once.
   static func placeOnce(
     forms sizes: [[CGSize]], _ forms: [Form], at tops: [CGPoint], order: [Int]? = nil, within bounds: CGRect,
@@ -374,13 +389,9 @@ public enum PeakLabels {
         previousForms: previousForms, others: others, words: words, around: taken, givingWay: givingWay,
         settling: settling, pinned: pinned)
     }
-    // A label whose arrow ran under another's corner stays so while that's all it does (`cutsCorners`): judged by the
-    // stricter rule, it was laid out again and went back and forth as corners were let through or not.
-    let pins = $cutsCorners.withValue(cornersAllowed || cutsCorners) {
-      Self.pins(
-        sizes, forms, tops: tops, order: order ?? Array(0..<count), within: bounds, gap: gap, trace: trace,
-        words: words, previous: previous, previousForms: previousForms, others: others, around: taken)
-    }
+    let pins = Self.pins(
+      sizes, forms, tops: tops, order: order ?? Array(0..<count), within: bounds, gap: gap, trace: trace,
+      words: words, previous: previous, previousForms: previousForms, others: others, around: taken)
     // How much smaller the labels are, in all: the fewer the better.
     func shortfall(_ placed: [(place: Place, form: Form)]) -> Int {
       placed.reduce(0) { $0 + (forms.firstIndex(of: $1.form) ?? 0) + ($1.place.unclear ? forms.count : 0) }
@@ -388,11 +399,9 @@ public enum PeakLabels {
     func staying(_ placed: [(place: Place, form: Form)]) -> [(place: Place, form: Form)] {
       let kept =
         staysPut
-        ? $cutsCorners.withValue(cornersAllowed || cutsCorners) {
-          backWhereClean(
-            placed, at: tops, order: order ?? Array(0..<count), within: bounds, gap: gap, trace: trace, words: words,
-            previous: previous, others: others, around: taken)
-        }
+        ? backWhereClean(
+          placed, at: tops, order: order ?? Array(0..<count), within: bounds, gap: gap, trace: trace, words: words,
+          previous: previous, others: others, around: taken)
         : placed
       guard bringsNear else { return kept }
       return nearWhereFree(
@@ -493,7 +502,7 @@ public enum PeakLabels {
     guard !back.isEmpty || placed.contains(where: { $0.place.arrowStart != nil }) else { return placed }
     func apart(_ a: Int, _ p: Spot, _ b: Int, _ q: Spot) -> Bool {
       !p.rect.insetBy(dx: -margin, dy: -margin).intersects(q.rect)
-        && Layout.apart(p, tops[a], q, tops[b], margin: margin)
+        && Layout.apart(p, tops[a], q, tops[b], margin: margin, corners: cornersAllowed)
     }
     func layout(_ i: Int) -> Spot { Spot(rect: placed[i].place.rect, start: placed[i].place.arrowStart, cost: 0) }
     // Those whose spots of last time hold together and with the others where the layout put them: one in the way of a
@@ -675,7 +684,8 @@ public enum PeakLabels {
       let rect = CGRect(x: was.midX - size.width / 2, y: was.midY - size.height / 2, width: size.width, height: size.height)
       guard let spot = Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others),
         taken.allSatisfy({ $0.clear(of: spot.rect, start: spot.start, top: tops[i], margin: margin) }),
-        kept.allSatisfy({ j, other in Layout.apart(spot, tops[i], other, tops[j], margin: margin) })
+        // An arrow under another's corner, where `wholeByCorner` put it, still clean.
+        kept.allSatisfy({ j, other in Layout.apart(spot, tops[i], other, tops[j], margin: margin, corners: cornersAllowed) })
       else { continue }
       kept[i] = spot
     }
@@ -1121,11 +1131,19 @@ public enum PeakLabels {
     }
 
     /// Two spots that can both be taken: the labels apart, neither on the other's arrow, the arrows not crossing.
-    static func apart(_ a: Spot, _ aTop: CGPoint, _ b: Spot, _ bTop: CGPoint, margin: CGFloat) -> Bool {
+    static func apart(
+      _ a: Spot, _ aTop: CGPoint, _ b: Spot, _ bTop: CGPoint, margin: CGFloat, corners: Bool = false
+    ) -> Bool {
+      // `corners`: an arrow under the other's corner a little goes (a label kept where `wholeByCorner` put it).
+      func runsUnder(_ p: CGPoint, _ q: CGPoint, _ box: CGRect, _ corners: Bool) -> Bool {
+        crosses(p, q, box) && !(corners && PeakLabels.throughCorner(p, q, box))
+      }
       if a.rect.insetBy(dx: -margin, dy: -margin).intersects(b.rect) { return false }
-      if let start = b.start, runsUnder(start, bTop, a.rect.insetBy(dx: -margin / 2, dy: -margin / 2)) { return false }
+      if let start = b.start, runsUnder(start, bTop, a.rect.insetBy(dx: -margin / 2, dy: -margin / 2), corners) {
+        return false
+      }
       if let start = a.start {
-        if runsUnder(start, aTop, b.rect.insetBy(dx: -margin / 2, dy: -margin / 2)) { return false }
+        if runsUnder(start, aTop, b.rect.insetBy(dx: -margin / 2, dy: -margin / 2), corners) { return false }
         if let other = b.start, intersects(start, aTop, other, bTop) { return false }
       }
       return true
