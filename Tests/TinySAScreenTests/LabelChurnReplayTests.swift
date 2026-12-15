@@ -89,13 +89,16 @@ final class LabelChurnReplayTests: XCTestCase {
     // CHURN_LAYOUTS: every layout's inputs and labels, a line each, to compare runs (another hash seed, say).
     var dump: [String] = []
     let dumping = env["CHURN_LAYOUTS"] != nil
-    func f(_ r: CGRect) -> String { String(format: "%.2f,%.2f,%.2f,%.2f", r.minX, r.minY, r.width, r.height) }
     if env["CHURN_PROBE"] == nil {
       PeakOverlay.probe = { p in
         probed += 1
         if dumping {
-          let labels = p.names.indices.map { "\(p.names[$0])=\(f(p.places[$0].rect))" }.joined(separator: " ")
-          let taken = p.taken.map { f($0.rect) }.joined(separator: " ")
+          // Each label's box, arrow and whether it's clear, exactly, so two builds' layouts compare byte for byte.
+          let labels = p.names.indices.map { k in
+            let place = p.places[k]
+            return "\(p.names[k])=\(place.rect) \(place.arrowStart.map { "\($0)" } ?? "-") \(place.unclear)"
+          }.joined(separator: " | ")
+          let taken = p.taken.map { "\($0.rect)" }.joined(separator: " ")
           dump.append(String(format: "%.2f ", now) + labels + " | taken " + taken)
         }
         let shown = p.places.indices.filter { p.places[$0].rect != .zero }

@@ -687,14 +687,14 @@ final class LabelReplayTests: XCTestCase {
         state, memory: memory, taken: taken,
         givingWay: { gone in for k in gone { leaving[leavingNumbers[k]] = nil } })
       let took = Date().timeIntervalSince(started)
-      // LABELS_DUMP: every layout, a line each, to compare runs (another hash seed).
+      // LABELS_DUMP: every layout, a line each, to compare runs (another hash seed, another build): each label's box,
+      // arrow and whether it's clear, exactly.
       if ProcessInfo.processInfo.environment["LABELS_DUMP"] != nil {
         Self.dumped.append(
-          String(format: "%@ %d %.2f ", name, count, at)
+          String(format: "%@ %@ %d %.2f ", variant, name, count, at)
             + zip(lines, places).map { line, place in
-              let r = place.rect
-              return String(format: "%@=%.1f,%.1f,%.1f,%.1f", line.joined(separator: "/"), r.minX, r.minY, r.width, r.height)
-            }.joined(separator: " "))
+              "\(line.joined(separator: "/"))=\(place.rect) \(place.arrowStart.map { "\($0)" } ?? "-") \(place.unclear)"
+            }.joined(separator: " | "))
       }
       // LABELS_AGAIN: the same picture laid out again from this layout, nothing else changed: a label that moves is churn.
       if ProcessInfo.processInfo.environment["LABELS_AGAIN"] != nil {
