@@ -23,8 +23,9 @@ enum Profile {
   nonisolated(unsafe) static var tiersFound = 0
   nonisolated(unsafe) static var tiersMembers = 0
   nonisolated(unsafe) static var makeRooms = 0
+  nonisolated(unsafe) static var rows = 0
   static var line: String {
-    "profile: spots evaluated \(evaluated), near lists \(nearLists), far lists \(farLists), searches \(searches), nodes \(nodes), out of budget \(outOfBudget), fits \(fitsCalls), tiers \(tiersCalls) found \(tiersFound) members \(tiersMembers), make room \(makeRooms)"
+    "profile: spots evaluated \(evaluated), near lists \(nearLists), far lists \(farLists), searches \(searches), nodes \(nodes), out of budget \(outOfBudget), fits \(fitsCalls), tiers \(tiersCalls) found \(tiersFound) members \(tiersMembers), make room \(makeRooms), rows \(rows)"
   }
 }
 
@@ -62,6 +63,8 @@ final class Field {
   private var touching: [Int: [Cand]] = [:]
   private var far: [Int: [Cand]] = [:]
   var evaluated = 0
+  /// What moving a label placed before costs, a pixel (0: nothing).
+  var movePenalty = 0.0
 
   init(_ input: LayoutInput) {
     self.input = input
@@ -106,9 +109,14 @@ final class Field {
     evaluated += 1
     Profile.evaluated += 1
     guard let s = ground.spot(b, i), ground.clearOfTaken(b, s.arrow, s.sx, s.sy, i) else { return nil }
+    var cost = s.cost
+    // A label placed before: the further from where it was, the dearer, so one that must move moves little.
+    if movePenalty > 0, i < input.previous.count, let was = input.previous[i] {
+      cost += movePenalty * hypot(b.midX - Double(was.midX), b.midY - Double(was.midY))
+    }
     return Cand(
       box: b, ext: extent(b, s.arrow, s.sx, s.sy, i), sx: s.sx, sy: s.sy, arrow: s.arrow, tx: ground.tx[i],
-      ty: ground.ty[i], cost: s.cost, form: f)
+      ty: ground.ty[i], cost: cost, form: f)
   }
 
   func cand(_ i: Int, _ f: Int, _ rect: CGRect) -> Cand? { cand(i, f, Box(rect)) }

@@ -95,6 +95,17 @@ enum Fast {
     return hypot(px - (ax + t * dx), py - (ay + t * dy))
   }
 
+  @inline(__always)
+  static func distanceSquared(_ px: Double, _ py: Double, _ ax: Double, _ ay: Double, _ bx: Double, _ by: Double) -> Double {
+    let dx = bx - ax
+    let dy = by - ay
+    let l2 = dx * dx + dy * dy
+    guard l2 > 0 else { return (px - ax) * (px - ax) + (py - ay) * (py - ay) }
+    let t = min(max(((px - ax) * dx + (py - ay) * dy) / l2, 0), 1)
+    let (qx, qy) = (px - (ax + t * dx), py - (ay + t * dy))
+    return qx * qx + qy * qy
+  }
+
   static let steepest = Double(Rules.steepest)
   /// A side whose cosine to the top is under this leans past `steepest` (with the rules' tolerance, a hair looser, so
   /// the exact test below still decides every case near the edge).
@@ -243,8 +254,12 @@ struct Ground {
     }
     if !touching {
       guard leaving != nil, length >= shortest else { return nil }
-      for k in tx.indices where k != i && hypot(tx[k] - topX, ty[k] - topY) > gap * 1.5 {
-        if Fast.distance(tx[k], ty[k], sx, sy, topX, topY) < gap { return nil }
+      let twin = gap * 1.5 * gap * 1.5
+      let near2 = gap * gap
+      for k in tx.indices where k != i {
+        let (dx, dy) = (tx[k] - topX, ty[k] - topY)
+        guard dx * dx + dy * dy > twin else { continue }
+        if Fast.distanceSquared(tx[k], ty[k], sx, sy, topX, topY) < near2 { return nil }
       }
     }
     cost += Double(Rules.Price.covering) * Double(covered(r))

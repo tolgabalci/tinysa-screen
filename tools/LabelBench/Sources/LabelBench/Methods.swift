@@ -8,6 +8,16 @@ enum Methods {
     case "M3": return Solver(.repair, name: name)
     case "M4": return Solver2(name: name)
     case "M5": return Solver2(name: name, engine: .local)
+    case "M7":
+      let m = Solver2(name: name)
+      m.farOnlyFocus = false
+      m.movePenalty = Double(ProcessInfo.processInfo.environment["M7_MOVE"] ?? "") ?? 0.3
+      return m
+    case "M8":
+      let m = Solver2(name: name)
+      m.movePenalty = Double(ProcessInfo.processInfo.environment["M7_MOVE"] ?? "") ?? 0.3
+      m.useRows = true
+      return m
     case "M6":
       let m = Solver2(name: name, engine: .local)
       m.global = true

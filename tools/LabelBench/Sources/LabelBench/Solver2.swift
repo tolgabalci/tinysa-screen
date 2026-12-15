@@ -19,6 +19,12 @@ final class Solver2: LayoutMethod {
   var useTiers = ProcessInfo.processInfo.environment["M_NO_TIERS"] == nil
   var cellsX = Int(ProcessInfo.processInfo.environment["M_CELLX"] ?? "") ?? 6
   var cellsY = Int(ProcessInfo.processInfo.environment["M_CELLY"] ?? "") ?? 4
+  /// Whole-graph spots only for the label a search is for (and members with few near ones).
+  var farOnlyFocus = false
+  /// A run of neighbours whole side by side in one row, however far, before a label is drawn smaller (`row`).
+  var useRows = false
+  var rowAtMost = 12
+  var movePenalty = 0.0
   var moveGain = Double(ProcessInfo.processInfo.environment["M_GAIN"] ?? "") ?? 80
   /// Labels kept at their spot of last time this call.
   var keptNow = Set<Int>()
@@ -47,6 +53,7 @@ final class Solver2: LayoutMethod {
     failed = []
     tiersTried = []
     let field = Field(input)
+    field.movePenalty = movePenalty
     var s = State(field: field)
     // Labels came or went (or began or stopped leaving): the room changed, so labels drawn smaller search again for
     // room to grow. Otherwise only a clean spot with the others where they are is looked for.
@@ -210,6 +217,10 @@ final class Solver2: LayoutMethod {
           grew = true
           continue
         }
+        if useRows, row(around: i, &s) {
+          grew = true
+          continue
+        }
         for f in 1..<c.form {
           if let solved = neighbourhood(i, form: f, &s) {
             for (j, d) in solved { s.placed[j] = d }
@@ -265,6 +276,7 @@ final class Solver2: LayoutMethod {
       return
     }
     if useTiers, crowdTiers(i, &s) { return }
+    if useRows, row(around: i, &s) { return }
     for f in 1..<4 {
       if let c = s.cheapest(i, f) {
         s.placed[i] = c
@@ -324,6 +336,80 @@ final class Solver2: LayoutMethod {
     }
     for (k, m) in members.enumerated() { s.placed[m] = found[k] }
     return true
+  }
+
+  /// Label `i` whole in a row with its nearest neighbours across, whole too, side by side in the order of their peaks
+  /// (so no arrows cross) and centred on them, at the nearest height clean of the labels outside the run: above the
+  /// run's highest peak, else below its lowest, however far. Runs of 2 up to `rowAtMost`, the shortest first, centred
+  /// on the label first. The last resort before a label is drawn smaller.
+  func row(around i: Int, _ s: inout State) -> Bool {
+    let field = s.field
+    let g = field.ground
+    let across = (0..<field.n).sorted { (g.tx[$0], $0) < (g.tx[$1], $1) }
+    guard let at = across.firstIndex(of: i) else { return false }
+    let spacing = g.margin + 1
+    for length in 2...min(rowAtMost, across.count) {
+      var firsts = Array(max(0, at - length + 1)...at).filter { $0 + length <= across.count }
+      firsts.sort { abs(($0 + length / 2) - at) < abs(($1 + length / 2) - at) }
+      for first in firsts {
+        let members = Array(across[first..<(first + length)])
+        let sizes = members.map { field.size($0, 0) }
+        let width = sizes.reduce(0) { $0 + Double($1.width) } + Double(length - 1) * spacing
+        guard width <= g.bounds.w, let h = sizes.map({ Double($0.height) }).max() else { continue }
+        let middle = members.reduce(0) { $0 + g.tx[$1] } / Double(length)
+        let left = min(max(middle - width / 2, g.bounds.x0), g.bounds.x1 - width)
+        let highest = members.map { g.ty[$0] }.min() ?? 0
+        let lowest = members.map { g.ty[$0] }.max() ?? 0
+        var rows: [Double] = []
+        var y = highest - g.gap * 5 - h
+        while y >= g.bounds.y0 - 1e-6 && rows.count < 16 {
+          rows.append(y)
+          y -= h / 4
+        }
+        y = lowest + g.gap * 5
+        while y + h <= g.bounds.y1 + 1e-6 && rows.count < 48 {
+          rows.append(y)
+          y += h / 4
+        }
+        var saved: [Int: Field.Cand] = [:]
+        for m in members {
+          if let c = s.placed[m] { saved[m] = c }
+          s.placed[m] = nil
+        }
+        // Only where that makes the run's labels bigger in all: none was smaller, nothing to gain.
+        let now = members.reduce(0) { $0 + (saved[$1]?.form ?? 4) }
+        if now == 0 {
+          for (m, c) in saved { s.placed[m] = c }
+          continue
+        }
+        let staying = s
+        var found: [Field.Cand]?
+        for top in rows {
+          var x = left
+          var spots: [Field.Cand] = []
+          for (k, m) in members.enumerated() {
+            let size = sizes[k]
+            guard let c = field.cand(m, 0, Box(x: x, y: top, w: Double(size.width), h: Double(size.height))),
+              staying.fits(c, m), spots.allSatisfy({ Field.apart(c, $0, g.margin) })
+            else { break }
+            spots.append(c)
+            x += Double(size.width) + spacing
+          }
+          if spots.count == members.count {
+            found = spots
+            break
+          }
+        }
+        guard let found else {
+          for (m, c) in saved { s.placed[m] = c }
+          continue
+        }
+        for (k, m) in members.enumerated() { s.placed[m] = found[k] }
+        Profile.rows += 1
+        return true
+      }
+    }
+    return false
   }
 
   /// Label `i` at its smallest with the labels around it laid out again, a ring at a time, each in its form or a
@@ -389,7 +475,7 @@ final class Solver2: LayoutMethod {
 
   /// Label `i`'s spots for a search: spread over the room (the cheapest in each cell), clean with the labels not in the
   /// search, cheapest first, its place of last time among them.
-  func domain(_ i: Int, _ f: Int, _ s: State, including now: Field.Cand? = nil) -> [Field.Cand] {
+  func domain(_ i: Int, _ f: Int, _ s: State, including now: Field.Cand? = nil, far wantsFar: Bool = true) -> [Field.Cand] {
     let t0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
     defer { Profile.section["domain (incl. lists)", default: 0] += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - t0 }
     let field = s.field
@@ -428,7 +514,7 @@ final class Solver2: LayoutMethod {
         if full == 3 { break }
       }
     }
-    if farShare > 0 {
+    if farShare > 0, wantsFar || !farOnlyFocus || out.count < 24 {
       let boxes = Set(out.map { (Int64($0.box.x0 * 4) << 32) ^ Int64($0.box.y0 * 4) })
       for c in field.farCands(i, f) {
         guard taken[3].count < farShare else { break }
@@ -491,7 +577,7 @@ final class Solver2: LayoutMethod {
     defer { for (m, c) in saved { s.placed[m] = c } }
     var domains: [[Field.Cand]] = []
     for m in members {
-      let d = domain(m, forms[m]!, s, including: saved[m])
+      let d = domain(m, forms[m]!, s, including: saved[m], far: m == members[0])
       if d.isEmpty {
         stats.failed += 1
         failed.insert(key)
