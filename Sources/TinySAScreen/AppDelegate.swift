@@ -233,6 +233,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     gifs = GIFController(recorder: session.recorder, window: window, view: view)
     // Where the window's labels are, for GIFs and the editor's preview to start from (`LabelPlaces`).
     view.labelsNoted = { [session] in session.recorder.noteLabels($0) }
+    // A label near the top with no room to show whole: the Ref level hold raises the level a division for it.
+    view.labelRoom = { [referenceHold] in referenceHold.labelsPlaced($0) }
     gifs.drainFrames = { [session] in session.drainFrames() }
     let bandMenu = NSApp.mainMenu?.items.first { $0.submenu?.title == "Band" }?.submenu
     bands = BandController(session: session, view: view, window: window, menuBarMenu: bandMenu)
