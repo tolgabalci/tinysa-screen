@@ -937,6 +937,8 @@ final class MCPServer: @unchecked Sendable {
       let peakRule = asked.rule(over: Preferences.peakRule())
       let listed: [[String: Any]] = sweeps.map { sweep in
         var one: [String: Any] = ["n": sweep.n ?? 0, "t0": sweep.t0 ?? 0, "t1": sweep.t1 ?? 0]
+        // Read from its picture, its read held back while the Mac was behind the drawing: coarser levels.
+        if sweep.source == "screen" { one["source"] = "screen" }
         let own = sweep.sweep ?? span
         if let values = sweep.levels, let top = values.indices.max(by: { values[$0] < values[$1] }) {
           var max: [String: Any] = ["level": values[top]]
@@ -949,6 +951,7 @@ final class MCPServer: @unchecked Sendable {
         return one
       }
       var structured: [String: Any] = ["sweeps": listed, "missed": ended?.missed ?? 0, "from": "data"]
+      if let unread = ended?.unread, unread > 0 { structured["unread"] = unread }
       if let span { structured.merge(Self.flat(span)) { a, _ in a } }
       if let note = ended?.note { structured["note"] = note }
       let text =
@@ -958,6 +961,7 @@ final class MCPServer: @unchecked Sendable {
           guard let max = one["max"] as? [String: Any], let level = max["level"] as? Double else { return nil }
           return String(format: "\n%d: highest %.1f dBm", one["n"] as? Int ?? 0, PeakHold.unsignedZero(level, decimals: 1))
             + ((max["frequency"] as? Int64).map { String(format: " at %.3f MHz", Double($0) / 1e6) } ?? "")
+            + (one["source"] as? String == "screen" ? " (from the screen)" : "")
         }.joined()
       return ["content": [["type": "text", "text": text]], "structuredContent": structured, "isError": sweeps.isEmpty]
     default:

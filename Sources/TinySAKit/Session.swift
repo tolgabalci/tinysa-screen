@@ -1336,7 +1336,9 @@ public final class Session {
             // after it wasn't seen (the Mac held up, two sweeps' drawings read in one go), so each sweep has its own
             // and the peak hold sees every one. Up to 1.7 the two shared a picture and a burst in the first got no
             // label.
-            if frameDue != nil { recordFrame() }
+            if frameDue != nil {
+              recordFrame(ofDrawing: before, endedAt: pause.isFinite ? now.addingTimeInterval(-pause) : nil)
+            }
             betweenTimed(now)
             // How long sweeps measure: from a sweep's drawing's end to the next one's start (none with a capture
             // between them, which the next sweep waits for; none read back to back, behind or after a pause inside
@@ -1734,10 +1736,17 @@ public final class Session {
   private func recordFrameWhenDrawn() {
     guard let frameDue else { return }
     let now = Date()
-    if now.timeIntervalSince(lastChange) >= 0.1 || now.timeIntervalSince(frameDue) >= 0.5 { recordFrame() }
+    if now.timeIntervalSince(lastChange) >= 0.1 {
+      recordFrame(ofDrawing: mode == .stream ? bursts.started : nil, endedAt: lastRegionAt)  // just drawn, whole
+    } else if now.timeIntervalSince(frameDue) >= 0.5 {
+      recordFrame()
+    }
   }
 
-  private func recordFrame() {
+  /// `drawing`: the frame shows that drawing whole (`Bursts.started`'s numbers, as reads over the live screen give
+  /// their sweep), kept as its sweep's own picture, with when its last region came (`endedAt`, as reads time their
+  /// sweeps), not when a busy Mac got round to the picture.
+  private func recordFrame(ofDrawing drawing: Int? = nil, endedAt: Date? = nil) {
     frameDue = nil
     guard let screen else { return }
     // The live screen just back after a pause: the copy is the screen as last seen with what's drawn since, until the
@@ -1755,8 +1764,24 @@ public final class Session {
         )
       }
     }
+    if let drawing, drawing > 0, !snapshot.levelsMayBeStale {
+      lock.locked {
+        sweepPictures[drawing] = (snapshot, endedAt ?? Date())
+        sweepPictures = sweepPictures.filter { $0.key > drawing - Self.sweepPicturesKept }
+      }
+    }
     took(snapshot, at: Date())
   }
+
+  /// Each sweep's own picture over the live screen, by its drawing's number, the latest `sweepPicturesKept`: a read
+  /// held back (the Mac behind the drawing, `inTime`) leaves its sweep unread, and a program reading every sweep gets
+  /// that sweep's levels from its picture instead (`Automation`'s `trace`).
+  private var sweepPictures: [Int: (snapshot: Snapshot, time: Date)] = [:]
+  static let sweepPicturesKept = 64
+
+  /// The picture of a sweep drawn over the live screen, by the number reads give it (`ConsoleRun.Sent.sweep`), while
+  /// it's among the latest kept, and when its drawing ended.
+  public func picture(ofSweep sweep: Int) -> (snapshot: Snapshot, time: Date)? { lock.locked { sweepPictures[sweep] } }
 
   /// Until when the copy of the screen may be stale (`recordFrame`): set as the live screen comes back after a pause
   /// (`resumeStream`), and cleared as a whole capture lands on the copy (`copyStaleLongest` at most).

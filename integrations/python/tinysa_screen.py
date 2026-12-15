@@ -433,9 +433,19 @@ def error_for(reply: dict) -> Error:
     return ERRORS.get(reply.get('code'), Error)(reply)
 
 
-Sweep = collections.namedtuple('Sweep', 'n t0 t1 levels')
+Sweep = collections.namedtuple('Sweep', 'n t0 t1 levels source', defaults=('data',))
 Sweep.__doc__ = """One sweep's levels (dBm, one a point) and when it ran: t0 when it started, t1 when it was done (the Mac's
-time, seconds since 1970). n counts the sweeps this generator read."""
+time, seconds since 1970). n counts the sweeps this generator read. source is 'data' for levels the analyzer gave, or
+'screen' for a sweep whose read was held back while the Mac was behind the drawing (a `trace` event's "source"): its
+levels read from its own picture, coarser. `Sweep.of(event)` makes one from a `trace`'s sweep event."""
+
+
+def _sweep_of(event: dict) -> 'Sweep':
+    return Sweep(event.get('n'), event.get('t0'), event.get('t1'), event.get('levels') or [],
+                 event.get('source') or 'data')
+
+
+Sweep.of = staticmethod(_sweep_of)
 
 
 def find_cli() -> str:

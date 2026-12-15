@@ -169,12 +169,12 @@ given while its `labels` are still `"reading"`.
 | `person.keeps`, `person.released` | The person kept the analyzer to themselves (Keep the tinySA to Myself), or let go. |
 | `person.recording`, `person.recording-ended` | The person started or stopped recording. A session made before the recording began goes on; one made since waits. |
 | `analyzer.gone` | The picture stopped. `reason`: `usb` (unplugged, switched off), `lent`, `in-use`, `not-answering`, `feeder-quiet`, `other`. The window's words are in `note`. |
-| `analyzer.back` | The picture is back: `source`, and the span (`sweep`) when the screen's labels read within 1.5 s. |
+| `analyzer.back` | The picture is back: `source`, and the span (`sweep`) as the screen's labels read, the event waiting for them. |
 | `peak.appeared`, `peak.rose`, `peak.left` | A peak you follow (`peaks` with `follow` and `events`), with its `key` and the following request's `ref`. |
 | `peaks.changed` | The held peaks you follow (`follow` without `events`). Until the screen's labels are first read it has no `peaks`, as they're unknown, and says `"labels": "reading"`, or `"unreadable"` while they can't be read (a menu over them, say), each time that changes. |
 | `peaks.ended` | A follow with `seconds` is over: nothing more comes of it. |
-| `sweep` | A sweep of a `trace` you asked for: its `n`, `t0` and `t1`, its `levels`, and with `peaks` the peaks held from them. |
-| `sweeps.ended` | The `trace` is over: how many sweeps, and how many went by unread (`missed`); with `code` and `note` when it failed before its first sweep. |
+| `sweep` | A sweep of a `trace` you asked for: its `n`, `t0` and `t1`, its `levels`, and with `peaks` the peaks held from them. With `"source": "screen"`, its levels come from its picture, as its read was held back while the Mac was behind the drawing (`unread`: how many so far). |
+| `sweeps.ended` | The `trace` is over: how many sweeps, how many of them came from the screen (`unread`), and how many went by unread (`missed`); with `code` and `note` when it failed before its first sweep. |
 | `sweeps.dropped` | The program didn't take its sweeps in time (ten minutes' worth waiting): the oldest dropped, how many in `dropped`, the latest kept. |
 | `session.closed` | The session's last line (see [Ending](#ending)). |
 

@@ -640,6 +640,17 @@ public final class Automation: @unchecked Sendable {
     return last
   }
 
+  /// A stream's held peaks, as its sweep events give them.
+  private static func peakReadings(_ hold: LevelHold, _ stream: Tracing) -> [PeakReading] {
+    hold.peaks(count: stream.count, rule: stream.rule).enumerated().map { rank, peak in
+      // From the levels themselves: to a hundredth of a dB, as the analyzer gives them.
+      var reading = PeakReading(frequency: peak.frequency ?? 0, level: (peak.level * 100).rounded() / 100)
+      reading.number = rank + 1
+      reading.at = Self.seconds(peak.at)
+      return reading
+    }
+  }
+
   /// A sweep stream's state: what it asked for, its count, its peaks held from the levels.
   private final class Tracing: @unchecked Sendable {
     let request: ControlRequest
@@ -668,9 +679,11 @@ public final class Automation: @unchecked Sendable {
     let end = request.seconds.map { Date().addingTimeInterval($0) }
     var n = 0
     var missed = 0
+    var fromScreen = 0
     var lastSweep: Int?
     var span = session.spanRead?.span
     var problem: ControlReply?
+    var scales = ScreenScales()
     while !cancelled(), request.sweeps.map({ n < $0 }) ?? true, end.map({ Date() < $0 }) ?? true {
       if span == nil, case .success(let run) = session.console(["sweep"]), let reply = run.sent.first?.reply {
         span = SweepRange(reply: reply)
@@ -684,13 +697,49 @@ public final class Automation: @unchecked Sendable {
             run.stopped?.reason ?? "Couldn't read the tinySA's sweep.", code: run.stopped?.code ?? .failed)
           break
         }
-        n += 1
         let read = run.sent[1]
+        if let known = session.spanRead?.span { span = known }  // a span the program set meanwhile, read back
+        // Sweeps between this read and the one before went by unread: the read held back while the Mac was behind
+        // the drawing, as it would cut the next sweep, and the analyzer keeps only its latest sweep's levels. Each one's
+        // levels from its own picture instead (the live trace, Trace 1's), marked as the screen's, so none is lost;
+        // missed only when its picture is gone too.
         if let sweep = read.sweep {
-          if let lastSweep, sweep > lastSweep + 1 { missed += sweep - lastSweep - 1 }
+          if let lastSweep, sweep > lastSweep + 1 {
+            for unread in (lastSweep + 1)..<sweep {
+              guard array == 2, request.sweeps.map({ n < $0 - 1 }) ?? true,
+                let picture = session.picture(ofSweep: unread),
+                let screenLevels = scales.levels(on: picture.snapshot, points: levels.count)
+              else {
+                missed += 1
+                continue
+              }
+              n += 1
+              fromScreen += 1
+              var line = ControlReply(ok: true)
+              line.event = "sweep"
+              line.ref = request.ref
+              line.n = n
+              line.source = "screen"
+              let ended = picture.time  // its drawing's end, as reads time theirs
+              line.t0 = session.picture(ofSweep: unread - 1).map { Self.seconds($0.time) }  // as the one before ended
+              line.t1 = Self.seconds(ended)
+              line.sweep = span.map { SweepRange(start: $0.start, stop: $0.stop, points: screenLevels.count) }
+              line.levels = screenLevels
+              line.missed = missed
+              line.unread = fromScreen
+              if var hold = stream.hold {
+                hold.span = line.sweep
+                hold.add(screenLevels, at: ended)
+                stream.hold = hold
+                line.peaks = Self.peakReadings(hold, stream)
+                line.from = "screen"
+              }
+              if !send(line) { return .failure("Cancelled", code: .cancelled) }
+            }
+          }
           lastSweep = sweep
         }
-        if let known = session.spanRead?.span { span = known }  // a span the program set meanwhile, read back
+        n += 1
         var line = ControlReply(ok: true)
         line.event = "sweep"
         line.ref = request.ref
@@ -703,17 +752,12 @@ public final class Automation: @unchecked Sendable {
         line.sweep = span.map { SweepRange(start: $0.start, stop: $0.stop, points: levels.count) }
         line.levels = levels
         line.missed = missed
+        if fromScreen > 0 { line.unread = fromScreen }
         if var hold = stream.hold {
           hold.span = line.sweep
           hold.add(levels, at: timing.t1)
           stream.hold = hold
-          line.peaks = hold.peaks(count: stream.count, rule: stream.rule).enumerated().map { rank, peak in
-            // From the levels themselves: to a hundredth of a dB, as the analyzer gives them.
-            var reading = PeakReading(frequency: peak.frequency ?? 0, level: (peak.level * 100).rounded() / 100)
-            reading.number = rank + 1
-            reading.at = Self.seconds(peak.at)
-            return reading
-          }
+          line.peaks = Self.peakReadings(hold, stream)
           line.from = "data"
         }
         if !send(line) { return .failure("Cancelled", code: .cancelled) }
@@ -726,6 +770,7 @@ public final class Automation: @unchecked Sendable {
     last.ref = request.ref
     last.n = n
     last.missed = missed
+    if fromScreen > 0 { last.unread = fromScreen }  // of the n, those from the screen
     if let problem {
       last.note = problem.error
       last.code = problem.code
@@ -3382,6 +3427,49 @@ public struct PictureWatch: Sendable {
     event.note = status.note
     event.reason = status.why ?? "other"
     return event
+  }
+}
+
+/// A sweep's levels from its picture: the live trace's row in each column of the graph, through the scale its labels
+/// say (read before, kept by their print, or read now), at the analyzer's points (each the column nearest it), a gap
+/// in the trace filled from the columns beside it. Nil without a graph, its labels or a trace drawn.
+struct ScreenScales {
+  private var scales: [Int: GraphScale] = [:]
+
+  mutating func levels(on screen: Snapshot, points: Int) -> [Double]? {
+    guard points > 1, ScreenState.of(screen) == .graph, let graph = Graph.find(on: screen) else { return nil }
+    let print = graph.labelPrint(on: screen)
+    var scale = scales[print]
+    if scale == nil {
+      scale = (LabelCache.enabled ? LabelCache.shared.scale(for: print) : nil) ?? GraphScale.read(graph, on: screen)
+      if let scale { scales[print] = scale }
+    }
+    guard let scale else { return nil }
+    return Self.levels(rows: graph.traceRows(on: screen), scale: scale, points: points)
+  }
+
+  /// `rows`: the trace's row in each column of the graph (nil where none is drawn).
+  static func levels(rows: [Int?], scale: GraphScale, points: Int) -> [Double]? {
+    let known = rows.indices.filter { rows[$0] != nil }
+    guard !known.isEmpty, points > 1 else { return nil }
+    func row(at column: Int) -> Double {
+      if let row = rows[column] { return Double(row) }
+      let before = known.last { $0 < column }
+      let after = known.first { $0 > column }
+      switch (before, after) {
+      case let (b?, a?):
+        let f = Double(column - b) / Double(a - b)
+        return Double(rows[b]!) * (1 - f) + Double(rows[a]!) * f
+      case let (b?, nil): return Double(rows[b]!)
+      case let (nil, a?): return Double(rows[a]!)
+      default: return 0
+      }
+    }
+    let last = rows.count - 1
+    return (0..<points).map { i in
+      let column = Int((Double(i) * Double(last) / Double(points - 1)).rounded())
+      return (scale.level(atRow: row(at: column)) * 100).rounded() / 100
+    }
   }
 }
 

@@ -305,3 +305,27 @@ final class SweepAccountingTests: XCTestCase {
     XCTAssertEqual(few.count, 2_400, "up to 2,500 kept as they are")
   }
 }
+
+/// A sweep read from its picture (`ScreenScales`), for a program reading every sweep when a read was held back.
+final class ScreenLevelsTests: XCTestCase {
+  /// The trace's row in each column through the labels' scale, at the analyzer's points, a gap filled from the columns
+  /// beside it.
+  func testASweepsLevelsFromItsPicture() throws {
+    let scale = GraphScale(level0: 0, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000)
+    let rows: [Int?] = [24, nil, 48, 48, 240]
+    let levels = try XCTUnwrap(ScreenScales.levels(rows: rows, scale: scale, points: 5))
+    XCTAssertEqual(levels, [-10, -15, -20, -20, -100])
+    XCTAssertEqual(try XCTUnwrap(ScreenScales.levels(rows: rows, scale: scale, points: 3)), [-10, -20, -100])
+    XCTAssertNil(ScreenScales.levels(rows: [nil, nil], scale: scale, points: 3), "no trace drawn")
+  }
+
+  /// On a real tinySA's screen: its strongest level where the screen shows it.
+  func testTheLevelsOfARealScreen() throws {
+    let screen = try Fixture.screen("screen-915-burst.png")  // the big waterfall: 18 rows a division
+    let graph = try XCTUnwrap(Graph.find(on: screen))
+    let scale = GraphScale(level0: 10, perRow: -10.0 / 18, start: 902_000_000, stop: 928_000_000)  // its labels
+    let levels = try XCTUnwrap(ScreenScales.levels(rows: graph.traceRows(on: screen), scale: scale, points: 450))
+    XCTAssertEqual(levels.count, 450)
+    XCTAssertEqual(try XCTUnwrap(levels.max()), -23.2, accuracy: 1, "the peak the hold reads there")
+  }
+}

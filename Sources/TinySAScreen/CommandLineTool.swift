@@ -1237,6 +1237,7 @@ enum CommandLineTool {
               + peaks.map { String(format: "%.3f MHz %.1f ", Double($0.frequency) / 1e6, $0.level) + unit }
               .joined(separator: ", ")
           }
+          if line.source == "screen" { words += "   (from the screen)" }
           if let missed = line.missed, missed > 0 { words += "   (\(missed) missed so far)" }
           print(words)
         }

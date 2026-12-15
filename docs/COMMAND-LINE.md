@@ -232,8 +232,12 @@ tinysa-screen trace --peaks --json
 The CSV has a line a sweep: its number, t0, t1, then the levels. With `--peaks`, each sweep comes with the peaks held
 from its levels, judged as the screen's are (`--count`, `--min-height`, `--relative-height`).
 
-With the window open the analyzer sweeps on, and every sweep shows in the window. `missed` counts any sweep that went
-by unread. `--trace 0|1|2` chooses the analyzer's array: `data 2` (the default) is the live trace, `data 1` Trace 2,
+With the window open the analyzer sweeps on, and every sweep shows in the window. When the Mac falls behind the
+analyzer's drawing, a sweep's read would cut the next sweep, and the analyzer keeps only its latest sweep's levels, so
+that sweep's levels come from its own picture instead: `"source": "screen"` in its JSON line, "(from the screen)" in
+the words, one level a point from the graph's pixel columns, coarser than `data 2`'s. `unread` counts those so far,
+and `sweeps.ended` says how many there were. `missed` counts any sweep whose picture was gone too, so it went by
+unread. `--trace 0|1|2` chooses the analyzer's array: `data 2` (the default) is the live trace, `data 1` Trace 2,
 the green one (Max Decay as recommended, read whether it's shown or hidden), `data 0` Trace 4. While the app's Peaks
 shows tinySA Markers, Trace 2 holds their peaks in Max Hold, each level kept the Peak hold time after the live trace
 last reached it, so `data 1` reads that, and Max Decay is on Trace 3, which no `data` reads. While a program has a
