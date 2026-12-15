@@ -63,10 +63,10 @@ public enum PeakLabels {
 
     /// Whether a label at `rect`, its arrow from `start` to `top` if it has one, keeps clear of this, `margin` apart.
     func clear(of rect: CGRect, start: CGPoint?, top: CGPoint, margin: CGFloat) -> Bool {
-      if self.rect.insetBy(dx: -margin, dy: -margin).intersects(rect) { return false }
-      if let arrow, PeakLabels.crosses(arrow.from, arrow.to, rect.insetBy(dx: -margin / 2, dy: -margin / 2)) { return false }
+      if self.rect.grown(by: margin).meets(rect) { return false }
+      if let arrow, PeakLabels.crosses(arrow.from, arrow.to, rect.grown(by: margin / 2)) { return false }
       if let start {
-        if PeakLabels.crosses(start, top, self.rect.insetBy(dx: -margin / 2, dy: -margin / 2)) { return false }
+        if PeakLabels.crosses(start, top, self.rect.grown(by: margin / 2)) { return false }
         if let arrow, PeakLabels.intersects(start, top, arrow.from, arrow.to) { return false }
         for run in line {
           for (a, b) in zip(run, run.dropFirst()) where PeakLabels.intersects(start, top, a, b) { return false }
@@ -501,7 +501,7 @@ public enum PeakLabels {
     }
     guard !back.isEmpty || placed.contains(where: { $0.place.arrowStart != nil }) else { return placed }
     func apart(_ a: Int, _ p: Spot, _ b: Int, _ q: Spot) -> Bool {
-      !p.rect.insetBy(dx: -margin, dy: -margin).intersects(q.rect)
+      !p.rect.grown(by: margin).meets(q.rect)
         && Layout.apart(p, tops[a], q, tops[b], margin: margin, corners: cornersAllowed)
     }
     func layout(_ i: Int) -> Spot { Spot(rect: placed[i].place.rect, start: placed[i].place.arrowStart, cost: 0) }
@@ -540,8 +540,9 @@ public enum PeakLabels {
       let here =
         Self.spot(out[i].place.rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others)?.cost
         ?? .infinity
-      let home = Self.spots(i, size: size, tops: tops, within: bounds, gap: gap, line: line, others: others).all
-        .filter { $0.start == nil && $0.cost < here }
+      let home = Self.spots(
+        i, size: size, tops: tops, within: bounds, gap: gap, line: line, others: others, byPeak: true
+      ).all.filter { $0.start == nil && $0.cost < here }
       for spot in home {
         let clear = (0..<count).allSatisfy { j in
           j == i || out[j].place.rect == .zero
@@ -1090,7 +1091,11 @@ public enum PeakLabels {
   struct Layout {
     let tops: [CGPoint]
     let gap: CGFloat
-    var chosen: [Spot?]
+    var chosen: [Spot?] {
+      didSet { reaches = chosen.indices.map { i in chosen[i].map { Reach($0, tops[i], margin: margin) } } }
+    }
+    /// Each chosen label's reach (`Reach`), kept with `chosen`: a spot whose reach meets none of them is apart from all.
+    private(set) var reaches: [Reach?]
     /// Labels leaving, still on the screen: taken space, kept clear of as of the labels chosen.
     var taken: [Taken] = []
 
@@ -1098,10 +1103,34 @@ public enum PeakLabels {
       self.tops = tops
       self.gap = gap
       chosen = Array(repeating: nil, count: count)
+      reaches = Array(repeating: nil, count: count)
     }
 
     /// The room kept between two labels, and between a label and another's arrow.
     var margin: CGFloat { max(1, gap / 2) }
+
+    /// A spot's box and its arrow to its peak's top together, a margin wider on every side. Two spots whose reaches
+    /// don't meet are apart (`apart`): their boxes are more than a margin apart, neither's arrow comes within half a
+    /// margin of the other's box, and the arrows can't cross. Only a quick test before `apart`: it never decides
+    /// otherwise.
+    struct Reach {
+      let minX: CGFloat, minY: CGFloat, maxX: CGFloat, maxY: CGFloat
+
+      init(_ spot: Spot, _ top: CGPoint, margin: CGFloat) {
+        var (x0, y0, x1, y1) = (spot.rect.lowX, spot.rect.lowY, spot.rect.highX, spot.rect.highY)
+        if let start = spot.start {
+          x0 = min(x0, start.x, top.x)
+          y0 = min(y0, start.y, top.y)
+          x1 = max(x1, start.x, top.x)
+          y1 = max(y1, start.y, top.y)
+        }
+        (minX, minY, maxX, maxY) = (x0 - margin, y0 - margin, x1 + margin, y1 + margin)
+      }
+
+      func meets(_ other: Reach) -> Bool {
+        !(maxX < other.minX || other.maxX < minX || maxY < other.minY || other.maxY < minY)
+      }
+    }
 
     /// Puts label `i` at its cheapest spot clear of those placed, and says what it cost. With none clear, the
     /// cheapest clear of the other labels at least, priced high so that any spot clear later replaces it.
@@ -1123,8 +1152,9 @@ public enum PeakLabels {
     /// Clear of every other label placed and its arrow, its own arrow behind no label and across no arrow.
     func fits(_ spot: Spot, for i: Int) -> Bool {
       guard clearOfTaken(spot, for: i) else { return false }
+      let reach = Reach(spot, tops[i], margin: margin)
       for j in chosen.indices where j != i {
-        guard let other = chosen[j] else { continue }
+        guard let other = chosen[j], let near = reaches[j], reach.meets(near) else { continue }
         if !Self.apart(spot, tops[i], other, tops[j], margin: margin) { return false }
       }
       return true
@@ -1137,7 +1167,7 @@ public enum PeakLabels {
     func clearOfLabels(_ spot: Spot, for i: Int) -> Bool {
       guard clearOfTaken(spot, for: i) else { return false }
       for j in chosen.indices where j != i {
-        if let other = chosen[j], spot.rect.intersects(other.rect) { return false }
+        if let other = chosen[j], spot.rect.meets(other.rect) { return false }
       }
       return true
     }
@@ -1150,12 +1180,12 @@ public enum PeakLabels {
       func runsUnder(_ p: CGPoint, _ q: CGPoint, _ box: CGRect, _ corners: Bool) -> Bool {
         crosses(p, q, box) && !(corners && PeakLabels.throughCorner(p, q, box))
       }
-      if a.rect.insetBy(dx: -margin, dy: -margin).intersects(b.rect) { return false }
-      if let start = b.start, runsUnder(start, bTop, a.rect.insetBy(dx: -margin / 2, dy: -margin / 2), corners) {
+      if a.rect.grown(by: margin).meets(b.rect) { return false }
+      if let start = b.start, runsUnder(start, bTop, a.rect.grown(by: margin / 2), corners) {
         return false
       }
       if let start = a.start {
-        if runsUnder(start, aTop, b.rect.insetBy(dx: -margin / 2, dy: -margin / 2), corners) { return false }
+        if runsUnder(start, aTop, b.rect.grown(by: margin / 2), corners) { return false }
         if let other = b.start, intersects(start, aTop, other, bTop) { return false }
       }
       return true
@@ -1169,7 +1199,10 @@ public enum PeakLabels {
         for i in labels {
           guard let current = chosen[i] else { continue }
           chosen[i] = nil
-          if let spot = spots[i].first(where: { fits($0, for: i) }), spot.cost < current.cost - 0.01 {
+          // The first that fits, looked for only among those cheaper than its spot now: the spots are cheapest first,
+          // so the first that fits past them costs as much at least, and is never taken.
+          let under = current.cost - 0.01
+          if let spot = spots[i].first(where: { $0.cost >= under || fits($0, for: i) }), spot.cost < under {
             chosen[i] = spot
             better = true
           } else {
@@ -1307,13 +1340,45 @@ public enum PeakLabels {
       }
       let before = chosen
       for i in group { chosen[i] = nil }
-      struct Partial {
-        var spots: [Spot] = []
-        /// Each spot's box and arrow together, a margin wider: two spots whose extents don't meet are apart.
-        var extents: [CGRect] = []
-        var right: [CGFloat]
-        var cost: CGFloat = 0
+      /// A label's spot in an arrangement, and the spot of the label before it there (`parent`, -1 for none): the
+      /// arrangements share what they have in common, so growing one copies nothing.
+      struct Node {
+        let spot: Spot
+        let top: CGPoint
+        /// Its box and arrow together, a margin wider: two spots whose extents don't meet are apart.
+        let extent: Edges
+        let parent: Int
       }
+      /// A rectangle's edges, to tell whether two meet without a call into CoreGraphics for each (as `intersects`:
+      /// rectangles that only touch don't meet).
+      struct Edges {
+        let minX: CGFloat, minY: CGFloat, maxX: CGFloat, maxY: CGFloat
+        init(_ rect: CGRect) { (minX, minY, maxX, maxY) = (rect.minX, rect.minY, rect.maxX, rect.maxY) }
+        func meets(_ other: Edges) -> Bool {
+          minX < other.maxX && other.minX < maxX && minY < other.maxY && other.minY < maxY
+        }
+      }
+      struct Partial {
+        /// Its last label's node, -1 for none yet.
+        var last = -1
+        var count = 0
+        /// The right edge of each tier's labels so far.
+        var right: (CGFloat, CGFloat, CGFloat) = (-.infinity, -.infinity, -.infinity)
+        var cost: CGFloat = 0
+
+        subscript(tier tier: Int) -> CGFloat {
+          get { tier == 0 ? right.0 : tier == 1 ? right.1 : right.2 }
+          set {
+            switch tier {
+            case 0: right.0 = newValue
+            case 1: right.1 = newValue
+            default: right.2 = newValue
+            }
+          }
+        }
+      }
+      assert(Self.tiersAtMost <= 3, "Partial keeps three tiers' right edges")
+      var nodes: [Node] = []
       func extent(_ spot: Spot, _ i: Int) -> CGRect {
         var box = spot.rect
         if let start = spot.start {
@@ -1338,8 +1403,9 @@ public enum PeakLabels {
       var foundAt: Int?
       for (s, start) in starts.enumerated() {
         if let foundAt, s > foundAt + 3 { break }
-        var beam = [Partial(right: Array(repeating: -.infinity, count: tierCount))]
-        for (n, i) in across.enumerated() {
+        nodes.removeAll(keepingCapacity: true)
+        var beam = [Partial()]
+        for i in across {
           let size = sizes[i]
           let ideal = min(max(tops[i].x - size.width / 2, bounds.minX), bounds.maxX - size.width)
           let shifts = (1...6).flatMap { k in [CGFloat(k) * size.width / 4, -CGFloat(k) * size.width / 4] }
@@ -1350,24 +1416,31 @@ public enum PeakLabels {
               guard y >= bounds.minY - 1e-6, y + size.height <= bounds.maxY + 1e-6 else { continue }
               // Over or under its peak, or shifted either way up to a width and a half, its arrow leaning, so the
               // tiers' arrows find their way between the labels: right of those before it in its tier.
-              let first = partial.right[tier] + spacing
+              let first = partial[tier: tier] + spacing
               var xs = [max(ideal, first)]
               for d in shifts where ideal + d >= first { xs.append(ideal + d) }
               for x in xs where x >= bounds.minX - 1e-6 && x + size.width <= bounds.maxX + 1e-6 {
                 guard let spot = clean(i, CGRect(x: x, y: y, width: size.width, height: size.height)),
                   partial.cost + spot.cost < best?.cost ?? .infinity
                 else { continue }
-                let reach = extent(spot, i)
-                guard
-                  (0..<n).allSatisfy({ k in
-                    !reach.intersects(partial.extents[k])
-                      || Self.apart(spot, tops[i], partial.spots[k], tops[across[k]], margin: margin)
-                  })
-                else { continue }
+                let reach = Edges(extent(spot, i))
+                // Apart from every label before it in the arrangement.
+                var node = partial.last
+                var clear = true
+                while node >= 0 {
+                  let other = nodes[node]
+                  if reach.meets(other.extent), !Self.apart(spot, tops[i], other.spot, other.top, margin: margin) {
+                    clear = false
+                    break
+                  }
+                  node = other.parent
+                }
+                guard clear else { continue }
+                nodes.append(Node(spot: spot, top: tops[i], extent: reach, parent: partial.last))
                 var grown = partial
-                grown.spots.append(spot)
-                grown.extents.append(reach)
-                grown.right[tier] = spot.rect.maxX
+                grown.last = nodes.count - 1
+                grown.count += 1
+                grown[tier: tier] = spot.rect.maxX
                 grown.cost += spot.cost
                 next.append(grown)
               }
@@ -1376,8 +1449,14 @@ public enum PeakLabels {
           beam = Array(next.sorted { $0.cost < $1.cost }.prefix(Self.tiersKept))
           if beam.isEmpty { break }
         }
-        if let found = beam.first, found.spots.count == across.count, found.cost < best?.cost ?? .infinity {
-          best = (found.cost, found.spots)
+        if let found = beam.first, found.count == across.count, found.cost < best?.cost ?? .infinity {
+          var spots: [Spot] = []
+          var node = found.last
+          while node >= 0 {
+            spots.append(nodes[node].spot)
+            node = nodes[node].parent
+          }
+          best = (found.cost, spots.reversed())
           if foundAt == nil { foundAt = s }
         }
       }
@@ -1418,9 +1497,10 @@ public enum PeakLabels {
   /// The spots for label `i`, cheapest first: each inside the graph, over no peak's top, priced by where it is from
   /// the peak (right above it, centred, costs nothing) and how much of the held line it covers. `was`: its place
   /// last time, cheaper by what staying is worth.
+  /// `byPeak`: only the spots right by its peak, with no arrow, the same as the others' leaving them out.
   static func spots(
     _ i: Int, size: CGSize, tops: [CGPoint], within bounds: CGRect, gap: CGFloat, line: Line, was: CGRect? = nil,
-    others: [CGPoint] = [], deepest: CGFloat = .infinity
+    others: [CGPoint] = [], deepest: CGFloat = .infinity, byPeak: Bool = false
   ) -> (all: [Spot], kept: Spot?) {
     let top = tops[i]
     let (width, height) = (size.width, size.height)
@@ -1436,7 +1516,8 @@ public enum PeakLabels {
     func consider(_ rect: CGRect) {
       guard seen.insert(key(rect)).inserted else { return }
       if let spot = Self.spot(
-        rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others, deepest: deepest)
+        rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others, deepest: deepest,
+        byPeak: byPeak)
       {
         spots.append(spot)
       }
@@ -1447,7 +1528,8 @@ public enum PeakLabels {
       let rect = CGRect(x: was.midX - width / 2, y: was.midY - height / 2, width: width, height: height)
       seen.insert(key(rect))
       if var spot = Self.spot(
-        rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others, deepest: deepest)
+        rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others, deepest: deepest,
+        byPeak: byPeak)
       {
         spot.cost -= Price.staying
         spots.append(spot)
@@ -1494,9 +1576,9 @@ public enum PeakLabels {
         }
       }
     }
-    // Below, last: under its top, far enough for an arrow.
+    // Below, last: under its top, far enough for an arrow (never right by it).
     var below = top.y + shortest
-    while below + height <= bounds.maxY + 1e-6, below <= top.y + deepest + 1e-6 {
+    while !byPeak, below + height <= bounds.maxY + 1e-6, below <= top.y + deepest + 1e-6 {
       for centre in centres {
         consider(CGRect(x: centre - width / 2, y: below, width: width, height: height))
       }
@@ -1509,28 +1591,46 @@ public enum PeakLabels {
 
   /// The spot `rect` for label `i`, priced; nil where it can't go: outside the graph, over a peak's top (with a label
   /// or without, `others`), too far from its peak to be its own and too near for an arrow, or its arrow by another
-  /// peak's top.
+  /// peak's top. `byPeak`: nil too where it would need an arrow.
   static func spot(
     _ rect: CGRect, for i: Int, tops: [CGPoint], within bounds: CGRect, gap: CGFloat, line: Line,
-    others: [CGPoint] = [], deepest: CGFloat = .infinity
+    others: [CGPoint] = [], deepest: CGFloat = .infinity, byPeak: Bool = false
   ) -> Spot? {
-    guard rect.minX >= bounds.minX - 1e-6, rect.maxX <= bounds.maxX + 1e-6, rect.minY >= bounds.minY - 1e-6,
-      rect.maxY <= bounds.maxY + 1e-6
+    // The box's edges, read once.
+    let (minX, minY, maxX, maxY) = (rect.lowX, rect.lowY, rect.highX, rect.highY)
+    guard minX >= bounds.minX - 1e-6, maxX <= bounds.maxX + 1e-6, minY >= bounds.minY - 1e-6,
+      maxY <= bounds.maxY + 1e-6
     else { return nil }
+    if byPeak {
+      // Where it can't be right by its peak, by the same tests as below, before the rest's work.
+      let top = tops[i]
+      let near = gap * 2.5
+      if maxY <= top.y - gap + 0.5 {
+        guard top.x >= minX + gap && top.x <= maxX - gap, maxY >= top.y - near else { return nil }
+      } else if minY >= top.y + gap - 0.5 {
+        return nil
+      } else {
+        let across = top.x < minX ? minX - top.x : top.x - maxX
+        guard top.y >= minY + gap && top.y <= maxY - gap, across >= gap - 0.5, across <= near else { return nil }
+      }
+    }
     // No further under its peak than `deepest`: further, a long arrow across the graph reads as no one's.
-    guard rect.minY <= tops[i].y + deepest + 1e-6 else { return nil }
+    guard minY <= tops[i].y + deepest + 1e-6 else { return nil }
     // Never over the tinySA's own words: a pixel clear of them.
-    for words in line.words where rect.insetBy(dx: -1, dy: -1).intersects(words) { return nil }
+    if !line.words.isEmpty {
+      let pixelOut = rect.grown(by: 1)
+      for words in line.words where pixelOut.meets(words) { return nil }
+    }
     let clearance = max(3, gap * 0.75)
-    let cleared = rect.insetBy(dx: -clearance, dy: -clearance)
-    for other in tops where cleared.contains(other) { return nil }
+    let cleared = rect.grown(by: clearance)
+    for other in tops where cleared.holds(other) { return nil }
     // Nor over a top without a label (only a label beside its peak or below reaches down to those, lower than all the
     // labelled ones): the line's every peak shows.
-    for other in others where cleared.contains(other) { return nil }
+    for other in others where cleared.holds(other) { return nil }
     let top = tops[i]
     let near = gap * 2.5
     let shortest = gap * 5
-    let shift = abs(rect.midX - top.x)
+    let shift = abs(rect.middleX - top.x)
     let centred = shift < 0.5
     // Where its arrow would start, and how far off square it leaves that side (0 straight out, up to `steepest`).
     let leaving = Self.leaving(rect, to: top)
@@ -1539,16 +1639,16 @@ public enum PeakLabels {
     let lean = leaving?.lean ?? 1
     // Another peak's top where this label would read as its, right by it: then this one needs an arrow.
     func alone(_ zone: CGRect) -> Bool {
-      for (k, other) in tops.enumerated() where k != i && zone.contains(other) { return false }
+      for (k, other) in tops.enumerated() where k != i && zone.holds(other) { return false }
       return true
     }
     var cost: CGFloat
     var touching = false
-    if rect.maxY <= top.y - gap + 0.5 {
+    if maxY <= top.y - gap + 0.5 {
       // Above its top.
-      let under = top.x >= rect.minX + gap && top.x <= rect.maxX - gap
-      let zone = CGRect(x: rect.minX - gap, y: rect.maxY, width: rect.width + 2 * gap, height: near + gap)
-      touching = under && rect.maxY >= top.y - near && alone(zone)
+      let under = top.x >= minX + gap && top.x <= maxX - gap
+      let zone = CGRect(x: minX - gap, y: maxY, width: rect.spanX + 2 * gap, height: near + gap)
+      touching = under && maxY >= top.y - near && alone(zone)
       if touching {
         cost = centred ? 0 : Price.shiftedTouching + 2 * shift
       } else if centred {
@@ -1556,28 +1656,29 @@ public enum PeakLabels {
       } else {
         cost = Price.shiftedArrow + length * slant(lean) + shift / 2
       }
-    } else if rect.minY >= top.y + gap - 0.5 {
+    } else if minY >= top.y + gap - 0.5 {
       // Below its top: over the peak's own line, never right by it.
       cost = Price.below + length * slant(lean)
     } else {
       // Beside it, level with its top.
-      let level = top.y >= rect.minY + gap && top.y <= rect.maxY - gap
-      let across = top.x < rect.minX ? rect.minX - top.x : top.x - rect.maxX
+      let level = top.y >= minY + gap && top.y <= maxY - gap
+      let across = top.x < minX ? minX - top.x : top.x - maxX
       guard across >= gap - 0.5 else { return nil }
-      let facing = top.x < rect.minX ? rect.minX - near - gap : rect.maxX
-      let zone = CGRect(x: facing, y: rect.minY - gap, width: near + gap, height: rect.height + 2 * gap)
+      let facing = top.x < minX ? minX - near - gap : maxX
+      let zone = CGRect(x: facing, y: minY - gap, width: near + gap, height: rect.spanY + 2 * gap)
       // Nor a top right under it, with a label or without: its own peak off to one side, it would read as that one's.
-      let under = CGRect(x: rect.minX, y: rect.maxY, width: rect.width, height: near + gap)
+      let under = CGRect(x: minX, y: maxY, width: rect.spanX, height: near + gap)
       touching =
         level && across <= near && alone(zone) && alone(under)
-        && !others.contains { zone.contains($0) || under.contains($0) }
+        && !others.contains { zone.holds($0) || under.holds($0) }
       if touching {
-        cost = Price.besideTouching + abs(rect.midY - top.y) / 2 + across
+        cost = Price.besideTouching + abs(rect.middleY - top.y) / 2 + across
       } else {
         cost = Price.besideArrow + length * slant(lean)
       }
     }
     if !touching {
+      guard !byPeak else { return nil }
       // An arrow leaving no side squarely enough (its peak under a corner) is no arrow.
       guard leaving != nil, length >= shortest else { return nil }
       // Its arrow by no other peak's top (a twin right by its own excepted), which it would seem to point at.
@@ -1659,25 +1760,25 @@ public enum PeakLabels {
 
   /// square it leans (0 to 1). Nil when it leaves no side squarely enough (a peak by a corner).
   static func leaving(_ rect: CGRect, to top: CGPoint) -> (from: CGPoint, lean: CGFloat)? {
-    let sides = [
-      (CGPoint(x: rect.midX, y: rect.maxY), CGVector(dx: 0, dy: 1)),
-      (CGPoint(x: rect.midX, y: rect.minY), CGVector(dx: 0, dy: -1)),
-      (CGPoint(x: rect.minX, y: rect.midY), CGVector(dx: -1, dy: 0)),
-      (CGPoint(x: rect.maxX, y: rect.midY), CGVector(dx: 1, dy: 0)),
-    ]
     var best: (from: CGPoint, lean: CGFloat)?
-    for (from, out) in sides {
+    func side(_ from: CGPoint, _ out: CGVector) {
       let (dx, dy) = (top.x - from.x, top.y - from.y)
       let length = hypot(dx, dy)
-      guard length > 0 else { continue }
+      guard length > 0 else { return }
       let along = (dx * out.dx + dy * out.dy) / length  // the cosine of its angle off square
-      guard along > 0 else { continue }  // back into the label
+      guard along > 0 else { return }  // back into the label
       let angle = CGFloat(acos(Double(min(along, 1))))
-      guard angle <= steepest + 1e-9 else { continue }
+      guard angle <= steepest + 1e-9 else { return }
       let lean = angle / steepest
       // The bottom's and top's (first) keep a tie: a label's arrow leaves its bottom or top where it can.
       if lean < (best?.lean ?? .infinity) - 0.05 { best = (from, lean) }
     }
+    // Its sides in turn, each read once: bottom, top, left, right.
+    let (minX, minY, maxX, maxY, midX, midY) = (rect.lowX, rect.lowY, rect.highX, rect.highY, rect.middleX, rect.middleY)
+    side(CGPoint(x: midX, y: maxY), CGVector(dx: 0, dy: 1))
+    side(CGPoint(x: midX, y: minY), CGVector(dx: 0, dy: -1))
+    side(CGPoint(x: minX, y: midY), CGVector(dx: -1, dy: 0))
+    side(CGPoint(x: maxX, y: midY), CGVector(dx: 1, dy: 0))
     return best
   }
 
@@ -1685,9 +1786,9 @@ public enum PeakLabels {
   /// squarely (`leaving`), else the nearest side's middle.
   public static func arrow(from rect: CGRect, to top: CGPoint) -> (from: CGPoint, to: CGPoint) {
     if let leaving = leaving(rect, to: top) { return (leaving.from, top) }
-    if top.y >= rect.maxY { return (CGPoint(x: rect.midX, y: rect.maxY), top) }
-    if top.y <= rect.minY { return (CGPoint(x: rect.midX, y: rect.minY), top) }
-    return (CGPoint(x: top.x < rect.midX ? rect.minX : rect.maxX, y: rect.midY), top)
+    if top.y >= rect.highY { return (CGPoint(x: rect.middleX, y: rect.highY), top) }
+    if top.y <= rect.lowY { return (CGPoint(x: rect.middleX, y: rect.lowY), top) }
+    return (CGPoint(x: top.x < rect.middleX ? rect.lowX : rect.highX, y: rect.middleY), top)
   }
 
   /// Whether the line from `a` to `b` passes through `rect` (a stretch of it inside, not a touch of an edge).
@@ -1697,7 +1798,7 @@ public enum PeakLabels {
     var high: CGFloat = 1
     let dx = b.x - a.x
     let dy = b.y - a.y
-    for (p, q) in [(-dx, a.x - rect.minX), (dx, rect.maxX - a.x), (-dy, a.y - rect.minY), (dy, rect.maxY - a.y)] {
+    for (p, q) in [(-dx, a.x - rect.lowX), (dx, rect.highX - a.x), (-dy, a.y - rect.lowY), (dy, rect.highY - a.y)] {
       if p == 0 {
         if q <= 0 { return nil }
         continue
@@ -1718,10 +1819,10 @@ public enum PeakLabels {
       let p: CGFloat
       let q: CGFloat
       switch side {
-      case 0: (p, q) = (-dx, a.x - rect.minX)
-      case 1: (p, q) = (dx, rect.maxX - a.x)
-      case 2: (p, q) = (-dy, a.y - rect.minY)
-      default: (p, q) = (dy, rect.maxY - a.y)
+      case 0: (p, q) = (-dx, a.x - rect.lowX)
+      case 1: (p, q) = (dx, rect.highX - a.x)
+      case 2: (p, q) = (-dy, a.y - rect.lowY)
+      default: (p, q) = (dy, rect.highY - a.y)
       }
       if p == 0 {
         if q <= 0 { return false }
@@ -1805,11 +1906,12 @@ public enum PeakLabels {
     /// The columns where the line passes through `rect`.
     func covered(by rect: CGRect) -> Int {
       guard !low.isEmpty else { return 0 }
-      let first = max(Int(rect.minX.rounded(.down)) - left, 0)
-      let last = min(Int(rect.maxX.rounded(.up)) - left - 1, low.count - 1)
+      let first = max(Int(rect.lowX.rounded(.down)) - left, 0)
+      let last = min(Int(rect.highX.rounded(.up)) - left - 1, low.count - 1)
       guard first <= last else { return 0 }
+      let (top, bottom) = (rect.lowY, rect.highY)
       var count = 0
-      for column in first...last where low[column] <= rect.maxY && high[column] >= rect.minY { count += 1 }
+      for column in first...last where low[column] <= bottom && high[column] >= top { count += 1 }
       return count
     }
   }
@@ -2063,5 +2165,49 @@ public final class LabelMemory: @unchecked Sendable {
         return was.form
       }
     }
+  }
+}
+
+/// A rectangle's edges, its wider copy, and whether it meets another or holds a point, worked out as CoreGraphics
+/// works them out (the same values, bit for bit) without a call into it for each: the labels' layout asks these
+/// millions of times a second, and the calls were a third of its time. Only for a rectangle with no negative size;
+/// another, or an empty one where CoreGraphics treats it apart, goes to CoreGraphics.
+extension CGRect {
+  /// `minX`.
+  @inline(__always) var lowX: CGFloat { size.width >= 0 ? origin.x : minX }
+  /// `minY`.
+  @inline(__always) var lowY: CGFloat { size.height >= 0 ? origin.y : minY }
+  /// `maxX`.
+  @inline(__always) var highX: CGFloat { size.width >= 0 ? origin.x + size.width : maxX }
+  /// `maxY`.
+  @inline(__always) var highY: CGFloat { size.height >= 0 ? origin.y + size.height : maxY }
+  /// `midX`.
+  @inline(__always) var middleX: CGFloat { size.width >= 0 ? origin.x + size.width / 2 : midX }
+  /// `midY`.
+  @inline(__always) var middleY: CGFloat { size.height >= 0 ? origin.y + size.height / 2 : midY }
+  /// `width`.
+  @inline(__always) var spanX: CGFloat { size.width >= 0 ? size.width : width }
+  /// `height`.
+  @inline(__always) var spanY: CGFloat { size.height >= 0 ? size.height : height }
+
+  /// `insetBy(dx: -by, dy: -by)` for `by` at least 0.
+  @inline(__always) func grown(by: CGFloat) -> CGRect {
+    guard size.width >= 0, size.height >= 0, by >= 0 else { return insetBy(dx: -by, dy: -by) }
+    let d = -by
+    return CGRect(x: origin.x + d, y: origin.y + d, width: size.width - 2 * d, height: size.height - 2 * d)
+  }
+
+  /// `intersects(other)`: rectangles that only touch don't meet.
+  @inline(__always) func meets(_ other: CGRect) -> Bool {
+    guard size.width > 0, size.height > 0, other.size.width > 0, other.size.height > 0 else { return intersects(other) }
+    return origin.x < other.origin.x + other.size.width && other.origin.x < origin.x + size.width
+      && origin.y < other.origin.y + other.size.height && other.origin.y < origin.y + size.height
+  }
+
+  /// `contains(point)`: its low edges in, its high edges out.
+  @inline(__always) func holds(_ point: CGPoint) -> Bool {
+    guard size.width > 0, size.height > 0 else { return contains(point) }
+    return point.x >= origin.x && point.x < origin.x + size.width && point.y >= origin.y
+      && point.y < origin.y + size.height
   }
 }
