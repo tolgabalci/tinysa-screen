@@ -251,6 +251,9 @@ Nothing is lost when the Mac is busy or slow. It may come later.
 
 ### Fixes
 
+- A span the tinySA can't sweep is refused with the reason, and the span stays as it was: with ENABLE ULTRA off, a span
+  above 900 MHz turned into zero span at 900 MHz without a word. This goes for the Band menu, `sweep` and MCP's
+  `set_span`.
 - The peaks no longer start over when the tinySA's trigger arms or goes back to AUTO, or Trace 1 is set to TABLE→TRACE.
   The extra line in its panel moved the unit's word up, and the app took it for another unit.
 - tinySA Screen takes much less of the Mac's CPU while signals come and go. The side list draws again only what changed,

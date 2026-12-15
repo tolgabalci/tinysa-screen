@@ -41,6 +41,19 @@ final class BandTests: XCTestCase {
     }
   }
 
+  /// A span the analyzer can't take, refused with the reason (a tinySA Ultra+ on v1.4-345 with ENABLE ULTRA off set
+  /// 902–928 MHz as zero span at 900 MHz, without a word).
+  func testASpanTheAnalyzerCantTakeIsRefusedWithTheReason() {
+    let asked = SweepRange(start: 902_000_000, stop: 928_000_000)
+    let kept = SweepRange(start: 0, stop: 900_000_000)
+    let ultra = Session.spanRefused(asked, set: SweepRange(start: 900_000_000, stop: 900_000_000), kept: kept)
+    XCTAssertTrue(ultra.contains("CONFIG › MORE › ENABLE ULTRA"), ultra)
+    XCTAssertTrue(ultra.hasSuffix("The span stays \(kept.label)."), ultra)
+    let other = Session.spanRefused(
+      SweepRange(start: 0, stop: 9_000_000_000), set: SweepRange(start: 0, stop: 7_300_000_000), kept: kept)
+    XCTAssertFalse(other.contains("ULTRA"), other)
+  }
+
   func testParsesFrequencies() {
     XCTAssertEqual(Frequency.parse("902M"), 902_000_000)
     XCTAssertEqual(Frequency.parse("2.4G"), 2_400_000_000)

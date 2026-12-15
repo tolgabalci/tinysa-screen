@@ -2182,7 +2182,7 @@ public final class Session {
       if job.mayRestartTraces { lock.locked { settingsChanges += 1 } }
       do {
         switch job {
-        case let .sweep(target, done): done(.success(try changeSweep(target)))
+        case let .sweep(target, done): done(try sweepOrRefuse(target))
         case let .commands(lines, done): done(.success(try run(lines)))
         case let .console(lines, keepGoing, reads, done):
           done(.success(try runConsole(lines, keepGoing: keepGoing, reads: reads)))
@@ -3149,6 +3149,28 @@ public final class Session {
     }
     if !after.matches(before) { spanSet?(after) }
     return SweepChange(before: before, after: after)
+  }
+
+  /// `changeSweep`, and a span the analyzer can't take refused: it sets the nearest it can without a word (a span above
+  /// 900 MHz became zero span at 900 MHz with ENABLE ULTRA off on a tinySA Ultra+, v1.4-345), so the span before is
+  /// put back and the reason given.
+  private func sweepOrRefuse(_ target: SweepRange?) throws -> Result<SweepChange, AnalyzerError> {
+    let change = try changeSweep(target)
+    guard let target, !change.after.matches(target), !change.after.matches(change.before) else {
+      return .success(change)
+    }
+    let back = try changeSweep(change.before)
+    return .failure(.failed(Self.spanRefused(target, set: change.after, kept: back.after)))
+  }
+
+  /// What a span refused says: what was asked, what the analyzer would have set, and the span kept. A stop the
+  /// analyzer brought down under 1 GHz is its range without ULTRA (900 MHz on a tinySA Ultra).
+  static func spanRefused(_ asked: SweepRange, set: SweepRange, kept: SweepRange) -> String {
+    if asked.stop > set.stop, set.stop < 1_000_000_000 {
+      return "The tinySA can't sweep \(asked.label): with ENABLE ULTRA off it stops at \(Frequency.format(set.stop)). "
+        + "Turn on CONFIG › MORE › ENABLE ULTRA on the tinySA. The span stays \(kept.label)."
+    }
+    return "The tinySA can't sweep \(asked.label): it would sweep \(set.label). The span stays \(kept.label)."
   }
 
   /// Told when the session set another span (the Band menu, Custom Span, a program's `sweep`), on the session's

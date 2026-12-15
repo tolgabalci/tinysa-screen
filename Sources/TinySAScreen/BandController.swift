@@ -343,7 +343,7 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
             self.view.flash((name.map { "\($0): " } ?? (back ? "Back to " : "Span: ")) + change.after.label)
           }
         case let .failure(error):
-          self.view.flash("Couldn't set the band. \(error)")
+          self.view.flash("Couldn't set the band. \(error)", for: 8)
         }
       }
     }
