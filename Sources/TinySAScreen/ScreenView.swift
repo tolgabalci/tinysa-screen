@@ -69,8 +69,11 @@ final class ScreenView: NSView {
     let overlay = PeakOverlay()
     // A layout off the main thread is ready: drawn now.
     overlay.laidOutNow = { [weak self] in self?.peaksChanged() }
+    overlay.labelsNoted = { [weak self] in self?.labelsNoted?($0) }
     return overlay
   }()
+  /// The labels as laid out each time they're drawn anew, in the screen's pixels (`PeakOverlay.labelsNoted`).
+  var labelsNoted: ((LabelPlaces) -> Void)?
   /// The pen's strokes, in fractions of the picture (0 to 1 across and down from the top left), so they stay on what
   /// they mark when the window changes size.
   private var strokes: [(layer: CAShapeLayer, points: [CGPoint])] = []

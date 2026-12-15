@@ -601,7 +601,7 @@ public final class Automation: @unchecked Sendable {
     guard session.status.instrument == .tinySA else {
       return .failure("Sweeps can be read only from a tinySA.", code: .unsupported)
     }
-    let stream = Tracing(request: request, settings: peakSettings(for: request))
+    let stream = Tracing(request: request, settings: peakSettings(for: request), session: session)
     if let mine {
       lock.locked {
         tracing[mine]?.stopped = true
@@ -658,8 +658,10 @@ public final class Automation: @unchecked Sendable {
     var hold: LevelHold?
     let count: Int
     let rule: PeakRule
+    let middle: ScreenMiddle
 
-    init(request: ControlRequest, settings: PeakSettings) {
+    init(request: ControlRequest, settings: PeakSettings, session: Session) {
+      middle = ScreenMiddle(session)
       self.request = request
       count = request.count.map { min(max($0, 1), PeakHold.mostPeaks) } ?? settings.count
       rule = settings.rule
@@ -755,6 +757,7 @@ public final class Automation: @unchecked Sendable {
         if fromScreen > 0 { line.unread = fromScreen }
         if var hold = stream.hold {
           hold.span = line.sweep
+          hold.floorAtMost = stream.middle.current()
           hold.add(levels, at: timing.t1)
           stream.hold = hold
           line.peaks = Self.peakReadings(hold, stream)
@@ -2935,7 +2938,10 @@ public final class Automation: @unchecked Sendable {
     // Each sweep's end over its seconds kept, however many come, to count them all.
     let sweepEndsKept = session.keepSweepEnds(from: sweepsAtStart)
     defer { session.releaseSweepEnds(sweepEndsKept) }
-    let levelsToken = session.onLevels { read, done, span, _ in levels.add(read, at: done, span: span) }
+    let middle = ScreenMiddle(session)
+    let levelsToken = session.onLevels { read, done, span, _ in
+      levels.add(read, at: done, span: span, floorAtMost: middle.current())
+    }
     let began = Date()
     let end = began.addingTimeInterval(seconds)
     while Date() < end {
@@ -3140,6 +3146,53 @@ public final class Automation: @unchecked Sendable {
   }
 
   private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "live console")
+
+  /// The middle of the screen's level range in dBm, halfway from its reference level to its bottom line: the highest
+  /// the floor of peaks found from levels goes (`LevelHold.floorAtMost`), as on the screen (`PeakHold.noiseRow`). Read
+  /// off the latest picture in the background, again every 10 s, as the reference level may change; nil till a
+  /// reading, and the floor is then the held levels' median, which the log says once.
+  final class ScreenMiddle: @unchecked Sendable {
+    private let session: Session
+    private let lock = NSLock()
+    private var value: Double?
+    private var readAt: Date?
+    private var reading = false
+    private var saidUnread = false
+
+    init(_ session: Session) { self.session = session }
+
+    func current() -> Double? {
+      let start: Bool = lock.locked {
+        guard !reading, readAt.map({ Date().timeIntervalSince($0) >= 10 }) ?? true else { return false }
+        reading = true
+        return true
+      }
+      if start {
+        let latest = session.recorder.latestSnapshot()
+        Thread { [self] in
+          let middle = Self.middle(of: latest)
+          lock.locked {
+            if let middle { value = middle }
+            readAt = Date()
+            reading = false
+          }
+        }.start()
+      }
+      return lock.locked {
+        if value == nil, readAt != nil, !saidUnread {
+          saidUnread = true
+          Automation.log.notice("peaks from levels: the screen's levels unread, the floor is the held levels' median")
+        }
+        return value
+      }
+    }
+
+    static func middle(of latest: (snapshot: Snapshot, time: Date)?) -> Double? {
+      guard let latest, let graph = Graph.find(on: latest.snapshot), let scale = GraphScale.read(graph, on: latest.snapshot)
+      else { return nil }
+      return scale.level(atRow: Double(graph.top + graph.bottom) / 2)
+    }
+  }
   /// When the window shows the picture of a screen a program's command put up.
   private static let pictureLog = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "window")
 
@@ -3152,8 +3205,8 @@ public final class Automation: @unchecked Sendable {
       peaks = LevelPeaks(window: nil, count: count, rule: rule)
     }
 
-    func add(_ levels: [Double], at time: Date, span: SweepRange?) {
-      lock.locked { peaks.add(levels, at: time, span: span) }
+    func add(_ levels: [Double], at time: Date, span: SweepRange?, floorAtMost: Double?) {
+      lock.locked { peaks.add(levels, at: time, span: span, floorAtMost: floorAtMost) }
     }
 
     var current: LevelPeaks { lock.locked { peaks } }

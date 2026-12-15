@@ -39,7 +39,7 @@ AREAS=(
   "input;TinySAKitTests.InputStandInTests;Sources/TinySAKit/(InputLevel|InputWatch|SpurCheck|AttenuationHold)\.swift;scripts/standin-analyzer\.py;Tests/TinySAKitTests/InputStandInTests\.swift"
   "markers;TinySAKitTests.MarkerListStandInTests;Sources/TinySAKit/(MarkerPlacement|ListedMarkers)\.swift;Sources/TinySAScreen/HeldMarkers\.swift;Tests/TinySAKitTests/MarkerListStandInTests\.swift"
   "signals;TinySAKitTests.SignalsReplayTests;Sources/TinySAKit/(Plateaus|SideListSignals)\.swift;Tests/TinySAKitTests/(SignalsReplay|SignalsReplayTests|PlateausTests)\.swift"
-  "labels;TinySAKitTests.LabelReplayTests;Sources/TinySAKit/PeakLabels\.swift;Sources/TinySAKit/GIF/PeakPicture\.swift;Tests/TinySAKitTests/LabelReplayTests\.swift"
+  "labels;TinySAKitTests.LabelReplayTests;TinySAKitTests.PeakPictureTests/testACrowdGoesInTiersNearItsPeaksBeforeAFarRow;Sources/TinySAKit/PeakLabels\.swift;Sources/TinySAKit/GIF/PeakPicture\.swift;Tests/TinySAKitTests/LabelReplayTests\.swift"
   "rig;TinySAKitTests.ScenarioTests;TinySAScreenTests.SideListTests/testTheSideListThroughASession;Tests/TinySAKitTests/Scenario;Tests/TinySAScreenTests/SideListScenarioTests\.swift"
 )
 

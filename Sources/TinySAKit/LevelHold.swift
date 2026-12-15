@@ -9,6 +9,9 @@ public struct LevelHold: Sendable {
   public var window: TimeInterval?
   /// The span the levels are of, for each point's frequency.
   public var span: SweepRange?
+  /// The highest the floor goes, in dBm: the middle of the screen's range, as the window's hold has it
+  /// (`PeakHold.noiseRow`), from its reference level and scale. Nil, with no reading of them: the held levels' median.
+  public var floorAtMost: Double?
   private var held: [Double] = []
   private var heldAt: [Date] = []
   /// Each second's highest levels, or each stretch of seconds' for a long period (`HoldBuckets`), when they fade
@@ -76,7 +79,7 @@ public struct LevelHold: Sendable {
   public func peaks(count: Int, rule: PeakRule = .standard)
     -> [(point: Int, frequency: Int64?, level: Double, at: Date)]
   {
-    Self.peaks(in: held, count: count, rule: rule).map { point in
+    Self.peaks(in: held, count: count, rule: rule, floorAtMost: floorAtMost).map { point in
       (point, frequency(of: point), held[point], heldAt[point])
     }
   }
@@ -92,12 +95,16 @@ public struct LevelHold: Sendable {
   /// The screen's rules on levels (`PeakHold.peaks`, there on pixel rows): a top (the first of a flat one, no higher
   /// point beside it) at least the rule's minimum height above the valleys around it (the lowest ground on each side
   /// before higher ground; a side that reaches the edge doesn't hold it down) and above the median level (the noise,
-  /// the floor), and the rule's relative height of the way up to the strong peaks (`PeakRule`). The points of the
-  /// highest, highest first, at most `count`.
-  public static func peaks(in levels: [Double], count: Int, rule: PeakRule = .standard) -> [Int] {
+  /// the floor) but no higher than `floorAtMost`, and the rule's relative height of the way up to the strong peaks
+  /// (`PeakRule`). The points of the highest, highest first, at most `count`. An RFID reader's inventory held for
+  /// minutes fills its band: the median was the bursts' own level, and no peak stood over it (1.8.0, as on the screen).
+  public static func peaks(in levels: [Double], count: Int, rule: PeakRule = .standard, floorAtMost: Double? = nil)
+    -> [Int]
+  {
     guard count > 0, !levels.isEmpty else { return [] }
     let prominence = rule.minimum
-    let noise = levels.sorted()[levels.count / 2]
+    let median = levels.sorted()[levels.count / 2]
+    let noise = floorAtMost.map { min(median, $0) } ?? median
     var found: [Int] = []
     for i in levels.indices {
       let level = levels[i]

@@ -230,6 +230,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     DispatchQueue.main.async { [weak self] in self?.noteVisibility() }  // as it starts, its window set up
     // The toolbar asks for its buttons as soon as it is set: they come first.
     gifs = GIFController(recorder: session.recorder, window: window, view: view)
+    // Where the window's labels are, for GIFs and the editor's preview to start from (`LabelPlaces`).
+    view.labelsNoted = { [session] in session.recorder.noteLabels($0) }
     gifs.drainFrames = { [session] in session.drainFrames() }
     let bandMenu = NSApp.mainMenu?.items.first { $0.submenu?.title == "Band" }?.submenu
     bands = BandController(session: session, view: view, window: window, menuBarMenu: bandMenu)

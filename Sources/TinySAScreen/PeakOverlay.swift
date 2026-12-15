@@ -567,6 +567,7 @@ final class PeakOverlay {
       }
       let (tops, places, chosen, gone) = place(
         sizes, forms, for: state, scale: scale, gap: PeakLabels.labelGap, memory: labelMemory, taken: taken)
+      if !lastLayout.cached, let noted = labelMemory.places(scale: scale, at: Date()) { labelsNoted?(noted) }
       // A label leaving that left a new label no spot even at its smallest gives way, as one over a top does: it
       // fades out quickly, its peak gone from the line at once.
       if !gone.isEmpty {
@@ -809,6 +810,9 @@ final class PeakOverlay {
   static var inline = NSClassFromString("XCTestCase") != nil
   /// Called as a layout off the main thread is ready: the peaks drawn again (`ScreenView`).
   var laidOutNow: (() -> Void)?
+  /// The labels as each new layout drew them, in the screen's pixels: a GIF or the editor's preview of that moment
+  /// starts from them (`FrameRecorder.noteLabels`).
+  var labelsNoted: ((LabelPlaces) -> Void)?
   private var laying = Set<ObjectIdentifier>()
   private var waiting: [ObjectIdentifier: () -> Void] = [:]
   private var arrived: [ObjectIdentifier: LabelFlight.Layout] = [:]

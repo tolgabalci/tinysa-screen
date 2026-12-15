@@ -28,8 +28,9 @@ public struct LevelPeaks: Sendable {
 
   /// A sweep's levels, read at `time` (when the sweep was done), of `span` when that's known. Levels of another span
   /// (another size, or the span said to have changed) start the hold over, as a clear would.
-  public mutating func add(_ levels: [Double], at time: Date, span: SweepRange? = nil) {
+  public mutating func add(_ levels: [Double], at time: Date, span: SweepRange? = nil, floorAtMost: Double? = nil) {
     guard levels.count > 1 else { return }
+    hold.floorAtMost = floorAtMost
     let other = (points.map { $0 != levels.count } ?? false) || (span != nil && self.span != nil && span != self.span)
     if other { clear(at: time) }
     points = levels.count

@@ -189,7 +189,7 @@ public enum PeakLabels {
     where settles && unplaced <= settleAtMost
       && group.contains(where: { (layout.chosen[$0]?.cost ?? 0) >= Price.unplaced })
     {
-      layout.row(group, sizes: sizes, within: bounds, line: line, deepest: deepest)
+      layout.row(group, sizes: sizes, within: bounds, line: line, deepest: deepest, others: others)
     }
     return sizes.indices.map { i in
       guard i < count, let spot = layout.chosen[i] else { return Place(rect: CGRect(origin: .zero, size: sizes[i])) }
@@ -225,6 +225,12 @@ public enum PeakLabels {
   static let rowAtMost = 12
   /// Says why each label took its form (a replay's measure): the label's number in the call, and what happened.
   nonisolated(unsafe) public static var explain: ((Int, String) -> Void)?
+  /// Whether a label growing back tries its run of neighbours in tiers (`Layout.tiers`) as well as in a row.
+  nonisolated(unsafe) static var growsInTiers = ProcessInfo.processInfo.environment["LABELS_GROW_FLAT"] == nil
+  /// Whether labels whose spots are still clean are kept there outright (`pins`), the others laid out around them: a
+  /// replay's comparison only (LABELS_PINS). Replayed on RFID inventories it brought more labels out and back than the
+  /// layout's own preference for a label's place of last time (`Price.staying`), so it's off.
+  nonisolated(unsafe) static var keepsLabels = false
   /// Called before each layout a call tries (a test's slow Mac): a layout as slow as it may be gives the same labels.
   nonisolated(unsafe) static var eachTry: (() -> Void)?
 
@@ -252,11 +258,97 @@ public enum PeakLabels {
   /// first, so every label shows. Then every label drawn smaller, the oldest first, takes the biggest form that has a
   /// clean spot with the others where they are, or whole with the others laid out again around it, until none can:
   /// a label is smaller only where no clean spot for a bigger form is found. Without smaller forms, `place` as it was.
+  ///
+  /// With `keepsLabels` (a comparison), a label whole last time whose spot is still clean (`pins`) stays there, and the
+  /// others are laid out around it; where one of those is left smaller or in a fault, the labels in its crowd are free
+  /// to move for it, if that makes the labels bigger.
   public static func place(
     forms sizes: [[CGSize]], _ forms: [Form], at tops: [CGPoint], order: [Int]? = nil, within bounds: CGRect,
     gap: CGFloat, trace: [CGPoint?] = [], previous: [CGRect?] = [], previousForms: [Form?] = [],
     others: [CGPoint] = [], words: [CGRect] = [], around taken: [Taken] = [],
     givingWay: ((Set<Int>) -> Void)? = nil, settling: Bool = false
+  ) -> [(place: Place, form: Form)] {
+    let count = min(sizes.count, tops.count)
+    func arrange(_ pinned: [Int: Place], givingWay: ((Set<Int>) -> Void)?) -> [(place: Place, form: Form)] {
+      place(
+        forms: sizes, forms, at: tops, order: order, within: bounds, gap: gap, trace: trace, previous: previous,
+        previousForms: previousForms, others: others, words: words, around: taken, givingWay: givingWay,
+        settling: settling, pinned: pinned)
+    }
+    let pins = Self.pins(
+      sizes, forms, tops: tops, order: order ?? Array(0..<count), within: bounds, gap: gap, trace: trace, words: words,
+      previous: previous, previousForms: previousForms, others: others, around: taken)
+    guard !pins.isEmpty else { return arrange([:], givingWay: givingWay) }
+    var gone = Set<Int>()
+    var best = arrange(pins, givingWay: { gone = $0 })
+    // How much smaller the labels are, in all: the fewer the better.
+    func shortfall(_ placed: [(place: Place, form: Form)]) -> Int {
+      placed.reduce(0) { $0 + (forms.firstIndex(of: $1.form) ?? 0) + ($1.place.unclear ? forms.count : 0) }
+    }
+    var kept = pins
+    let crowds = groups(Array(0..<count), tops: tops, sizes: sizes.map { $0[0] })
+    while true {
+      let wanting = (0..<count).filter { kept[$0] == nil && (best[$0].form != forms[0] || best[$0].place.unclear) }
+      let freed = crowds.filter { crowd in crowd.contains { wanting.contains($0) } }.flatMap { $0 }
+        .filter { kept[$0] != nil }
+      guard !freed.isEmpty else { break }
+      var fewer = kept
+      for i in freed { fewer[i] = nil }
+      var goneThen = Set<Int>()
+      var trial = arrange(fewer, givingWay: { goneThen = $0 })
+      guard shortfall(trial) < shortfall(best) else { break }
+      // Those freed that the others didn't need moved go back where they were, the oldest first: their spots still
+      // clean with every other label where this put it. A search over the crowd moved some only because it could, and
+      // the next moved them back (1.8.0, an RFID inventory).
+      let margin = max(1, gap / 2)
+      for j in order ?? Array(0..<count) where freed.contains(j) && trial[j].form == forms[0] {
+        guard let was = kept[j], trial[j].place.rect != was.rect else { continue }
+        let spot = Spot(rect: was.rect, start: was.arrowStart, cost: 0)
+        let clear = (0..<count).allSatisfy { k in
+          k == j || trial[k].place.rect == .zero
+            || Layout.apart(
+              spot, tops[j], Spot(rect: trial[k].place.rect, start: trial[k].place.arrowStart, cost: 0), tops[k],
+              margin: margin)
+        }
+        if clear { trial[j].place = was }
+      }
+      explain?(-1, "the labels kept \(freed.sorted()) free to move: \(shortfall(best)) → \(shortfall(trial)) smaller")
+      (best, kept, gone) = (trial, fewer, goneThen)
+    }
+    if !gone.isEmpty { givingWay?(gone) }
+    return best
+  }
+
+  /// The labels that stay where they are (`place(forms:)`), the oldest first: each whole last time, its spot of last
+  /// time still clean by every hard rule, clear of the labels leaving and of those kept before it; where its arrow
+  /// starts.
+  static func pins(
+    _ sizes: [[CGSize]], _ forms: [Form], tops: [CGPoint], order: [Int], within bounds: CGRect, gap: CGFloat,
+    trace: [CGPoint?], words: [CGRect], previous: [CGRect?], previousForms: [Form?], others: [CGPoint],
+    around taken: [Taken]
+  ) -> [Int: Place] {
+    let count = min(sizes.count, tops.count)
+    guard keepsLabels, forms.count > 1, previous.contains(where: { $0 != nil }) else { return [:] }
+    let line = Line(trace, within: bounds, words: words)
+    let margin = max(1, gap / 2)
+    var kept: [Int: Spot] = [:]
+    for i in order where i < count && i < previous.count && i < previousForms.count {
+      guard let was = previous[i], previousForms[i] == forms[0], let size = sizes[i].first else { continue }
+      let rect = CGRect(x: was.midX - size.width / 2, y: was.midY - size.height / 2, width: size.width, height: size.height)
+      guard let spot = Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others),
+        taken.allSatisfy({ $0.clear(of: spot.rect, start: spot.start, top: tops[i], margin: margin) }),
+        kept.allSatisfy({ j, other in Layout.apart(spot, tops[i], other, tops[j], margin: margin) })
+      else { continue }
+      kept[i] = spot
+    }
+    return kept.mapValues { Place(rect: $0.rect, arrowStart: $0.start) }
+  }
+
+  /// `place(forms:)` with the labels `pinned` where they are, in their whole forms, the others laid out around them.
+  static func place(
+    forms sizes: [[CGSize]], _ forms: [Form], at tops: [CGPoint], order: [Int]?, within bounds: CGRect,
+    gap: CGFloat, trace: [CGPoint?], previous: [CGRect?], previousForms: [Form?], others: [CGPoint], words: [CGRect],
+    around taken: [Taken], givingWay: ((Set<Int>) -> Void)?, settling: Bool, pinned: [Int: Place]
   ) -> [(place: Place, form: Form)] {
     let count = min(sizes.count, tops.count)
     // Every label shows, in its smallest form at least.
@@ -279,7 +371,7 @@ public enum PeakLabels {
     for (k, i) in order.enumerated() { rank[i] = k }
     let line = Line(trace, within: bounds, words: words)
     var level = (0..<count).map { i -> Int in
-      guard i < previousForms.count, let was = previousForms[i] else { return 0 }
+      guard pinned[i] == nil, i < previousForms.count, let was = previousForms[i] else { return 0 }
       return min(forms.firstIndex(of: was) ?? 0, last)
     }
     // The labels at `level`, and those in a fault (the newer of two, or one with no clean spot).
@@ -290,6 +382,10 @@ public enum PeakLabels {
     let began = Date()
     // Labels mostly new (the hold's start, a recording's first moment): no arrangement to keep.
     let fresh = previous.prefix(count).compactMap { $0 }.count * 2 < count
+    // The labels kept where they are, which the others keep clear of as of labels leaving.
+    let keptClear = pinned.sorted { $0.key < $1.key }.filter { $0.key < count }.map { i, place in
+      Taken(rect: place.rect, arrow: place.arrowStart.map { ($0, tops[i]) })
+    }
     // Each label's spots in each form, worked out once for every layout of this call.
     var spotsMade: [Int: (all: [Spot], kept: Spot?)] = [:]
     func spots(_ i: Int, _ k: Int) -> (all: [Spot], kept: Spot?) {
@@ -309,13 +405,14 @@ public enum PeakLabels {
       defer {
         explain?(-1, String(format: "layout %d: %.0f ms", tries, 1000 * Date().timeIntervalSince(started)))
       }
-      let shown = order.filter { level[$0] < placeable }
+      let shown = order.filter { level[$0] < placeable && pinned[$0] == nil }
       var places = [Place?](repeating: nil, count: count)
+      for (i, place) in pinned where i < count { places[i] = place }
       guard !shown.isEmpty else { return (places, []) }
       let placed = place(
         shown.map { sizes[$0][level[$0]] }, at: shown.map { tops[$0] }, within: bounds, gap: gap, trace: trace,
         previous: shown.map { $0 < previous.count ? previous[$0] : nil }, others: others, words: words,
-        settles: settles || tries == 1, settleAtMost: settleAtMost, around: taken,
+        settles: settles || tries == 1, settleAtMost: settleAtMost, around: taken + keptClear,
         spotsOf: { spots(shown[$0], level[shown[$0]]) })
       for (k, i) in shown.enumerated() { places[i] = placed[k] }
       var bad = Set<Int>()
@@ -408,21 +505,33 @@ public enum PeakLabels {
     let across = order.sorted { (tops[$0].x, $0) < (tops[$1].x, $1) }
     // Label `i` whole in a row with its nearest neighbours across, whole too, each run of up to `rowAtMost` labels
     // around it, the shortest first: their spots, or nil where none is clean with the others where they are.
+    // Runs found with no clean arrangement, while the labels outside them stay where they are: not tried again.
+    var runsTried: (places: [Place?], failed: Set<[Int]>) = ([], [])
     func row(around i: Int, level: [Int], places: [Place?]) -> ([Int], [Spot])? {
       guard let at = across.firstIndex(of: i) else { return nil }
+      if runsTried.places != places { runsTried = (places, []) }
       for length in 1...min(rowAtMost, across.count) {
         for first in max(0, at - length + 1)...at where first + length <= across.count {
           let members = Array(across[first..<(first + length)])
-          guard !members.contains(where: { result.bad.contains($0) }) else { continue }
+          guard !members.contains(where: { result.bad.contains($0) || pinned[$0] != nil }),
+            !runsTried.failed.contains(members)
+          else { continue }
           var trial = Layout(tops: tops, gap: gap, count: count)
           trial.taken = taken
           for (j, place) in places.enumerated() where !members.contains(j) {
             guard let place else { continue }
             trial.chosen[j] = Spot(rect: place.rect, start: place.arrowStart, cost: 0)
           }
-          trial.row(members, sizes: (0..<count).map { sizes[$0][0] }, within: bounds, line: line, others: others)
+          // In tiers, the runs with it in their middle: the search is long, and a run off to one side is mostly in
+          // another's room.
+          trial.row(
+            members, sizes: (0..<count).map { sizes[$0][0] }, within: bounds, line: line, others: others,
+            tiered: Self.growsInTiers && abs((at - first) * 2 - (length - 1)) <= 1)
           let spots = members.compactMap { trial.chosen[$0] }
-          guard spots.count == members.count else { continue }
+          guard spots.count == members.count else {
+            runsTried.failed.insert(members)
+            continue
+          }
           var moved = places
           for (j, spot) in zip(members, spots) { moved[j] = Place(rect: spot.rect, arrowStart: spot.start) }
           if !movesAnyFurther(than: places, to: moved, but: i) { return (members, spots) }
@@ -539,19 +648,27 @@ public enum PeakLabels {
     if let spot = near.first(where: { layout.fits($0, for: i) }) { return spot }
     var best: Spot?
     let step = max(2, gap)
-    var y = bounds.minY
-    while y + size.height <= bounds.maxY + 1e-6 {
-      var x = bounds.minX
-      while x + size.width <= bounds.maxX + 1e-6 {
+    // A gap apart across and down, and flush against each label placed, either side and above or below it, where a
+    // tight room between two of them is that the steps would pass over (1.8.0: a whole spot 2 pixels wider than the
+    // label, between two others, went unfound).
+    let edge = layout.margin + 1
+    var xs = Array(stride(from: bounds.minX, through: bounds.maxX - size.width + 1e-6, by: step))
+    var ys = Array(stride(from: bounds.minY, through: bounds.maxY - size.height + 1e-6, by: step))
+    for place in placed.compactMap({ $0 }) {
+      xs += [place.rect.maxX + edge, place.rect.minX - edge - size.width]
+      ys += [place.rect.maxY + edge, place.rect.minY - edge - size.height]
+    }
+    xs = xs.filter { $0 >= bounds.minX - 1e-6 && $0 + size.width <= bounds.maxX + 1e-6 }
+    ys = ys.filter { $0 >= bounds.minY - 1e-6 && $0 + size.height <= bounds.maxY + 1e-6 }
+    for y in ys {
+      for x in xs {
         let rect = CGRect(x: x, y: y, width: size.width, height: size.height)
-        x += step
         guard
           let spot = Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others),
           spot.cost < best?.cost ?? .infinity, layout.fits(spot, for: i)
         else { continue }
         best = spot
       }
-      y += step
     }
     return best
   }
@@ -737,13 +854,16 @@ public enum PeakLabels {
       }
     }
 
-    /// The labels of `group` side by side in a row, in the order of their peaks across the graph and centred on them,
-    /// each with its arrow from the middle of the edge facing them: no two arrows can cross. The nearest row clear of
-    /// the other labels: above the group's highest peak, else below its lowest. Left as they were when none is clear.
+    /// The labels of `group`, a crowd, near their peaks in tiers (`tiers`): found by a search of how they may share the
+    /// room close above or below their peaks. Only where no such arrangement is clean, the last resort: side by side in
+    /// one row, in the order of their peaks across the graph and centred on them, each with its arrow from the middle
+    /// of the edge facing them, the nearest row clear of the other labels, however far: above the group's highest
+    /// peak, else below its lowest. Left as they were when none is clear.
     mutating func row(
       _ group: [Int], sizes: [CGSize], within bounds: CGRect, line: Line, deepest: CGFloat = .infinity,
-      others: [CGPoint] = []
+      others: [CGPoint] = [], tiered: Bool = true
     ) {
+      if tiered, tiers(group, sizes: sizes, within: bounds, line: line, deepest: deepest, others: others) { return }
       let across = group.sorted { (tops[$0].x, $0) < (tops[$1].x, $1) }
       let spacing = margin + 1
       let width = across.reduce(CGFloat(0)) { $0 + sizes[$1].width } + CGFloat(across.count - 1) * spacing
@@ -783,6 +903,121 @@ public enum PeakLabels {
         for (i, _) in placed { chosen[i] = nil }
       }
       chosen = before
+    }
+
+    /// How many tiers a crowd may take, how far from the nearest the first may start (in quarters of a label's height),
+    /// and how many partial arrangements the search keeps at each label.
+    static let tiersAtMost = 3
+    static let tierStarts = 8
+    static let tiersKept = 32
+
+    /// The labels of `group` in up to `tiersAtMost` tiers close above or below their peaks, each label in a tier as
+    /// near over or under its own peak as the labels before it there leave room for, by a search of which label goes
+    /// in which tier for this crowd (none fixed, such as every other one up): the cheapest arrangement whose every
+    /// label is clean (`fits`, and the hard rules of `PeakLabels.spot`), its arrows crossing nothing. A crowd with no
+    /// such arrangement near its peaks is left as it was: false.
+    mutating func tiers(
+      _ group: [Int], sizes: [CGSize], within bounds: CGRect, line: Line, deepest: CGFloat, others: [CGPoint]
+    ) -> Bool {
+      guard group.count > 1 else { return false }
+      let across = group.sorted { (tops[$0].x, $0) < (tops[$1].x, $1) }
+      let spacing = margin + 1
+      guard let height = across.map({ sizes[$0].height }).max() else { return false }
+      let step = height + spacing
+      let tierCount = min(Self.tiersAtMost, across.count)
+      let highest = across.map { tops[$0].y }.min() ?? 0
+      let lowest = across.map { tops[$0].y }.max() ?? 0
+      // Where the first tier's top may be: from right by the peaks outward, below and above, each a quarter of a
+      // label apart, the tiers following it away from the peaks.
+      var starts: [(y: CGFloat, down: Bool)] = []
+      for k in 0..<Self.tierStarts {
+        let below = lowest + gap * 5 + CGFloat(k) * height / 4
+        if below + height <= bounds.maxY + 1e-6 { starts.append((below, true)) }
+        let above = highest - gap * 5 - height - CGFloat(k) * height / 4
+        if above >= bounds.minY - 1e-6 { starts.append((above, false)) }
+      }
+      let before = chosen
+      for i in group { chosen[i] = nil }
+      struct Partial {
+        var spots: [Spot] = []
+        /// Each spot's box and arrow together, a margin wider: two spots whose extents don't meet are apart.
+        var extents: [CGRect] = []
+        var right: [CGFloat]
+        var cost: CGFloat = 0
+      }
+      func extent(_ spot: Spot, _ i: Int) -> CGRect {
+        var box = spot.rect
+        if let start = spot.start {
+          box = box.union(CGRect(x: min(start.x, tops[i].x), y: min(start.y, tops[i].y),
+            width: abs(start.x - tops[i].x), height: abs(start.y - tops[i].y)))
+        }
+        return box.insetBy(dx: -margin, dy: -margin)
+      }
+      var best: (cost: CGFloat, spots: [Spot])?
+      // A label's spot at a place, clean of the labels outside the crowd, is the same whatever the crowd's others do.
+      var made: [Int: [Int64: Spot?]] = [:]
+      func clean(_ i: Int, _ rect: CGRect) -> Spot? {
+        let key = (Int64((rect.minX * 4).rounded()) << 32) ^ (Int64((rect.minY * 4).rounded()) & 0xFFFF_FFFF)
+        if let known = made[i]?[key] { return known }
+        let spot = PeakLabels.spot(
+          rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others, deepest: deepest
+        ).flatMap { fits($0, for: i) ? $0 : nil }
+        made[i, default: [:]][key] = .some(spot)
+        return spot
+      }
+      // Nearest first: once an arrangement is found, a couple further out at most (they only cost more, mostly).
+      var foundAt: Int?
+      for (s, start) in starts.enumerated() {
+        if let foundAt, s > foundAt + 3 { break }
+        var beam = [Partial(right: Array(repeating: -.infinity, count: tierCount))]
+        for (n, i) in across.enumerated() {
+          let size = sizes[i]
+          let ideal = min(max(tops[i].x - size.width / 2, bounds.minX), bounds.maxX - size.width)
+          let shifts = (1...6).flatMap { k in [CGFloat(k) * size.width / 4, -CGFloat(k) * size.width / 4] }
+          var next: [Partial] = []
+          for partial in beam {
+            for tier in 0..<tierCount {
+              let y = start.down ? start.y + CGFloat(tier) * step : start.y - CGFloat(tier) * step
+              guard y >= bounds.minY - 1e-6, y + size.height <= bounds.maxY + 1e-6 else { continue }
+              // Over or under its peak, or shifted either way up to a width and a half, its arrow leaning, so the
+              // tiers' arrows find their way between the labels: right of those before it in its tier.
+              let first = partial.right[tier] + spacing
+              var xs = [max(ideal, first)]
+              for d in shifts where ideal + d >= first { xs.append(ideal + d) }
+              for x in xs where x >= bounds.minX - 1e-6 && x + size.width <= bounds.maxX + 1e-6 {
+                guard let spot = clean(i, CGRect(x: x, y: y, width: size.width, height: size.height)),
+                  partial.cost + spot.cost < best?.cost ?? .infinity
+                else { continue }
+                let reach = extent(spot, i)
+                guard
+                  (0..<n).allSatisfy({ k in
+                    !reach.intersects(partial.extents[k])
+                      || Self.apart(spot, tops[i], partial.spots[k], tops[across[k]], margin: margin)
+                  })
+                else { continue }
+                var grown = partial
+                grown.spots.append(spot)
+                grown.extents.append(reach)
+                grown.right[tier] = spot.rect.maxX
+                grown.cost += spot.cost
+                next.append(grown)
+              }
+            }
+          }
+          beam = Array(next.sorted { $0.cost < $1.cost }.prefix(Self.tiersKept))
+          if beam.isEmpty { break }
+        }
+        if let found = beam.first, found.spots.count == across.count, found.cost < best?.cost ?? .infinity {
+          best = (found.cost, found.spots)
+          if foundAt == nil { foundAt = s }
+        }
+      }
+      guard let best else {
+        chosen = before
+        return false
+      }
+      for (i, spot) in zip(across, best.spots) { chosen[i] = spot }
+      return true
     }
 
     /// The cheapest pair of spots for `i` and `j` together, clear of the others, if any costs less than `limit`.
@@ -1196,6 +1431,28 @@ public enum PeakLabels {
 /// Where a picture's labels went last, by their peaks' numbers, for the next picture of the same hold (the window's
 /// next frame, a GIF's next moment): a label stays where it was while that spot is clear and no other is clearly
 /// better, so labels don't wander from frame to frame.
+/// The window's labels at a moment (`FrameRecorder.noteLabels`), for a GIF or the editor's preview of that moment to
+/// start from: each by its peak's number, its box in the screen's pixels and its peak's column, of the hold since `since`
+/// over `graph`. A GIF whose hold goes on from the window's starts with its labels where the window had them.
+public struct LabelPlaces: Equatable, Sendable {
+  public let time: Date
+  public let since: Date?
+  public let graph: Graph?
+  public let boxes: [Int: CGRect]
+  public let columns: [Int: Int]
+
+  public init(time: Date, since: Date?, graph: Graph?, boxes: [Int: CGRect], columns: [Int: Int]) {
+    (self.time, self.since, self.graph, self.boxes, self.columns) = (time, since, graph, boxes, columns)
+  }
+
+  /// The same labels, at another time.
+  func at(_ time: Date) -> LabelPlaces { LabelPlaces(time: time, since: since, graph: graph, boxes: boxes, columns: columns) }
+
+  public static func == (a: LabelPlaces, b: LabelPlaces) -> Bool {
+    a.since == b.since && a.graph == b.graph && a.boxes == b.boxes && a.columns == b.columns
+  }
+}
+
 public final class LabelMemory: @unchecked Sendable {
   private let lock = NSLock()
   private var since: Date?
@@ -1246,6 +1503,35 @@ public final class LabelMemory: @unchecked Sendable {
         // One with no clean spot too, a start for the next layout, which takes it only where it's clean
         // (laid out afresh, anywhere, it moved its neighbours: 1.8.0 build 891).
         places[peak.number] = (place.rect, peak.column)
+      }
+    }
+  }
+
+  /// Its labels at `time`, their boxes taken from a layout `scale` times the screen's pixels to the screen's.
+  public func places(scale: CGFloat, at time: Date) -> LabelPlaces? {
+    lock.locked {
+      guard scale > 0, !places.isEmpty else { return nil }
+      let boxes = places.filter { $0.value.rect != .zero }.mapValues {
+        CGRect(x: $0.rect.minX / scale, y: $0.rect.minY / scale, width: $0.rect.width / scale, height: $0.rect.height / scale)
+      }
+      return LabelPlaces(time: time, since: since, graph: graph, boxes: boxes, columns: places.mapValues(\.column))
+    }
+  }
+
+  /// Starts from the window's labels (`LabelPlaces`), for a layout `scale` times the screen's pixels: each label of the
+  /// same hold where the window had it, whole, as long as its spot is clean. A memory of another hold (a GIF's own
+  /// capture started afresh) finds none of them (`previous`).
+  public func seed(_ labels: LabelPlaces, scale: CGFloat) {
+    lock.locked {
+      since = labels.since
+      graph = labels.graph
+      forms = [:]
+      places = [:]
+      for (number, box) in labels.boxes {
+        guard let column = labels.columns[number] else { continue }
+        // Whole: a GIF's labels take their whole forms where there's room, whatever the window's were.
+        forms[number] = (.full, column)
+        places[number] = (CGRect(x: box.minX * scale, y: box.minY * scale, width: box.width * scale, height: box.height * scale), column)
       }
     }
   }

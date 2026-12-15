@@ -242,7 +242,7 @@ struct RecordingEditor: View {
       let image = stills.image(
         of: model.clip.frame(at: moment), caption: caption, options: still,
         peaks: still.peaks == nil ? nil : (model.heldPeaks ?? (freshWanted ? nil : model.clip))?.peaks(at: moment),
-        playing: model.isPlaying, dragging: model.isDragging)
+        playing: model.isPlaying, dragging: model.isDragging, window: model.clip.labels(at: moment))
       let width = CGFloat(screen.width) * shown
       let height = CGFloat(rows) * shown
       // On whole display pixels, so a picture shown at its own pixels isn't blurred by half a pixel.
@@ -1639,10 +1639,11 @@ final class StillCache: ObservableObject {
   /// The picture, made off the main thread with its labels as the GIF saved lays them out, with no time limit: till
   /// it's ready, the one before shows, and it's shown as it's ready (`objectWillChange`). A busy Mac shows the frames
   /// later, never with smaller labels: a time limit while playing made them smaller with room to spare (1.8.0).
-  /// `dragging` (an end of the part kept): the labels start afresh, as for a scrub.
+  /// `dragging` (an end of the part kept): the labels start afresh, as for a scrub. Afresh, they start from where the
+  /// window had them then (`window`), where the preview's hold goes on from the window's.
   func image(
     of frame: RecordedFrame?, caption: Caption, options: GIFOptions, peaks: PeakHold.State?, playing: Bool = false,
-    dragging: Bool = false
+    dragging: Bool = false, window: LabelPlaces? = nil
   ) -> CGImage? {
     guard let frame else { return nil }
     // The same words make the same picture: the clock to the second, the count, the ink, the end.
@@ -1655,7 +1656,10 @@ final class StillCache: ObservableObject {
       // The frame after the one shown (playing, or a step on): the labels go on from where they were. Otherwise, as
       // a scrub or a drag, they start afresh.
       let next = shownBefore.map { frame.time >= $0 && frame.time.timeIntervalSince($0) <= 2 } ?? false
-      if !next || dragging { labels = LabelMemory() }
+      if !next || dragging {
+        labels = LabelMemory()
+        if let window { labels.seed(window, scale: CGFloat(min(max(options.scale, 1), 4))) }
+      }
       shownBefore = frame.time
       #if DEBUG
         let began = Date()

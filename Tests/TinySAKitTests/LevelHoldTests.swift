@@ -99,4 +99,22 @@ final class LevelHoldTests: XCTestCase {
     trace.peaks = true
     XCTAssertNil(trace.validate())
   }
+
+  /// Levels held over an RFID reader's inventory fill its band, as the owner's 300 s hold on a tinySA Ultra+ did: their
+  /// median is the signals' own level, so with no cap no top stands over it. With the floor no higher than the middle
+  /// of the screen's range (−40 dBm at +10 dBm and 10 dB a division), as the window's hold has it, every channel
+  /// standing over its valleys is a peak again (1.8.0: the window had 0 of 20 peaks from 108 s in, `peaks` would too).
+  func testLevelsFillingTheBandKeepTheirPeaksUnderTheScreensMiddle() {
+    // 50 channels 9 points apart, their tops at +4 dBm, their valleys 8 dB down, and the band's edges at the noise.
+    let levels = (0..<450).map { i -> Double in
+      guard (10..<440).contains(i) else { return -80 }
+      return 4 - 2 * Double(abs((i - 10) % 9 - 4))
+    }
+    XCTAssertEqual(LevelHold.peaks(in: levels, count: 20).count, 0, "the median is the signals' level")
+    XCTAssertEqual(LevelHold.peaks(in: levels, count: 20, floorAtMost: -40).count, 20)
+    var hold = LevelHold(window: 300)
+    hold.floorAtMost = -40
+    hold.add(levels, at: Date())
+    XCTAssertEqual(hold.peaks(count: 20).count, 20)
+  }
 }

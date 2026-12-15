@@ -240,6 +240,23 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertEqual(Self.faults(busy.map(\.place), tops, within: bounds), [])
   }
 
+  /// A crowd with no room right above its peaks goes in tiers close under them, found by a search for that crowd, and
+  /// never in one far row while tiers fit (1.8.0 build 894: six labels in a row at the graph's bottom, room near).
+  func testACrowdGoesInTiersNearItsPeaksBeforeAFarRow() throws {
+    try onlyOnDemand("labels")
+    let bounds = CGRect(x: 0, y: 0, width: 480, height: 320)
+    let tops = (0..<6).map { CGPoint(x: 150 + CGFloat($0) * 20, y: 12) }
+    // Labels leaving at the right, down to near the bottom: one row of all six fits only under them.
+    let taken = [PeakLabels.Taken(rect: CGRect(x: 330, y: 30, width: 150, height: 220))]
+    let sizes = Array(repeating: CGSize(width: 60, height: 40), count: tops.count)
+    let places = PeakLabels.place(sizes, at: tops, within: bounds, gap: 4, around: taken)
+    XCTAssertEqual(Self.faults(places, tops, within: bounds), [])
+    XCTAssertTrue(places.allSatisfy { !$0.unclear }, "every label clean")
+    let deepest = places.map(\.rect.maxY).max() ?? 0
+    // A row of all six fits only under the labels leaving, from 250 down; tiers fit right under the peaks.
+    XCTAssertLessThan(deepest, 200, "near their peaks, not in a row at the bottom: \(places.map(\.rect))")
+  }
+
   /// A label leaving that leaves a new label no spot even as its figures goes at once, as one over a peak's top does,
   /// and the new label takes the room.
   func testALabelLeavingGivesWayToANewOneWithNoSpot() {
@@ -430,6 +447,37 @@ final class PeakPictureTests: XCTestCase {
       }
     }
     return faults
+  }
+
+  /// A GIF whose hold goes on from the window's starts with its labels where the window had them (`LabelPlaces`, in
+  /// the screen's pixels, whatever either's scale), whole, not laid out afresh; a hold of its own finds none of them.
+  func testAGIFStartsWithTheWindowsLabels() throws {
+    var state = try held([(screen(peaks: [(100, 120), (300, 150), (420, 100)]), 0)])
+    for i in state.peaks.indices { state.peaks[i].time = start.addingTimeInterval(Double(i)) }
+    let window = PeakPicture(width: 960, height: 640, scale: 2, look: PeakLook(readouts: .labels), locale: us, timeZone: utc)
+    let memory = LabelMemory()
+    _ = window.labelLayout(state, memory: memory)
+    let noted = try XCTUnwrap(memory.places(scale: 2, at: start))
+    let gif = PeakPicture(width: 1440, height: 960, scale: 3, look: PeakLook(readouts: .labels), locale: us, timeZone: utc)
+    let seeded = LabelMemory()
+    seeded.seed(noted, scale: 3)
+    let previous = seeded.previous(for: state)
+    for (k, peak) in state.peaks.enumerated() {
+      let box = try XCTUnwrap(noted.boxes[peak.number])
+      let was = try XCTUnwrap(previous[k])
+      XCTAssertEqual(was.midX, box.midX * 3, accuracy: 0.01)
+      XCTAssertEqual(was.midY, box.midY * 3, accuracy: 0.01)
+    }
+    XCTAssertEqual(seeded.previousForms(for: state), [.full, .full, .full])
+    // Laid out from there, each where the window had it: the same spots, at the GIF's scale.
+    let placed = gif.labelLayout(state, memory: seeded).places
+    for (k, peak) in state.peaks.enumerated() {
+      let box = try XCTUnwrap(noted.boxes[peak.number])
+      XCTAssertEqual(placed[k].rect.midX, box.midX * 3, accuracy: 3, "label \(k)")
+    }
+    var other = state
+    other.since = start.addingTimeInterval(60)
+    XCTAssertEqual(seeded.previous(for: other), [nil, nil, nil], "another hold: laid out afresh")
   }
 
   /// Drawn into a picture, the hold is its line, tags and box (or labels), in its colour, black and white, and the

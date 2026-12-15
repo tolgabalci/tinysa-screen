@@ -325,6 +325,9 @@ public enum GIF {
     var covered = (frame: -1, across: canvasWidth)
     var drawnPeaks: (drawing: Int, across: Int, pixels: [UInt32]?) = (0, canvasWidth, nil)
     let labels = LabelMemory()  // a label stays where it was from one moment to the next, where it can
+    // Where the window had them as the clip starts, its hold going on from the window's: the first picture as the screen
+    // showed it, not laid out afresh (a hold captured afresh is another hold, and finds none of them).
+    if let window = clip.labels(at: clip.start) { labels.seed(window, scale: CGFloat(scale)) }
     var shownPeaks: (pixels: [UInt32]?, drawing: Int, across: Int) = (nil, 0, canvasWidth)
     // Without a strip, the speed in the screen's top right corner, over everything.
     let corner = CaptionStrip.badgeCorner(on: frames.last?.snapshot())

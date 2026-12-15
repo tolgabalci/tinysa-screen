@@ -210,6 +210,9 @@ final class LabelReplayTests: XCTestCase {
       throw XCTSkip("TINYSA_SCREEN_LABELS names no folder of recordings")
     }
     let env = ProcessInfo.processInfo.environment
+    // LABELS_PINS: labels with a clean spot kept there outright (`PeakLabels.pins`), a comparison only.
+    PeakLabels.keepsLabels = env["LABELS_PINS"] != nil
+    defer { PeakLabels.keepsLabels = false }
     let counts = (env["LABELS_COUNTS"] ?? "10,15,20").split(separator: ",").compactMap { Int($0) }
     // The labels as they ship (B) unless asked; "today", every label whole with no smaller forms, is a comparison only.
     let variants = (env["LABELS_VARIANTS"] ?? "B").split(separator: ",").map(String.init)
