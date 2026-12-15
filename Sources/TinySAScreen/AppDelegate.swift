@@ -4795,6 +4795,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     let span = setupKeeper.state.span
     if Self.anotherSpan(spanForPins, span) { heldMarkers.release(why: "another span") }
+    // The hold starts over with another span the set-up read (one set at the tinySA, under its menu too), not only
+    // once the labels are read: under the menu they weren't, for 87 s, every label at the wrong MHz (bench, 2026-12-15).
+    if Self.anotherSpan(spanForPins, span), let span { peakHold.readLabelsSoon(timeAxis: span.start == span.stop) }
     if span != nil { spanForPins = span }
   }
 

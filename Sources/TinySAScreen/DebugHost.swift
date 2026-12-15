@@ -81,7 +81,8 @@
   /// letter, `.`, `,`, `-`), `<` for ⌫, `>` for Return, `[K]` a click on the key showing K (`[5]`, `[.]`, `[<]` the
   /// erase key, `[M]`, `[x1]` for ×1 or ENT, `[line]` the value line), `~` a wait until the pictures show the clicks
   /// passed on (3 s at most), `_` a second's wait, `R` the panel's readings read in the background as the window
-  /// reads them, and `T` a click on the graph's middle. TINYSA_SCREEN_ON_GRAPH is a script run as the graph first shows.
+  /// reads them, `S` the set-up read as the window reads it when a keypad closes, and `T` a click on the graph's
+  /// middle. TINYSA_SCREEN_ON_GRAPH is a script run as the graph first shows.
   /// A click passed on goes as the window's touch and release. Each step said in the Mac's log ("typing").
   enum TypingCheck {
     private static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "typing")
@@ -136,6 +137,13 @@
           session.touch(x: 240, y: 160)
           session.release(x: 240, y: 160)
           log.notice("typing: T clicked on the graph")
+          continue
+        case "S":
+          // The set-up read as the window reads it when a number keypad closes (`SetupReads`): the span from the
+          // console, which the peak hold starts over with when it's another.
+          let span = SetupKeeper(session: session).read(for: "a keypad closed")?.span
+          log.notice(
+            "typing: S set-up read, span \(span.map { "\($0.start)–\($0.stop)" } ?? "not read", privacy: .public)")
           continue
         case "R":
           // The panel's readings read in the background, as the window reads them as the panel changes

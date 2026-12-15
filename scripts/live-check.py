@@ -897,6 +897,7 @@ def review_cases(args, folder: str) -> None:
         case_13_form(args, folder, rate)
         case_13_clicks(args, folder, rate)
         case_13_reread(args, folder, rate)
+        case_13_span(args, folder, rate)
         if b'TINYSA_SCREEN_LATE_RELEASE' in open(binary, 'rb').read():
             case_13_late(args, folder, rate)
         else:
@@ -1431,6 +1432,32 @@ def case_13_reread(args, folder: str, rate: str) -> None:
     check(f'{label}: ext_gain\'s reply lost, and the click went at once',
           waited is not None and waited < 3.0,
           json.dumps({'lost': lost, 'touch': touch, 'the click after the lost reply': waited})[:400])
+    s.close()
+
+
+def case_13_span(args, folder: str, rate: str) -> None:
+    """A value typed on CENTER's keypad that moves the span (--keypad-sets-span), and the set-up read as the window
+    reads it when a number keypad closes: the read gives the new span from the console, for the peak hold to start
+    over with. On the bench (2026-12-15) STOP typed under FREQUENCY's menu went unseen for 87 s, every label at the
+    wrong MHz, as the labels under the menu didn't change."""
+    label = 'case 13, the span read as a keypad closes'
+    os.makedirs(os.path.join(folder, 'r13s'))
+    r = StandIn(os.path.join(folder, 'r13s'), '--whole-sweeps', '--rate', rate, '--number-keypad',
+                '--keypad-sets-span')
+    s = open_session(r, os.path.join(folder, 'home-r13s'), TINYSA_SCREEN_TYPE_ON_KEYPAD='900M>__S')
+    os.environ.pop('TINYSA_SCREEN_TYPE_ON_KEYPAD', None)
+    time.sleep(2.0)  # sweeps drawn, the value tried with no keypad open
+    opened = time.time()
+    os.kill(r.process.pid, signal.SIGUSR2)  # the keypad, as a touch on FREQUENCY › CENTER opens it
+    moved = r.wait_for(lambda e: e.get('event') == 'span set', 10, since=opened)
+    time.sleep(6.0)  # the two seconds' wait, then the read
+    typing = f'subsystem == "io.github.tolgabalci.tinysa-screen" AND category == "typing" AND processID == {s._process.pid}'
+    said = subprocess.run(['/usr/bin/log', 'show', '--last', '2m', '--style', 'compact', '--predicate', typing],
+                          capture_output=True, text=True).stdout
+    reads = [line.split('typing: ', 1)[1] for line in said.splitlines() if 'typing: S set-up read' in line]
+    check(f'{label}: 900M set, and the read after it gave 887–913 MHz',
+          moved is not None and reads == ['S set-up read, span 887000000–913000000'],
+          json.dumps({'span set': moved, 'reads': reads})[:300])
     s.close()
 
 

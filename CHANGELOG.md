@@ -267,6 +267,8 @@ Nothing is lost when the Mac is busy or slow. It may come later.
   order. Up to 1.7 they were lost.
 - ⌫ with characters of the tinySA's own on a keypad's line taps its erase key once for each and once more to cancel.
   Up to 1.7 it could tap once too often, on the graph after the keypad closed.
+- A span set on the tinySA's own keypad starts the peak hold over as the keypad closes. With the tinySA's menu still
+  open, the labels could show the frequencies of the span before for over a minute.
 - Two side list rows no longer show one signal at once.
 - A hopping reader's neighbouring channels are no longer read as one wide signal.
 - The tinySA's own signal at 0 Hz and its skirt make no peak, row or wide signal.

@@ -69,4 +69,32 @@ final class SetupReadsTests: XCTestCase {
     reads.forget()
     XCTAssertNil(reads.picture(.graph))
   }
+
+  /// A number keypad closed onto its menu (FREQUENCY › STOP): the set-up is read at once, as the value may have moved
+  /// the span and the labels under the menu don't show it (bench, 2026-12-15: 87 s at the wrong MHz). Once; the menu
+  /// closing after reads as before.
+  func testANumberKeypadClosedOntoItsMenuIsReadAtOnce() {
+    var reads = SetupReads()
+    XCTAssertNil(reads.picture(.menu))
+    XCTAssertNil(reads.picture(.numberKeypad))
+    XCTAssertEqual(reads.picture(.menu), .read("a keypad closed"))
+    XCTAssertNil(reads.picture(.menu), "once")
+    XCTAssertEqual(reads.picture(.graph), .read("its menu closed"))
+  }
+
+  /// A number keypad closed straight onto the graph (a program's, or one the menu closed with): one read.
+  func testANumberKeypadClosedOntoTheGraphIsReadOnce() {
+    var reads = SetupReads()
+    XCTAssertNil(reads.picture(.numberKeypad))
+    reads.readWasPutOff()
+    XCTAssertEqual(reads.picture(.graph), .read("a keypad closed"))
+    XCTAssertNil(reads.picture(.graph))
+  }
+
+  /// Another keyboard closing (a file name's) isn't a span's value: nothing read for it over the menu.
+  func testANameKeyboardClosedOntoItsMenuReadsNothing() {
+    var reads = SetupReads()
+    XCTAssertNil(reads.picture(.nameKeyboard))
+    XCTAssertNil(reads.picture(.menu))
+  }
 }

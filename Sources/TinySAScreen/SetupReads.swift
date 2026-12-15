@@ -34,17 +34,26 @@ struct SetupReads: Equatable {
     readPutOff = false
   }
 
-  /// A picture showing `cover`: what's due now, if anything. Only on the graph, and each once.
+  /// A picture showing `cover`: what's due now, if anything. Only on the graph, or a number keypad closed onto its
+  /// menu, and each once.
   mutating func picture(_ cover: ScreenState) -> Due? {
     let menuClosed = cover == .graph && (self.cover == .menu || (self.cover == .other && menuLeftForOther))
     menuLeftForOther = cover == .other && (self.cover == .menu || menuLeftForOther)
+    // A number keypad closed, onto its menu as FREQUENCY's do: its value may have moved the span, which the labels
+    // under the menu don't show (bench, 2026-12-15: STOP typed under FREQUENCY, labels at the wrong MHz for 87 s).
+    let keypadClosed = self.cover == .numberKeypad && (cover == .menu || cover == .graph)
     self.cover = cover
+    if keypadClosed, cover == .menu, !foundPutOff {
+      readPutOff = false  // this read is the one put off
+      return .read("a keypad closed")
+    }
     guard cover == .graph else { return nil }
     defer {
       foundPutOff = false
       readPutOff = false
     }
     if foundPutOff { return .found }
+    if keypadClosed { return .read("a keypad closed") }
     if menuClosed { return .read("its menu closed") }
     if readPutOff { return .read("the graph back") }
     return nil

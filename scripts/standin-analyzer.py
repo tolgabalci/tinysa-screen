@@ -414,6 +414,9 @@ def main() -> None:
                              'first sweep after it draws the whole graph, the same size each time')
     parser.add_argument('--measure-change', default='', help='N:SECONDS: from sweep N on it measures SECONDS')
     parser.add_argument('--lose-replies', default='', help='K,...: the Kth `data 2` gets no reply')
+    parser.add_argument('--keypad-sets-span', action='store_true',
+                        help='a value set on the number keypad (CENTER) moves the span there, 26 MHz wide, as `sweep` '
+                             'says it')
     parser.add_argument('--lose-shell-replies', default='',
                         help='WORD,...: over the live screen these shell commands get no reply, as in zero span, '
                              'whose drawings follow on without a gap (`ext_gain`\'s, seen on v1.4-345)')
@@ -806,6 +809,18 @@ def main() -> None:
                 m['index'], m['frequency'] = i, hz
                 return
 
+    def center_set(value: str) -> None:
+        """A value set on the number keypad (--keypad-sets-span): CENTER moved there, as `sweep` then says."""
+        if not args.keypad_sets_span:
+            return
+        scale = {'G': 1e9, 'M': 1e6, 'k': 1e3}.get(value[-1:], 1)
+        try:
+            hz = int(float(value.rstrip('GMk')) * scale)
+        except ValueError:
+            return
+        state['center'] = hz
+        note(event='span set', start=hz - 13_000_000, stop=hz + 13_000_000, sweep=state['sweep'])
+
     def atoi(text: str) -> int:
         digits = text.lstrip('+-')
         n = len(digits) - len(digits.lstrip('0123456789'))
@@ -977,7 +992,8 @@ def main() -> None:
         elif word == 'vbat':
             reply = replies['vbat'].strip()
         elif word == 'sweep' and len(words) == 1:
-            reply = '902000000 928000000 450'
+            center = state.get('center', 915_000_000)
+            reply = '%d %d 450' % (center - 13_000_000, center + 13_000_000)
         elif word == 'trace' and len(words) == 1:
             reply = replies['trace'].strip()
         elif word == 'attenuate' and args.attenuator:
@@ -1090,6 +1106,7 @@ def main() -> None:
             state['keypad'] = False  # KP_DONE: its value set, the keypad closed
             note(event='keypad key', key=key, by=by, line=typed, sweep=state['sweep'])
             note(event='keypad set', value=value, by='key', sweep=state['sweep'])
+            center_set(value)
             return
         if key == '<':
             if not typed:
@@ -1226,6 +1243,7 @@ def main() -> None:
                 if len(values) == 1 and state.get('keypad'):
                     state['keypad'] = False  # the keypad loop breaks on remote_text, its value set
                     note(event='keypad set', value=values[0], by='text', sweep=state['sweep'])
+                    center_set(values[0])
                 elif len(values) == 1:
                     state['remote_text'] = True  # left set: the next keypad's loop ends at once
                     note(event='text with no keypad', value=values[0], sweep=state['sweep'])
