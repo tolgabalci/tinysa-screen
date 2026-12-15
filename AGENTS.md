@@ -309,8 +309,11 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
      may be smaller.
   4. Arrows start at the middle of a side and never cross. They run clear of other labels, except, before the two
      steps below, a short way under a label's corner.
-  5. Room at the top: when a label near the top fits whole nowhere, the Ref level hold raises the reference level a
-     division and holds it a while.
+  5. Room above the picture: labels are the window's own drawing, so room for them is made above the analyzer's
+     picture, never by changing the analyzer's settings. Empty space above the picture is used first, as spots higher
+     with an arrow. When a label fits whole nowhere, the window adds a band above the picture in one of a few fixed
+     steps, the picture shrinking to fit as a window resize does, and holds it a while. A GIF is as tall as the most
+     room used in it.
   6. Only then smaller, and never less than the 3-digit frequency.
 
   Labels stay put while their spot stays clean, and nothing goes out and back. No time limit ever changes a label's
