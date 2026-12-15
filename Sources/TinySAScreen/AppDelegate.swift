@@ -5818,16 +5818,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     NSWorkspace.shared.open(Self.repository.appendingPathComponent("blob/main/docs/INTEGRATION.md"))
   }
 
+  /// The About box (`AboutWindow`), over the main window's screen.
   @objc func showAbout(_ sender: Any?) {
-    let credits = NSMutableAttributedString(
-      string: TitleBar.tagline + "\n"
-        + "Not affiliated with or endorsed by the makers of the tinySA (tinysa.org).\n\n",
-      attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor])
-    credits.append(
-      NSAttributedString(
-        string: "github.com/tolgabalci/tinysa-screen",
-        attributes: [.font: NSFont.systemFont(ofSize: 11), .link: Self.repository]))
-    NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+    AboutWindow.shared.show(over: window.screen)
   }
 
   func validateMenuItem(_ item: NSMenuItem) -> Bool {

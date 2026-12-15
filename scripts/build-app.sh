@@ -27,6 +27,8 @@ cp "$BINARY" "$APP/Contents/MacOS/tinysa-screen"
 cp integrations/python/tinysa_screen.py "$APP/Contents/Resources/python/"
 # The peaks' own sounds, WAV, AIFF or CAF files named as Settings shows them, beside the Mac's (`PeakSounds`).
 if [ -d Resources/Sounds ]; then cp -R Resources/Sounds "$APP/Contents/Resources/"; fi
+# The About box's art (`AboutBox`).
+cp Resources/AboutArt.jpg "$APP/Contents/Resources/"
 # macOS gives a program the look of the SDK its file says it was built with, as it starts: from macOS 26's SDK on,
 # Liquid Glass in every control, title bar and menu. The app has two looks, its own and Liquid Glass, and the person
 # chooses in Settings, so the app holds the program twice (`LookChoice`):

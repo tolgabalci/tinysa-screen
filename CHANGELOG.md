@@ -51,6 +51,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - A drag in the side list's empty space moves the window.
 - The pen draws over the peak labels.
 - The toolbar's right-click menu (Icon and Text, Icon Only, Text Only) is gone.
+- **About tinySA Screen** is a new window, with artwork, the tagline, and links to GitHub, the guide and this version's
+  release notes.
 
 ### Peaks and labels
 

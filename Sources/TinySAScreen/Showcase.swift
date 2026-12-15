@@ -19,7 +19,8 @@
   /// it lists instead of playing it, and TINYSA_SCREEN_SHOWCASE_DRAG_TO drags its start back to that many seconds after
   /// the first frame as soon as it's ready, then plays it from there. TINYSA_SCREEN_SHOWCASE_BANDS pictures Edit Band
   /// List (`bandsIfAsked`), and TINYSA_SCREEN_SHOWCASE_SHORTCUTS Help › Keyboard Shortcuts in light and dark
-  /// (`shortcutsIfAsked`), TINYSA_SCREEN_SHOWCASE_SETTINGS every section of Settings the same way (`settingsIfAsked`),
+  /// (`shortcutsIfAsked`), TINYSA_SCREEN_SHOWCASE_ABOUT the About box the same way (`aboutIfAsked`),
+  /// TINYSA_SCREEN_SHOWCASE_SETTINGS every section of Settings the same way (`settingsIfAsked`),
   /// and TINYSA_SCREEN_SHOWCASE_MENUS the rows of the window's own menus (`menusIfAsked`).
   /// TINYSA_SCREEN_SHOWCASE_LOOK=light draws the window's pictures in the light look. TINYSA_SCREEN_SHOWCASE_HAND
   /// pictures a peak labelled by hand beside the rule's (`AppDelegate.handLabelShowcase`). TINYSA_SCREEN_SHOWCASE_CLICKS pictures the window's note as Send Clicks to the tinySA is
@@ -78,6 +79,8 @@
     /// Help › Keyboard Shortcuts' pictures asked for (TINYSA_SCREEN_SHOWCASE_SHORTCUTS): its window is drawn, never
     /// shown.
     static var shortcutsAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_SHORTCUTS"] != nil }
+    /// The About box's pictures asked for (TINYSA_SCREEN_SHOWCASE_ABOUT): its window is drawn, never shown.
+    static var aboutAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_ABOUT"] != nil }
     /// The title bar checked at every width (TINYSA_SCREEN_SHOWCASE_TOOLBAR, `AppDelegate.toolbarSweep`): the window
     /// is drawn, never shown.
     static var toolbarAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_TOOLBAR"] != nil }
@@ -1037,6 +1040,38 @@
       }
       NSGraphicsContext.restoreGraphicsState()
       save(rep.cgImage, URL(fileURLWithPath: folder).appendingPathComponent("dots.png"))
+    }
+
+    /// The About box pictured in dark and light (`about-dark.png`, `about-light.png`, with `glass-` before them in
+    /// macOS 26's look), its window drawn, never shown.
+    static func aboutIfAsked() -> Bool {
+      guard let folder = environment["TINYSA_SCREEN_SHOWCASE_ABOUT"] else { return false }
+      let app = NSApplication.shared
+      app.setActivationPolicy(.prohibited)  // nothing shown: no window, no icon in the Dock
+      Preferences.register()
+      let retina = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 })
+      AboutWindow.shared.show(over: retina)
+      guard let window = AboutWindow.shared.window else { return true }
+      EditorDemo.drawInFront(window)
+      let prefix = ToolbarLook.glass ? "glass-" : ""
+      let looks: [(NSAppearance.Name, String)] = [(.darkAqua, "dark"), (.aqua, "light")]
+      func picture(_ index: Int) {
+        guard index < looks.count else {
+          let size = window.frame.size
+          print("Pictured the About box, \(Int(size.width)) × \(Int(size.height))")
+          exit(0)
+        }
+        let (look, name) = looks[index]
+        app.appearance = NSAppearance(named: look)
+        EditorDemo.drawInFront(window, again: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+          save(Showcase.picture(of: window), URL(fileURLWithPath: folder).appendingPathComponent("\(prefix)about-\(name).png"))
+          picture(index + 1)
+        }
+      }
+      DispatchQueue.main.async { picture(0) }
+      app.run()
+      return true
     }
 
     /// Help › Keyboard Shortcuts pictured in dark and light (`shortcuts-dark.png`, `shortcuts-light.png`), its window

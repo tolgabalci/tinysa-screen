@@ -19,6 +19,7 @@
       if Showcase.spanIfAsked() { return true }
       if Showcase.bandsIfAsked() { return true }
       if Showcase.shortcutsIfAsked() { return true }
+      if Showcase.aboutIfAsked() { return true }
       if Showcase.settingsIfAsked() { return true }
       if Showcase.previewIfAsked() { return true }
       if Showcase.menusIfAsked() { return true }
