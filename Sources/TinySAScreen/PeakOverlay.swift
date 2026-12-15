@@ -713,10 +713,13 @@ final class PeakOverlay {
     let id = ObjectIdentifier(memory)
     if let last = laidOut[id], last.key == key { return last.result }
     var outOfTime = false
+    // Laid out again for the same things after running out of time: only growing, the labels where they are.
+    let growOnly = retries?.key == key
     let result = layOut(
-      sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken, outOfTime: { outOfTime = true })
+      sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken, growOnly: growOnly,
+      outOfTime: { outOfTime = true })
     layouts += 1
-    // Out of time with labels still smaller (`PeakLabels.budget`): laid out again soon, from where these went, a few
+    // Out of time with labels still smaller (`PeakLabels.windowBudget`): laid out again soon, from where these went, a few
     // times for what it goes by, so labels in a crowd grow back over the next moments.
     if outOfTime, retriesLeft(for: key) {
       laidOut[id] = nil
@@ -760,7 +763,7 @@ final class PeakOverlay {
 
   private func layOut(
     _ sizes: [[CGSize]], _ forms: [PeakLabels.Form], for state: PeakHold.State, scale: CGFloat, gap: Int,
-    memory: LabelMemory, taken: [PeakLabels.Taken], outOfTime: (() -> Void)? = nil
+    memory: LabelMemory, taken: [PeakLabels.Taken], growOnly: Bool = false, outOfTime: (() -> Void)? = nil
   ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>) {
     let tops = state.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
     // Inside the graph, a few pixels clear of the left panel's words, whose lines run up to the graph.
@@ -789,7 +792,8 @@ final class PeakOverlay {
     let formed = PeakLabels.place(
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
       previous: memory.previous(for: state), previousForms: memory.previousForms(for: state), others: others,
-      words: words, around: taken, givingWay: { gone = $0 }, outOfTime: outOfTime)
+      words: words, around: taken, givingWay: { gone = $0 }, outOfTime: outOfTime, budget: PeakLabels.windowBudget,
+      growOnly: growOnly)
     let places = formed.map(\.place)
     memory.remember(places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
     return (tops, places, formed.map(\.form), gone)

@@ -159,9 +159,6 @@ func makeMenuBar() -> NSMenu {
 // The held line as Settings › Peaks has it, for the window, GIFs and programs' pictures alike (`PeakHold.flatLine`).
 PeakHold.flatLine = Preferences.lineAtPeakMinimum
 
-// A picture's labels take at most this long to lay out, the window's and a GIF's alike: in a crowd, labels drawn
-// smaller grow back over the next pictures instead of holding this one up.
-PeakLabels.budget = 0.05
 if CommandLineTool.isAsked(CommandLine.arguments) {
   exit(CommandLineTool.run(CommandLine.arguments))
 }

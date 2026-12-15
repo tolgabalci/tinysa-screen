@@ -203,10 +203,8 @@ final class LabelReplayTests: XCTestCase {
       .filter { $0.hasSuffix(".gif") && (filter.map($0.contains) ?? true) }
       .map { URL(fileURLWithPath: folder).appendingPathComponent($0) }
     let parts = try urls.map { ($0.lastPathComponent, try SignalsReplay.parts(of: $0)) }
-    let saved = (PeakLabels.smaller, PeakLabels.heightsBelow, PeakLabels.budget)
-    defer { (PeakLabels.smaller, PeakLabels.heightsBelow, PeakLabels.budget) = saved }
-    // LABELS_BUDGET: the time one layout may take, in milliseconds, or "none".
-    if let budget = env["LABELS_BUDGET"] { PeakLabels.budget = Double(budget).map { $0 / 1000 } }
+    let saved = (PeakLabels.smaller, PeakLabels.heightsBelow)
+    defer { (PeakLabels.smaller, PeakLabels.heightsBelow) = saved }
     if let below = env["LABELS_BELOW"].flatMap(Double.init) { PeakLabels.heightsBelow = CGFloat(below) }
     for variant in variants {
       for count in counts {
@@ -365,7 +363,7 @@ final class LabelReplayTests: XCTestCase {
   /// line, the labels leaving in grey, and the labels with their words and arrows.
   static func savePicture(
     _ url: URL, screen: Snapshot, scale: Int, state: PeakHold.State, lines: [[String]], tops: [CGPoint],
-    places: [PeakLabels.Place], leaving: [PeakLabels.Taken], note: String
+    places: [PeakLabels.Place], leaving: [PeakLabels.Taken], note: String, marked: [Int] = []
   ) {
     let (width, height) = (screen.width * scale, screen.height * scale + 40)
     guard
@@ -452,6 +450,12 @@ final class LabelReplayTests: XCTestCase {
           centred: true, color: CGColor(gray: 1, alpha: 1))
       }
     }
+    // Each label drawn smaller, ringed in yellow.
+    context.setStrokeColor(CGColor(red: 1, green: 0.9, blue: 0, alpha: 1))
+    context.setLineWidth(4)
+    for k in marked where k < places.count {
+      context.strokeEllipse(in: places[k].rect.insetBy(dx: -14, dy: -14))
+    }
     text(note, at: CGPoint(x: 10, y: CGFloat(height) - 12), size: 22, centred: false, color: CGColor(gray: 1, alpha: 1))
     guard let image = context.makeImage(),
       let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)
@@ -499,6 +503,8 @@ final class LabelReplayTests: XCTestCase {
     let checking = ProcessInfo.processInfo.environment["LABELS_CHECK"] != nil
     // LABELS_SLOW: where a layout over 200 ms spent its time.
     let slowShown = ProcessInfo.processInfo.environment["LABELS_SLOW"] != nil
+    let budget = ProcessInfo.processInfo.environment["LABELS_BUDGET"].flatMap(Double.init).map { $0 / 1000 }
+    let windowed = ProcessInfo.processInfo.environment["LABELS_WINDOW"] != nil
     var lastChecked = ""
     var lastFound: [Int: Bool] = [:]
     // Each label's place the picture before, its moves out still open (where it was, when it left), and the rows seen.
@@ -627,10 +633,24 @@ final class LabelReplayTests: XCTestCase {
       whys = [:]
       if dumping || checking || slowShown { PeakLabels.explain = { whys[$0, default: []].append($1) } }
       let started = Date()
-      // One leaving that leaves a new label no spot even at its smallest goes at once (`givingWay`).
-      let (lines, tops, places, _) = picture.labelLayout(
+      // One leaving that leaves a new label no spot even at its smallest goes at once (`givingWay`). LABELS_BUDGET:
+      // the time a layout may take, in milliseconds (none by default, as a GIF saved); LABELS_WINDOW, with it, the
+      // window's layouts again 0.1 s apart while one runs out of time, as many as fit before the next picture.
+      var outOfTime = false
+      var (lines, tops, places, _) = picture.labelLayout(
         state, memory: memory, taken: taken,
-        givingWay: { gone in for k in gone { leaving[leavingNumbers[k]] = nil } })
+        givingWay: { gone in for k in gone { leaving[leavingNumbers[k]] = nil } }, budget: budget,
+        outOfTime: { outOfTime = true })
+      if windowed {
+        var again = 0
+        while outOfTime, again < min(5, Int(step / 0.1)) {
+          again += 1
+          outOfTime = false
+          (lines, tops, places, _) = picture.labelLayout(
+            state, memory: memory, taken: leaving.values.map(\.taken), budget: budget, growOnly: true,
+            outOfTime: { outOfTime = true })
+        }
+      }
       taken = leaving.values.map(\.taken)
       // Labels out and back: one that moves more than its height from a spot still clean, and is back within 2 s.
       do {
@@ -859,7 +879,8 @@ final class LabelReplayTests: XCTestCase {
             Self.savePicture(
               URL(fileURLWithPath: folder).appendingPathComponent(file), screen: frame.snapshot, scale: picture.scale,
               state: state, lines: lines, tops: tops, places: places, leaving: taken,
-              note: String(format: "%@ at %.1f s, %d peaks: %d labels, %d smaller", name, at, count, lines.count, small))
+              note: String(format: "%@ at %.1f s, %d peaks: %d labels, %d smaller", name, at, count, lines.count, small),
+              marked: lines.indices.filter { Self.form(lines[$0], whole: wholes[$0]) != .full })
           }
           dumped.formUnion(dumpAt.filter { $0 <= at })
         }

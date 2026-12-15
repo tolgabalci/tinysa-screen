@@ -241,7 +241,8 @@ struct RecordingEditor: View {
         ended: model.pausing && options.pauseAtEnd > 1 || model.playedThrough && model.playhead >= model.trim.end)
       let image = stills.image(
         of: model.clip.frame(at: moment), caption: caption, options: still,
-        peaks: still.peaks == nil ? nil : (model.heldPeaks ?? (freshWanted ? nil : model.clip))?.peaks(at: moment))
+        peaks: still.peaks == nil ? nil : (model.heldPeaks ?? (freshWanted ? nil : model.clip))?.peaks(at: moment),
+        playing: model.isPlaying)
       let width = CGFloat(screen.width) * shown
       let height = CGFloat(rows) * shown
       // On whole display pixels, so a picture shown at its own pixels isn't blurred by half a pixel.
@@ -1578,20 +1579,30 @@ enum TimeText {
 /// shows or the choices change.
 @MainActor
 final class StillCache: ObservableObject {
-  private var key: (frame: Date, words: Caption, options: GIFOptions, peaks: PeakHold.State?)?
+  private var key: (frame: Date, words: Caption, options: GIFOptions, peaks: PeakHold.State?, playing: Bool)?
   private var image: CGImage?
 
-  func image(of frame: RecordedFrame?, caption: Caption, options: GIFOptions, peaks: PeakHold.State?) -> CGImage? {
+  /// `playing`: the labels take at most the window's time (`PeakLabels.windowBudget`); paused, the time they need, as
+  /// in the GIF saved.
+  func image(
+    of frame: RecordedFrame?, caption: Caption, options: GIFOptions, peaks: PeakHold.State?, playing: Bool = false
+  ) -> CGImage? {
     guard let frame else { return nil }
     // The same words make the same picture: the clock to the second, the count, the ink, the end.
     var words = caption
     words.clock = Date(timeIntervalSinceReferenceDate: caption.clock.timeIntervalSinceReferenceDate.rounded(.down))
-    if key?.frame != frame.time || key?.words != words || key?.options != options || key?.peaks != peaks {
-      key = (frame.time, words, options, peaks)
+    if key?.frame != frame.time || key?.words != words || key?.options != options || key?.peaks != peaks
+      || key?.playing != playing
+    {
+      key = (frame.time, words, options, peaks, playing)
       #if DEBUG
         let began = Date()
       #endif
-      image = frame.snapshot().flatMap { GIF.still($0, caption: caption, options: options, peaks: peaks).image() }
+      image = frame.snapshot().flatMap {
+        GIF.still(
+          $0, caption: caption, options: options, peaks: peaks, budget: playing ? PeakLabels.windowBudget : nil
+        ).image()
+      }
       #if DEBUG
         let second = words.clock.timeIntervalSinceReferenceDate
         EditorDemo.renders.append((Date(), Date().timeIntervalSince(began), second))

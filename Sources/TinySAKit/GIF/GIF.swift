@@ -470,7 +470,7 @@ public enum GIF {
   /// for a preview, or a screenshot.
   public static func still(
     _ screen: Snapshot, caption: Caption, options: GIFOptions, peaks: PeakHold.State? = nil,
-    labels: LabelMemory? = nil
+    labels: LabelMemory? = nil, budget: TimeInterval? = nil
   ) -> Snapshot {
     let scale = min(max(options.scale, 1), 4)
     let width = screen.width * scale
@@ -487,7 +487,7 @@ public enum GIF {
         width: width, height: screenHeight, scale: scale, look: look, locale: options.locale,
         timeZone: options.timeZone)
       // None over a keypad, and only the graph left of a menu, as the window draws it.
-      let drawn = hold.pixels(for: peaks, memory: labels)
+      let drawn = hold.pixels(for: peaks, memory: labels, budget: budget)
       for (i, pixel) in drawn.enumerated() where pixel != 0 && i % width < across {
         pixels[i] = PeakPicture.shown(pixel, over: pixels[i])
       }

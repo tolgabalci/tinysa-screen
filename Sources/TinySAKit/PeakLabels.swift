@@ -222,10 +222,10 @@ public enum PeakLabels {
   static let settleAtMost = 3
   /// The most times a call lays the labels out again to make room for one drawn smaller to be whole.
   static let relayoutsAtMost = 2
-  /// How long one call may take to lay its labels out, in seconds (nil, as in tests: no limit). Past it, a crowd's
-  /// smaller labels grow back over the next pictures instead of at once, so the picture never waits on them. The
-  /// program sets it as it starts.
-  nonisolated(unsafe) public static var budget: TimeInterval?
+  /// How long a layout the screen waits on may take, in seconds (the window's, the editor's while it plays): past it,
+  /// a crowd's smaller labels grow back over the next layouts instead of at once. A GIF saved, or a frame the editor
+  /// shows paused, takes the time it needs (no `budget`).
+  public static let windowBudget: TimeInterval = 0.05
   /// How many times `budget` a layout of labels mostly new has.
   static let freshBudget: TimeInterval = 3
   /// The most labels side by side in a row a label drawn smaller takes its whole form back in.
@@ -261,7 +261,8 @@ public enum PeakLabels {
     forms sizes: [[CGSize]], _ forms: [Form], at tops: [CGPoint], order: [Int]? = nil, within bounds: CGRect,
     gap: CGFloat, trace: [CGPoint?] = [], previous: [CGRect?] = [], previousForms: [Form?] = [],
     others: [CGPoint] = [], words: [CGRect] = [], around taken: [Taken] = [],
-    givingWay: ((Set<Int>) -> Void)? = nil, outOfTime: (() -> Void)? = nil
+    givingWay: ((Set<Int>) -> Void)? = nil, outOfTime: (() -> Void)? = nil, budget: TimeInterval? = nil,
+    growOnly: Bool = false
   ) -> [(place: Place, form: Form)] {
     let count = min(sizes.count, tops.count)
     // Every label shows, in its smallest form at least.
@@ -363,7 +364,34 @@ public enum PeakLabels {
     // last time: from there, bigger ones back below where they're clean.
     let whole = [Int](repeating: 0, count: count)
     if let explain { for i in 0..<count where level[i] > 0 { explain(i, "starts as \(forms[level[i]]), its form of last time") } }
-    var result = layout(level, until: shrinkBy)
+    // Only growing (the window's next layout after one ran out of time, the same things to go by): every label where
+    // it is, in its form of last time, while all are still clean; only the smaller ones may grow, below.
+    func asTheyAre() -> [Place?]? {
+      let margin = max(1, gap / 2)
+      var kept = [Place?](repeating: nil, count: count)
+      var spots: [Spot] = []
+      for i in 0..<count {
+        guard i < previous.count, let was = previous[i] else { return nil }
+        let size = sizes[i][level[i]]
+        let rect = CGRect(x: was.midX - size.width / 2, y: was.midY - size.height / 2, width: size.width, height: size.height)
+        guard let spot = Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others),
+          taken.allSatisfy({ $0.clear(of: spot.rect, start: spot.start, top: tops[i], margin: margin) })
+        else { return nil }
+        for (j, other) in spots.enumerated() where !Layout.apart(spot, tops[i], other, tops[j], margin: margin) {
+          return nil
+        }
+        spots.append(spot)
+        kept[i] = Place(rect: spot.rect, arrowStart: spot.start)
+      }
+      return kept
+    }
+    var result: (places: [Place?], bad: Set<Int>)
+    if growOnly, let kept = asTheyAre() {
+      result = (kept, [])
+      explain?(-1, "only growing, the labels where they are")
+    } else {
+      result = layout(level, until: shrinkBy)
+    }
     var rounds = 0
     while !result.bad.isEmpty, rounds < count * forms.count + 4 {
       // Well out of time: every label in a fault at its smallest at once, laid out once more, those with no clean

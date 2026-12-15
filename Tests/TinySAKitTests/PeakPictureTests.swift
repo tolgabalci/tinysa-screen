@@ -217,18 +217,36 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertEqual(placed.map(\.form), [.tag, .full, .full])
   }
 
-  /// With no time at all (`PeakLabels.budget`), a crowd is still laid out with no label over another and no arrow
-  /// across another or behind a label: what would make it better waits for the next picture.
+  /// With no time at all (`budget`), a crowd is still laid out with no label over another and no arrow across another
+  /// or behind a label: what would make it better waits for the next layout.
   func testACrowdOutOfTimeIsStillClean() {
-    let saved = PeakLabels.budget
-    defer { PeakLabels.budget = saved }
-    PeakLabels.budget = 0
     let bounds = CGRect(x: 0, y: 0, width: 480, height: 320)
     let tops = (0..<8).map { CGPoint(x: 120 + CGFloat($0) * 18, y: 40 + CGFloat($0 % 3) * 4) }
+    var outOfTime = false
     let placed = PeakLabels.place(
       forms: Array(repeating: Self.formSizes, count: tops.count), [.full, .compact, .unit, .tag], at: tops,
-      within: bounds, gap: 4)
+      within: bounds, gap: 4, outOfTime: { outOfTime = true }, budget: 0)
     XCTAssertEqual(Self.faults(placed.map(\.place), tops, within: bounds), [])
+    XCTAssertTrue(outOfTime, "labels still smaller: the window lays them out again soon")
+  }
+
+  /// The window's next layout after one ran out of time only grows labels where they are: no label it doesn't grow
+  /// moves, and those it grows end clean.
+  func testALayoutAfterRunningOutOfTimeOnlyGrowsLabels() {
+    let bounds = CGRect(x: 0, y: 0, width: 480, height: 320)
+    let tops = (0..<8).map { CGPoint(x: 120 + CGFloat($0) * 18, y: 40 + CGFloat($0 % 3) * 4) }
+    let forms: [PeakLabels.Form] = [.full, .compact, .unit, .tag]
+    let sizes = Array(repeating: Self.formSizes, count: tops.count)
+    let first = PeakLabels.place(forms: sizes, forms, at: tops, within: bounds, gap: 4, budget: 0)
+    XCTAssertTrue(first.contains { $0.form != .full }, "some smaller to grow")
+    let again = PeakLabels.place(
+      forms: sizes, forms, at: tops, within: bounds, gap: 4, previous: first.map(\.place.rect),
+      previousForms: first.map(\.form), growOnly: true)
+    for (was, now) in zip(first, again) where was.form == now.form {
+      XCTAssertEqual(was.place.rect, now.place.rect, "a label not growing stays where it is")
+    }
+    XCTAssertTrue(zip(first, again).contains { $0.form > $1.form }, "a label grew")
+    XCTAssertEqual(Self.faults(again.map(\.place), tops, within: bounds), [])
   }
 
   /// A label leaving that leaves a new label no spot even as its figures goes at once, as one over a peak's top does,
