@@ -379,10 +379,13 @@ final class LabelChurnReplayTests: XCTestCase {
           _ = view.keptPeaks
         }
         stamps += Array(repeating: time, count: said.count - before)
-        // CHURN_PICTURES=folder@100-106: a picture of the window after each picture of that stretch.
+        // CHURN_PICTURES=folder@100-106: a picture of the window after each picture of that stretch (several stretches
+        // with commas: folder@100-106,200-201).
         if let asked = env["CHURN_PICTURES"], let at = asked.lastIndex(of: "@") {
-          let span = asked[asked.index(after: at)...].split(separator: "-").compactMap { Double($0) }
-          if span.count == 2, time >= span[0], time <= span[1] {
+          let spans = asked[asked.index(after: at)...].split(separator: ",").map {
+            $0.split(separator: "-").compactMap { Double($0) }
+          }
+          if spans.contains(where: { $0.count == 2 && time >= $0[0] && time <= $0[1] }) {
             let url = URL(fileURLWithPath: String(asked[..<at])).appendingPathComponent(String(format: "%07.2f.png", time))
             // The labels' room made (`ScreenView.roomChanged` lays out again on the main queue): laid out with it, as the
             // window shows it, before its picture. Laid out on the spot, nothing else would run that.
