@@ -411,7 +411,7 @@ and firmware versions this hasn't been tried with are especially useful.
   has the live screen and touch commands this app uses, made for the Windows app tinySA-App.
 - `capture rle` sends the screen in the RLE8 format of DiSlord's NanoVNA-D firmware.
 
-tinySA Screen is an independent project, not made or endorsed by the makers of the tinySA.
+tinySA Screen is independent software, not affiliated with or endorsed by the makers of the tinySA.
 
 ## License
 

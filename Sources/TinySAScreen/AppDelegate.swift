@@ -5820,8 +5820,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   @objc func showAbout(_ sender: Any?) {
     let credits = NSMutableAttributedString(
-      string: "The screen of a tinySA spectrum analyzer, live on the Mac.\n"
-        + "An independent project, not made by the makers of the tinySA (tinysa.org).\n\n",
+      string: TitleBar.tagline + "\n"
+        + "Independent software, not affiliated with or endorsed by the makers of the tinySA (tinysa.org).\n\n",
       attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor])
     credits.append(
       NSAttributedString(
