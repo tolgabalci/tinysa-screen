@@ -156,6 +156,8 @@
           let erase = (x: 300, y: 252)
           session.touch(x: erase.x, y: erase.y)
           session.release(x: erase.x, y: erase.y)
+        case .cancel?:
+          said = "cancels the keypad with \(cancel(state)) taps on its erase key"
         case let other?:
           said = "\(other)"
         case nil:
@@ -164,6 +166,33 @@
         log.notice("typing: \(step, privacy: .public) \(said, privacy: .public), shown \(state.shown, privacy: .public)")
         Thread.sleep(forTimeInterval: first == "[" ? 0.1 : 0.25)
       }
+    }
+
+    /// The keypad cancelled with its erase key, the window's way (`EscapeRun` with `keypadOnly`): touched again each
+    /// time the part a touch changes shows it did (`ScreenState.touchedPart`), or after the window's patience, until
+    /// the keypad has gone. How many touches it took.
+    private static func cancel(_ state: Typing) -> Int {
+      let session = state.session
+      var touched: (part: [UInt32], at: Date)?
+      var count = 0
+      let started = Date()
+      while count < EscapeRun.touches, Date().timeIntervalSince(started) < EscapeRun.limit {
+        Thread.sleep(forTimeInterval: 0.1)  // the window's step
+        guard let screen = state.latestPicture else { continue }
+        let cover = ScreenState.of(screen)
+        if let touched, Date().timeIntervalSince(touched.at) < EscapeRun.patience,
+          cover == .other || ScreenState.numberKeypad.touchedPart(of: screen) == touched.part
+        {
+          continue
+        }
+        guard cover == .numberKeypad, let touch = cover.escapeTouch(on: screen) else { break }
+        session.touch(x: touch.x, y: touch.y)
+        session.release(x: touch.x, y: touch.y)
+        touched = (cover.touchedPart(of: screen), Date())
+        count += 1
+      }
+      state.cancelEnded()
+      return count
     }
 
     /// The keypad's input as the window keeps it, and which script is whose, under a lock: pictures come on the
@@ -210,6 +239,9 @@
           return scripts.removeFirst()
         }
       }
+
+      var latestPicture: Snapshot? { locked { latest } }
+      func cancelEnded() { locked { input.cancelEnded() } }
 
       var layout: String { locked { input.keypad?.layout.rawValue ?? "unread" } }
       var shown: String { locked { input.shown.map { "\"\($0)\"" } ?? "the tinySA's own line" } }

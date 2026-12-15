@@ -1187,6 +1187,9 @@ def case_13_clicks(args, folder: str, rate: str) -> None:
         ('[x1]', '×1 with nothing typed', {'set': '', 'by': 'key', 'touches': 1}),
         ('[9][1][5][M]>', 'clicked with M, then Return at once', {'set': '915M', 'by': 'key', 'touches': 4}),
         ('<', '⌫ with nothing typed', {'cancelled': True, 'touches': 1}),
+        # Each erase key's touch draws its key in focus before it acts: the next touch waits for the line to change,
+        # not the key (bench, 2026-12-15: four erase taps for three ⌫, the last on the graph).
+        ('[4][5]~<<<', 'clicked, then ⌫ three times', {'cancelled': True, 'touches': 5}),
         ('8____>', 'typed, then 7 touched on the tinySA itself', {'set': '7', 'by': 'text', 'touches': 0,
                                                                   'device': True}),
     ]

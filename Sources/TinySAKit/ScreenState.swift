@@ -230,11 +230,19 @@ public enum ScreenState: Equatable, Sendable {
   public static let longPress: Double = 0.9
 
   /// The part of the screen Escape's touch in this state changes, to tell when the analyzer has taken the touch up: a
-  /// menu's column (the graph beside it sweeps on), else all of it.
+  /// menu's column (the graph beside it sweeps on); the number keypad's value line, as its erase key held down is
+  /// drawn in focus before it acts (ui.c keypad_apply_touch), and the next touch sent on that picture made one too
+  /// many (bench, 2026-12-15: four for three ⌫, the last on the graph); else all of it.
   public func touchedPart(of screen: Snapshot) -> [UInt32] {
-    guard self == .menu else { return screen.pixels }
-    let left = screen.width - screen.width / 6
-    return (0..<screen.height).flatMap { y in screen.pixels[(y * screen.width + left)..<((y + 1) * screen.width)] }
+    switch self {
+    case .menu:
+      let left = screen.width - screen.width / 6
+      return (0..<screen.height).flatMap { y in screen.pixels[(y * screen.width + left)..<((y + 1) * screen.width)] }
+    case .numberKeypad where screen.height > NumberKeypad.lineTop:
+      return Array(screen.pixels[(NumberKeypad.lineTop * screen.width)...])
+    default:
+      return screen.pixels
+    }
   }
 
   /// The number keypad's erase key (the firmware's KP_BS): the third key of its bottom row, on the tinySA Ultra's

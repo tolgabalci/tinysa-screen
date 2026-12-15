@@ -57,6 +57,8 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
   draw_numeric_input draws it, in the glyphs of its own keys; the erase key takes the last one off, or with none
   cancels the keypad; G, M, k and ×1 set the value (logged, `keypad set` by `key`) and close it. The
   screen is cleared as it closes, and the next sweep draws the whole graph (redraw_frame).
+- A touch held down on the number keypad draws its key in focus (its face pale blue), and again as it was as it's let
+  go, before the key acts (ui.c keypad_apply_touch).
 - --device-key KEY: SIGWINCH touches KEY on the open number keypad as a finger on the analyzer's own screen would
   (`keypad key` by `tinySA`), with nothing typed on its console.
 - --keypad-in-form: the number keypad is one a form opened (a large-button menu: in v1.4-345 the generator's, such as
@@ -1030,13 +1032,49 @@ def main() -> None:
 
     def typed_screen() -> bytes:
         """The keypad's screen with its line as typed on."""
-        if not args.number_keypad or not state['kp']:
+        if not args.number_keypad or not (state['kp'] or state.get('focus')):
             return keypad_screen
         screen = bytearray(keypad_screen)
+        if state.get('focus'):  # a key held down, in focus
+            col, row = state['focus']
+            pixels = key_pixels(col, row, True)
+            for j in range(72):
+                at = ((row * 72 + j) * 480 + col * 120) * 2
+                screen[at:at + 240] = pixels[j * 240:(j + 1) * 240]
         region = line_region(state['kp'], keypad_screen)
         for j in range(320 - LINE_TOP):
             screen[((LINE_TOP + j) * 480 + 64) * 2:((LINE_TOP + j) * 480 + 480) * 2] = region[j * 832:(j + 1) * 832]
         return bytes(screen)
+
+    def key_region(col: int, row: int, focused: bool) -> bytes:
+        """A key of the number keypad as ui.c keypad_apply_touch draws it: in focus while a touch holds it down (its
+        face in the menu's light active colour, here a pale blue), then as it was once let go, before the key acts."""
+        return b'bulk\r\n' + struct.pack('<hhhh', col * 120, row * 72, 120, 72) + key_pixels(col, row, focused) + b'ch> '
+
+    def key_pixels(col: int, row: int, focused: bool) -> bytes:
+        face = keypad_screen[((row * 72 + 6) * 480 + col * 120 + 6) * 2:((row * 72 + 6) * 480 + col * 120 + 7) * 2]
+        out = bytearray()
+        for y in range(row * 72, row * 72 + 72):
+            part = keypad_screen[(y * 480 + col * 120) * 2:(y * 480 + col * 120 + 120) * 2]
+            if focused:
+                part = b''.join(FOCUS if part[i:i + 2] == face else part[i:i + 2] for i in range(0, len(part), 2))
+            out += part
+        return bytes(out)
+
+    FOCUS = struct.pack('>H', 0xCEFF)  # (200, 220, 255): light, as the keypad's faces are
+
+    def focus_key(now: float) -> None:
+        """A touch seen down on the open number keypad: the key under it drawn in focus."""
+        x, y = state.get('touch_at', (0, 0))
+        if args.number_keypad and state.get('keypad') and state.get('keypad_drawn') and 0 <= x < 480 and 0 <= y < 288:
+            state['focus'] = (x // 120, y // 72)
+            if state['stream']:
+                write(key_region(*state['focus'], True))
+
+    def unfocus_key() -> None:
+        focus = state.pop('focus', None)
+        if focus and state['stream'] and state.get('keypad_drawn'):
+            write(key_region(*focus, False))
 
     def keypad_key(key, by: str) -> None:
         """A key of the open number keypad touched (ui.c num_keypad_click), or the line or nothing (None)."""
@@ -1078,6 +1116,7 @@ def main() -> None:
                 state['ui_down'] = True
                 state['seen_at'] = now
                 note(event='touch seen', after=round(now - state['typed_at'], 3), at=why, sweep=state['sweep'])
+                focus_key(now)
             elif state.get('typed_at') is not None:
                 note(event='touch lost', after=round(now - state['typed_at'], 3), at=why, sweep=state['sweep'],
                      released_after=round(state.get('released_at', now) - state['typed_at'], 3))
@@ -1086,6 +1125,7 @@ def main() -> None:
             state['ui_down'] = False
             note(event='touch let go', held=round(now - state['seen_at'], 3), sweep=state['sweep'])
             x, y = state.get('touch_at', (0, 0))
+            unfocus_key()
             if args.number_keypad and state.get('keypad'):
                 keypad_key(KEYS.get((x // 120, y // 72)) if 0 <= x < 480 and 0 <= y < 288 else None, 'touch')
             if args.let_go_draw and state['stream'] and state['mode'] == 'measuring':

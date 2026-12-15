@@ -12,10 +12,10 @@ import TinySAKit
 /// `keypadOnly` it ends quietly once the number keypad has gone (⌫ cancelling a keypad: what's behind it stays).
 @MainActor
 final class EscapeRun {
-  static let touches = 24
-  static let limit: TimeInterval = 15
+  nonisolated static let touches = 24
+  nonisolated static let limit: TimeInterval = 15
   /// How long a touch's picture may take: through a feeder it comes with the next one, up to a second or so.
-  static let patience: TimeInterval = 2.5
+  nonisolated static let patience: TimeInterval = 2.5
 
   private let session: Session
   private let done: (String?) -> Void
