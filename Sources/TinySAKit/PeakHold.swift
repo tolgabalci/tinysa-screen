@@ -1019,11 +1019,13 @@ public final class PeakHold: @unchecked Sendable {
     let side = graph.sidePrint(on: screen, upTo: Self.menuEdge(screen))
     var print = graph.labelPrint(on: screen)
     let state = lock.locked { () -> State? in
-      if covered == .menu {
-        if let labels, labelsSide == side { print = labels }
-      } else {
-        labelsSide = side
-      }
+      // Where the span and the levels are written unchanged (the span under the graph, the panel's reference level and
+      // scale): the labels are the ones known, whatever the levels at the right edge look like. Under the menu those
+      // are covered; out of it, a trace across them (a strong signal at the graph's top right, Max Decay's held tops)
+      // hides some of their pixels for a sweep. That sweep was taken for other labels: what was held went apart, and
+      // every held label left and came back (1.8.0 build 891).
+      if let labels, labelsSide == side { print = labels }
+      if covered != .menu { labelsSide = side }
       if let known { scales[print] = known }
       // Another layout: the grid's rows elsewhere with the same columns (the waterfall's size changed) keeps what's
       // held, moved to the levels there, when both layouts' labels have been read; else it starts over.

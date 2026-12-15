@@ -60,6 +60,36 @@ final class PeakHoldTests: XCTestCase {
   /// The signal generator's form (MODE › Signal Generator, as a program's `menu 11 2` opened it on a tinySA Ultra+
   /// ZS406 with v1.4-345) has no graph: its buttons' edges were taken for a grid, so the hold started over and read
   /// their "labels". It holds on through it, as through a keypad.
+  /// A trace across a level's label at the graph's right edge (a strong signal at the graph's top right) changes the
+  /// labels' fingerprint for a sweep, while the span and the panel's levels say the same: what's held stays as it is,
+  /// its peaks numbered as before (1.8.0 build 891: every held label left and came back at such a sweep).
+  func testATraceAcrossALevelLabelKeepsWhatIsHeld() throws {
+    let screen = try Fixture.screen("screen-915.png")
+    let graph = try XCTUnwrap(Graph.find(on: screen))
+    let scale = GraphScale(level0: 10, perRow: -0.4166666666666667, start: 902_000_000, stop: 928_000_000)
+    let hold = PeakHold(readsLabels: false)
+    hold.peakCount = 20
+    let start = Date(timeIntervalSinceReferenceDate: 0)
+    for k in 0..<3 { hold.add(screen, at: start.addingTimeInterval(Double(k)), labels: scale) }
+    let before = try XCTUnwrap(hold.state).peaks.map(\.number)
+    XCTAssertFalse(before.isEmpty)
+    // A sweep with nothing in it (what's held is more than any sweep holds), and every other pixel of the top levels'
+    // labels hidden, as a trace across them hides them.
+    var pixels = screen.pixels.map { Graph.isTrace($0) ? Snapshot.pixel(r: 0, g: 0, b: 0) : $0 }
+    let levels = graph.labelRegions(screen)[0]
+    for y in levels.minY..<min(levels.maxY, graph.gridRows[1] + 10) {
+      for x in levels.minX..<levels.maxX where Graph.isLabel(pixels[y * screen.width + x]) && (x + y) % 2 == 0 {
+        pixels[y * screen.width + x] = Snapshot.pixel(r: 0, g: 0, b: 0)
+      }
+    }
+    let crossed = Snapshot(width: screen.width, height: screen.height, pixels: pixels)
+    XCTAssertNotEqual(graph.labelPrint(on: crossed), graph.labelPrint(on: screen))
+    hold.add(crossed, at: start.addingTimeInterval(3))
+    XCTAssertEqual(try XCTUnwrap(hold.state).peaks.map(\.number), before, "what's held, as it was")
+    hold.add(screen, at: start.addingTimeInterval(4))
+    XCTAssertEqual(try XCTUnwrap(hold.state).peaks.map(\.number), before)
+  }
+
   func testTheHoldLeavesAFormAlone() throws {
     let form = try Fixture.screen("screen-generator-form.png")
     XCTAssertEqual(ScreenState.of(form), .form)

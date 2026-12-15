@@ -12,9 +12,11 @@ import XCTest
 /// every picture with the layout of the picture before kept, as the window does. It counts what a layout must never
 /// do: labels over each other, arrows that cross, an arrow behind a label, a label over one leaving (and with LABELS_FAR,
 /// a label further below its peak than that many of its heights). LABELS_CHECK searches the whole graph for a spot for
-/// each label drawn smaller, in its whole form with the others where they are, and says what made it smaller. LABELS_VARIANTS plays the labels as they are ("today"), with a tag where a label
-/// doesn't fit near its peak ("A"), or one line and then a tag ("B"), each against today's layout picture by picture.
-/// On demand (`scripts/scenarios.sh labels`), and only where that folder is. LABELS_ZERO=1 fails on any fault and on
+/// each label drawn smaller, in its whole form with the others where they are, and says what made it smaller.
+/// LABELS_VARIANTS plays the labels as they ship ("B", the default: one line, then the frequency, then its figures
+/// where a label doesn't fit whole), with a tag alone ("A"), or every label whole ("today", a comparison, which can't
+/// keep clear in a crowd), each against the whole-label layout picture by picture. LABELS_READ_ONCE gives the hold the
+/// labels' scale for a part's first picture alone, as the app knows only labels it has read. On demand (`scripts/scenarios.sh labels`), and only where that folder is. LABELS_ZERO=1 fails on any fault and on
 /// any picture whose held line is under the live trace it drew.
 final class LabelReplayTests: XCTestCase {
   enum Fault: String, CaseIterable {
@@ -82,6 +84,8 @@ final class LabelReplayTests: XCTestCase {
     /// begin; and the tips joined into one label, by how far apart (0.1 MHz steps, the last all past 0.7 MHz).
     var pairs = 0
     var joins = [Int](repeating: 0, count: 8)
+    /// Pictures where most of the held labels went at once (half or more of four or more), as the window would drop them.
+    var vanished = 0
     /// Labels drawn smaller, a picture each (as they begin), and of those checked (LABELS_CHECK), the ones that had a
     /// whole spot with the others where they were.
     var shortened = 0
@@ -124,6 +128,7 @@ final class LabelReplayTests: XCTestCase {
       changedFromClean += other.changedFromClean
       pairs += other.pairs
       for k in 0..<8 { joins[k] += other.joins[k] }
+      vanished += other.vanished
       shortened += other.shortened
       shortenedOnsets += other.shortenedOnsets
       checked += other.checked
@@ -158,6 +163,7 @@ final class LabelReplayTests: XCTestCase {
         pastFour, formText, formChanges, cleanToday, changedFromClean)
         + String(format: "labels on one signal %d (%.0f/h); tips joined by span %@; ", pairs, Double(pairs) / hours, joins.description)
         + String(format: "held line under the live trace in %d pictures (%d columns); ", underLive, underColumns)
+        + String(format: "held labels gone at once in %d pictures; ", vanished)
         + String(format: "jumps out and back %d, rows formed and gone within 2 s %d; smaller settling %d, steady %d; ", jumps, rowsBriefly, smallerSettling, smallerSteady)
         + String(format: "smaller labels %d a picture each, %d as they begin; checked %d, of those with a whole spot %d, a whole row %d; ", shortened, shortenedOnsets, checked, hadWholeSpot, hadWholeRow)
         + (causes.isEmpty ? "" : "smaller by cause (pictures, with a whole spot): " + causes.sorted { $0.value.0 > $1.value.0 }.map { "\($0.key) \($0.value.0) (\($0.value.1))" }.joined(separator: ", ") + "; ")
@@ -199,7 +205,8 @@ final class LabelReplayTests: XCTestCase {
     }
     let env = ProcessInfo.processInfo.environment
     let counts = (env["LABELS_COUNTS"] ?? "10,15,20").split(separator: ",").compactMap { Int($0) }
-    let variants = (env["LABELS_VARIANTS"] ?? "today").split(separator: ",").map(String.init)
+    // The labels as they ship (B) unless asked; "today", every label whole with no smaller forms, is a comparison only.
+    let variants = (env["LABELS_VARIANTS"] ?? "B").split(separator: ",").map(String.init)
     // The window's size of labels over the screen, at about 3 points to the screen's pixel.
     let scale = env["LABELS_SCALE"].flatMap(Int.init) ?? 3
     // A label goes as far as it must, whole: LABELS_FAR, in its heights, counts one further as a fault (none by default).
@@ -502,6 +509,8 @@ final class LabelReplayTests: XCTestCase {
     var joinsBefore = Set<[Int]>()
     var last: Date?
     let describe = ProcessInfo.processInfo.environment["LABELS_DESCRIBE"] != nil
+    let readOnce = ProcessInfo.processInfo.environment["LABELS_READ_ONCE"] != nil
+    var heldBefore = 0
     // LABELS_AT: times in seconds at which to say where every label went and why, and LABELS_CHECK, whether each label
     // drawn smaller had a whole spot.
     let dumpAt = (ProcessInfo.processInfo.environment["LABELS_AT"] ?? "").split(separator: ",").compactMap { Double($0) }
@@ -558,7 +567,12 @@ final class LabelReplayTests: XCTestCase {
       let step = last.map { frame.time.timeIntervalSince($0) } ?? 0
       tally.seconds += step
       tally.pictures += 1
-      hold.add(frame.snapshot, at: frame.time, labels: part.scale)
+      // LABELS_READ_ONCE: the labels' scale given for the part's first picture alone, as the app knows only the labels
+      // it has read: a picture whose labels look otherwise is new labels to the hold until read.
+      hold.add(frame.snapshot, at: frame.time, labels: readOnce && index > 0 ? nil : part.scale)
+      let heldNow = hold.state?.peaks.count ?? 0
+      defer { heldBefore = heldNow }
+      if heldBefore >= 4, heldNow * 2 <= heldBefore { tally.vanished += 1 }
       // The held line against the live trace this picture drew: never more than a division under it.
       if let state = hold.state, state.graph == part.graph {
         let graph = part.graph
