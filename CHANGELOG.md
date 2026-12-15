@@ -71,9 +71,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   must be. A signal's tips that began within a second, reading the same megahertz or within one RBW of each other, get
   one label, on the highest, as they get one row in the side list.
 - Labels of peaks near the top go above the picture, in the window's empty space there. When a crowd needs more room
-  at the top, even in a window the picture fills, the picture slides down, then shrinks a step at a time to make room,
-  before any label goes below its peak, onto the trace, far from it or smaller. It grows back once the room is no
-  longer used. The tinySA's own settings never change for labels. A GIF or a screenshot has the same room above the picture, as much
+  at the top, even in a window the picture fills, the picture slides down, then shrinks to make room, in one move, before
+  any label goes below its peak, onto the trace, far from it or smaller. It grows back in one move once the room has
+  gone unused for a minute. The tinySA's own settings never change for labels. A GIF or a screenshot has the same room above the picture, as much
   as the labels used.
 - The window keeps up in crowded scenes. Labels are placed in a twentieth of a second, and a label drawn smaller grows
   back over the next moments. They no longer line up in a row away from their peaks and come straight back, or move onto

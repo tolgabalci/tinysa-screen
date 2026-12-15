@@ -70,8 +70,8 @@ final class ScreenView: NSView {
     // A layout off the main thread is ready: drawn now.
     overlay.laidOutNow = { [weak self] in self?.peaksChanged() }
     overlay.labelsNoted = { [weak self] in self?.labelsNoted?($0) }
-    overlay.roomAtTop = { [weak self] in self?.noteRoom(pressed: $0, used: $1) }
-    overlay.nextRoom = { [weak self] in self?.nextRoom }
+    overlay.roomAtTop = { [weak self] in self?.noteRoom(more: $0, used: $1) }
+    overlay.roomsAbove = { [weak self] in self?.roomsAbove ?? [] }
     return overlay
   }()
   /// The labels as laid out each time they're drawn anew, in the screen's pixels (`PeakOverlay.labelsNoted`).
@@ -893,19 +893,23 @@ final class ScreenView: NSView {
   var labelRoomLevel: Int { labelRoom.level }
   private var roomSince: Date?
 
-  /// The room above the picture the next step of the labels' room would give, in the screen's pixels: nil at the last
-  /// step, or where the room is held for a picture.
-  private var nextRoom: CGFloat? {
-    #if DEBUG
-      if Self.roomStepShown != nil { return nil }
-    #endif
-    guard labelRoom.level < LabelRoom.steps else { return nil }
-    return LabelRoom.above(pictureSize, in: bounds.size, wanted: labelRoom.wanted + LabelRoom.step)
+  /// The room above the picture at each level of the labels' room, from none, in the screen's pixels.
+  private var rooms: [CGFloat] {
+    (0...LabelRoom.steps).map { LabelRoom.above(pictureSize, in: bounds.size, wanted: CGFloat($0) * LabelRoom.step) }
   }
 
-  /// After each layout of the labels (`PeakOverlay.roomAtTop`): more room at once where the labels want it, less
-  /// once a step's room has gone unused a while, on the peaks' clock.
-  private func noteRoom(pressed: Bool, used: CGFloat) {
+  /// The room above the picture each further step of the labels' room would give, the next first, in the screen's
+  /// pixels: none at the last step, or where the room is held for a picture.
+  private var roomsAbove: [CGFloat] {
+    #if DEBUG
+      if Self.roomStepShown != nil { return [] }
+    #endif
+    return Array(rooms.dropFirst(labelRoom.level + 1))
+  }
+
+  /// After each layout of the labels (`PeakOverlay.roomAtTop`): the steps the labels want at once, in one move; back
+  /// in one move once the room has gone unused a while, on the peaks' clock.
+  private func noteRoom(more: Int, used: CGFloat) {
     labelsAbove = Int(used.rounded(.up))
     guard PeakOverlay.roomAbove else { return }
     let since = peakState?.since
@@ -917,10 +921,9 @@ final class ScreenView: NSView {
         return
       }
     }
-    let lower = LabelRoom.above(pictureSize, in: bounds.size, wanted: max(0, labelRoom.wanted - LabelRoom.step))
     let now = Date(timeIntervalSinceReferenceDate: peaks.clock())
     let level = labelRoom.level
-    guard labelRoom.laidOut(pressed: pressed, used: used, lower: lower, at: now) else { return }
+    guard labelRoom.laidOut(more: more, used: used, rooms: rooms, at: now) else { return }
     LabelFlight.log.notice(
       "\(level < self.labelRoom.level ? "more" : "less", privacy: .public) room for the labels above the picture: step \(self.labelRoom.level, privacy: .public) of \(LabelRoom.steps, privacy: .public)")
     roomChanged()

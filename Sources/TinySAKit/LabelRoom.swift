@@ -4,47 +4,55 @@ import Foundation
 /// Room for the peaks' labels above the analyzer's picture, made in the app's own drawing and never by changing the
 /// analyzer's range. The window's empty space above the picture is the labels' to use as it is. Room above is the
 /// normal place for a crowd (the owner's requirement, 5): where the next step of room would leave fewer labels drawn
-/// smaller, below their peaks, far from them or over the held line (`need`, `wants`), the window makes it, a step at a
-/// time (`level`): first the picture slides down into the room below it, unscaled, then it shrinks to leave a band
-/// above it, as a narrower window would. More comes at once, and a step goes only once the room it gave has gone
-/// unused for `unusedFor`, so the picture is rarely scaled.
+/// smaller, below their peaks, far from them or over the held line (`need`, `wants`), the window makes it, in steps
+/// (`level`): first the picture slides down into the room below it, unscaled, then it shrinks to leave a band above
+/// it, as a narrower window would. The room goes straight to the step the labels want, in one move, and back in one
+/// move to the smallest step they still use once the rest has gone unused for `unusedFor`, so the picture is rarely
+/// scaled (the owner's "maybe 1 or 2 jumps").
 public struct LabelRoom: Equatable, Sendable {
   /// A step of room, in the screen's pixels: about a whole label's height and its gap above its peak.
   public static let step: CGFloat = 30
   /// How many steps there are at most.
   public static let steps = 3
-  /// How long the room a step gave goes unused before it's given back.
-  public static let unusedFor: TimeInterval = 30
+  /// How long the room the steps gave goes unused before it's given back.
+  public static let unusedFor: TimeInterval = 60
 
   /// How many steps of room above the picture are asked for (0: none, the picture as it fits).
   public private(set) var level = 0
   private var unusedSince: Date?
+  /// The most steps the labels used while the room above them went unused: where it goes back to.
+  private var inUse = 0
 
   public init() {}
 
   /// The room asked for above the picture, in the screen's pixels.
   public var wanted: CGFloat { CGFloat(level) * Self.step }
 
-  /// After a layout of the labels: `pressed`, whether it wants more room above (`wants`); `used`, how much room above
-  /// the picture they take, in the screen's pixels; `lower`, the room above the picture a step less would leave. One
-  /// more step at once where it wants it; a step less once the room it gave has gone unused for `unusedFor`. Whether
-  /// the level changed.
-  public mutating func laidOut(pressed: Bool, used: CGFloat, lower: CGFloat, at now: Date) -> Bool {
-    if pressed, level < Self.steps {
-      level += 1
+  /// After a layout of the labels: `more`, how many steps more the labels want (`wants`); `used`, how much room above
+  /// the picture they take, in the screen's pixels; `rooms`, the room above the picture at each level from none, in
+  /// the screen's pixels. The steps wanted at once, in one move; back in one move to the smallest step the labels still
+  /// used once the room above it has gone unused for `unusedFor`. Whether the level changed.
+  public mutating func laidOut(more: Int, used: CGFloat, rooms: [CGFloat], at now: Date) -> Bool {
+    if more > 0, level < Self.steps {
+      level = min(Self.steps, level + more)
       unusedSince = nil
       return true
     }
-    guard level > 0, !pressed, Double(used) <= Double(lower) + 0.5 else {
+    // The smallest level whose room holds what the labels take.
+    let holding =
+      (0..<level).first { $0 < rooms.count && Double(used) <= Double(rooms[$0]) + 0.5 } ?? level
+    guard holding < level else {
       unusedSince = nil
       return false
     }
     guard let since = unusedSince else {
       unusedSince = now
+      inUse = holding
       return false
     }
+    inUse = max(inUse, holding)
     guard now.timeIntervalSince(since) >= Self.unusedFor else { return false }
-    level -= 1
+    level = inUse
     unusedSince = nil
     return true
   }
@@ -119,8 +127,22 @@ public struct LabelRoom: Equatable, Sendable {
     return need
   }
 
-  /// Whether a layout wants the next step of room above the picture: laid out again with it, the labels give up less
-  /// (`more` against `now`). Any layout engine answers it the same way, laying out once with the room it has and once
-  /// with the room the next step would give (`ScreenView`'s `nextRoom`), and the window makes the room (`laidOut`).
+  /// Whether a layout wants a step of room above the picture: laid out again with it, the labels give up less
+  /// (`more` against `now`).
   public static func wants(_ now: Need, _ more: Need) -> Bool { more.weight < now.weight }
+
+  /// How many steps more a layout wants (0 none): `now`, what it gives up with the room it has, and `more`, what it
+  /// gives up laid out again with each further step's room, the next first (nil for a step that gives no more room).
+  /// The step that spares the most, and of those that spare as much the one with the most room: a crowd builds a peak at
+  /// a time, and the smallest step that would do grew the room three times in 17 s on an RFID inventory, where the
+  /// owner wants "maybe 1 or 2 jumps". Any layout engine answers it the same way, laying out once with the room it has
+  /// and once with each further step's (`ScreenView`'s `roomsAbove`), and the window makes the room (`laidOut`).
+  public static func stepsWanted(_ now: Need, _ more: [Need?]) -> Int {
+    var best = (steps: 0, need: now)
+    for (k, need) in more.enumerated() {
+      guard let need else { continue }
+      if need.weight < best.need.weight || (best.steps > 0 && need.weight == best.need.weight) { best = (k + 1, need) }
+    }
+    return best.steps
+  }
 }

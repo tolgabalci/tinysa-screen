@@ -332,10 +332,11 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   (`Graph.sidePrint`). The hold is drawn up to the menu's edge (`PeakHold.menuEdge`, 80 pixels from the right on
   every model) and never over it, nothing moved. Don't hide or move labels for a menu.
 - **Room for labels is the app's to make.** Labels never change the analyzer's settings. The window's empty space
-  above the picture is theirs, as higher spots with an arrow. Room above is the normal place for a crowd: where the
-  next step of room would leave fewer labels smaller, below their peaks, far from them or on the held line
-  (`LabelRoom.need`, `wants`: the layout laid out once more with that room), the picture slides down, then shrinks a
-  step at a time, three at most, and grows back once a step's room has gone unused a while (`LabelRoom`). A GIF is as tall as the most room the window's labels took in it, a screenshot as
+  above the picture is theirs, as higher spots with an arrow. Room above is the normal place for a crowd: where more
+  room would leave fewer labels smaller, below their peaks, far from them or on the held line (`LabelRoom.need`,
+  `stepsWanted`: the layout laid out once more with each further step's room), the picture slides down, then shrinks,
+  in one move to the step that spares the most (three at most), and grows back in one move to the smallest step still
+  in use once the rest has gone unused for a minute (`LabelRoom`). The owner wants "maybe 1 or 2 jumps". A GIF is as tall as the most room the window's labels took in it, a screenshot as
   the room they take then.
 - **Settings never clear the hold.** Another Peak hold time or Number of peaks keeps what's held (`PeakHold.window`,
   `peakCount`). Only Clear Peaks, another span, another unit or the Peaks choice start it over.

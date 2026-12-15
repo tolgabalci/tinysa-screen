@@ -34,27 +34,35 @@ final class LabelRoomTests: XCTestCase {
     XCTAssertEqual(LabelRoom.above(picture, in: area, wanted: 60), 60, accuracy: 0.001)
   }
 
-  func testMoreRoomComesAtOnceAndGoesOnlyOnceUnused() {
+  func testTheRoomGrowsInOneMoveAndGoesBackInOneOnceUnused() {
     var room = LabelRoom()
     let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)
-    XCTAssertFalse(room.laidOut(pressed: false, used: 0, lower: 0, at: t0), "none asked, none wanted")
-    XCTAssertTrue(room.laidOut(pressed: true, used: 0, lower: 0, at: t0))
-    XCTAssertEqual(room.level, 1)
-    XCTAssertTrue(room.laidOut(pressed: true, used: 20, lower: 0, at: t0))
-    XCTAssertTrue(room.laidOut(pressed: true, used: 50, lower: 30, at: t0))
-    XCTAssertFalse(room.laidOut(pressed: true, used: 80, lower: 60, at: t0), "three steps at most")
+    let rooms: [CGFloat] = [5, 30, 60, 90]
+    XCTAssertFalse(room.laidOut(more: 0, used: 0, rooms: rooms, at: t0), "none asked, none wanted")
+    XCTAssertTrue(room.laidOut(more: 3, used: 0, rooms: rooms, at: t0), "straight to the step wanted")
     XCTAssertEqual(room.level, LabelRoom.steps)
-    // The labels use what the step below gives: the step goes once that's held for `unusedFor`.
-    XCTAssertFalse(room.laidOut(pressed: false, used: 50, lower: 60, at: t0.addingTimeInterval(1)))
-    XCTAssertFalse(room.laidOut(pressed: false, used: 50, lower: 60, at: t0.addingTimeInterval(20)))
-    // Used again meanwhile: the wait starts over.
-    XCTAssertFalse(room.laidOut(pressed: false, used: 70, lower: 60, at: t0.addingTimeInterval(25)))
-    XCTAssertFalse(room.laidOut(pressed: false, used: 50, lower: 60, at: t0.addingTimeInterval(26)))
-    XCTAssertFalse(room.laidOut(pressed: false, used: 50, lower: 60, at: t0.addingTimeInterval(50)))
-    XCTAssertTrue(room.laidOut(pressed: false, used: 50, lower: 60, at: t0.addingTimeInterval(56.5)))
-    XCTAssertEqual(room.level, LabelRoom.steps - 1)
+    XCTAssertFalse(room.laidOut(more: 1, used: 80, rooms: rooms, at: t0), "three steps at most")
+    // The labels use no more than the first step gives, then the second's for a moment: back to the second in one move
+    // once the rest has gone unused for `unusedFor`.
+    XCTAssertFalse(room.laidOut(more: 0, used: 20, rooms: rooms, at: t0.addingTimeInterval(1)))
+    XCTAssertFalse(room.laidOut(more: 0, used: 50, rooms: rooms, at: t0.addingTimeInterval(20)))
+    XCTAssertFalse(room.laidOut(more: 0, used: 20, rooms: rooms, at: t0.addingTimeInterval(40)))
+    // All of it used meanwhile: the wait starts over.
+    XCTAssertFalse(room.laidOut(more: 0, used: 85, rooms: rooms, at: t0.addingTimeInterval(45)))
+    XCTAssertFalse(room.laidOut(more: 0, used: 20, rooms: rooms, at: t0.addingTimeInterval(46)))
+    XCTAssertFalse(room.laidOut(more: 0, used: 20, rooms: rooms, at: t0.addingTimeInterval(100)))
+    XCTAssertTrue(room.laidOut(more: 0, used: 20, rooms: rooms, at: t0.addingTimeInterval(106.5)))
+    XCTAssertEqual(room.level, 1, "the smallest step still in use, in one move")
     room.reset()
     XCTAssertEqual(room.level, 0)
+  }
+
+  func testTheStepThatSparesTheMostWithTheMostRoom() {
+    let now = LabelRoom.Need(below: 3)
+    XCTAssertEqual(LabelRoom.stepsWanted(now, [LabelRoom.Need(below: 2), LabelRoom.Need(), LabelRoom.Need()]), 3)
+    XCTAssertEqual(LabelRoom.stepsWanted(now, [LabelRoom.Need(), LabelRoom.Need(below: 1)]), 1)
+    XCTAssertEqual(LabelRoom.stepsWanted(now, [nil, LabelRoom.Need(below: 1)]), 2, "a step that gives no room is skipped")
+    XCTAssertEqual(LabelRoom.stepsWanted(now, [now, now]), 0, "none for room that spares nothing")
   }
 
   func testALayoutWantsRoomWhereItWouldSpareALabelBelowItsPeak() {
