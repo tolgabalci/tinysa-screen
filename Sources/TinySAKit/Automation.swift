@@ -816,12 +816,16 @@ public final class Automation: @unchecked Sendable {
     /// Which tops get labels (Settings' minimum and relative height): every way peaks are found takes it, a request's
     /// own values over it (`ControlRequest.rule(over:)`).
     public var rule: PeakRule
+    /// A GIF's labels above the screen (Settings › GIFs › Allow label overflow, `GIFOptions.labelsAbove`), a
+    /// request's own `labelsAbove` over it.
+    public var labelsAbove: Bool
 
-    public init(window: TimeInterval?, count: Int, look: PeakLook, rule: PeakRule = .standard) {
+    public init(window: TimeInterval?, count: Int, look: PeakLook, rule: PeakRule = .standard, labelsAbove: Bool = true) {
       self.window = window
       self.count = count
       self.look = look
       self.rule = rule
+      self.labelsAbove = labelsAbove
     }
   }
   public var peakSettings: () -> PeakSettings = { PeakSettings(window: 60, count: 5, look: PeakLook(readouts: .labels)) }
@@ -2565,6 +2569,7 @@ public final class Automation: @unchecked Sendable {
     }
     var options = Self.gifOptions(recording.request, speed: speed)
     options.peaks = look
+    options.labelsAbove = recording.request.labelOverflow ?? peakSettings().labelsAbove
     let marks = recording.marks.filter { $0.t >= Self.seconds(clip.start) - 0.001 && $0.t <= Self.seconds(clip.end) + 0.001 }
     var reply = save(clip, options: options, to: recording.output, marks: marks)
     guard reply.ok else { return reply }
@@ -2625,6 +2630,7 @@ public final class Automation: @unchecked Sendable {
     var speed = min(max(request.speed ?? 1, 1), 20)
     if let least = request.minPlaying, least > 0, clip.duration / speed < least { speed = max(1, clip.duration / least) }
     var options = Self.gifOptions(request, speed: speed)
+    options.labelsAbove = request.labelOverflow ?? peakSettings().labelsAbove
     var held: HeldPeaks?
     // Trace 1 not live (MIN HOLD, an average, SUBTRACT, FREEZE, off): the window holds no peaks, and none are made
     // over its frames here, which would be the other trace's. The window's own, from before it changed, are kept.

@@ -29,6 +29,12 @@ struct GIFChoices: Equatable {
   var peakCount: Int
   /// Which tops get labels: Settings' (Minimum height, Relative height), never kept with the GIF's own choices.
   var rule = PeakRule.standard
+  /// Allow label overflow (`GIFOptions.labelsAbove`): on unless chosen off.
+  var labelsAbove = true
+
+  static let labelOverflowTitle = "Allow label overflow"
+  static let labelOverflowTip =
+    "Labels can go above the analyzer's screen in the GIF, which is then as tall as the room they used."
 
   /// As the last GIF saved or copied from the editor left them; Settings' (or the defaults) for those never kept.
   static func kept(in defaults: UserDefaults = Preferences.defaults) -> GIFChoices {
@@ -48,7 +54,7 @@ struct GIFChoices: Equatable {
       framesPerSecond: (1...10).contains(frames) ? frames : nil,
       holdSeconds: GIFHold.choices.contains(hold) ? hold : 0,
       peakCount: min(max(defaults.integer(forKey: Key.gifPeakCount), 0), PeakHold.mostPeaks),
-      rule: Preferences.peakRule(in: defaults))
+      rule: Preferences.peakRule(in: defaults), labelsAbove: Preferences.gifAllowLabelOverflow(in: defaults))
   }
 
   /// Kept for the next GIF: a GIF saved or copied from the editor.
@@ -68,6 +74,7 @@ struct GIFChoices: Equatable {
     defaults.set(framesPerSecond ?? 0, forKey: Key.gifFramesPerSecond)
     defaults.set(holdSeconds, forKey: Key.gifHoldSeconds)
     defaults.set(peakCount, forKey: Key.gifPeakCount)
+    defaults.set(labelsAbove, forKey: Key.gifAllowLabelOverflow)
   }
 
   /// Frames a second: every frame at the GIF's own speed.
@@ -85,11 +92,13 @@ struct GIFChoices: Equatable {
 
   /// How the GIF looks and plays: its peaks drawn as chosen where the recording has them.
   func options(hasPeaks: Bool) -> GIFOptions {
-    GIFOptions(
+    var options = GIFOptions(
       scale: scale, showsDate: showsDate, showsTime: showsTime, showsElapsed: showsElapsed,
       showsProgress: showsProgress, showsSpeed: showsSpeed, loops: loops,
       pauseAtEnd: TimeInterval(endPause), speed: speed,
       framesPerSecond: effectiveFramesPerSecond, peaks: hasPeaks ? Preferences.gifPeakLook(peaks) : nil)
+    options.labelsAbove = labelsAbove
+    return options
   }
 
   /// A strip under the screen (the date, the time, the elapsed time or the progress bar).

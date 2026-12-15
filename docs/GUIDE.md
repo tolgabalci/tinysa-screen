@@ -154,7 +154,9 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
 - **Labels** (the default): the time, the frequency to the nearest megahertz and the level, right above
   each peak and centred on it: "11:09:21 / 911 MHz / −58 dBm". When a new peak comes up close to one that's labeled, its
   label goes higher, still centred, with an arrow straight down from the middle of the label. A label only moves aside,
-  a little at first, then beside or below its peak, when there's no room above. An arrow always starts at the middle of
+  a little at first, then beside or below its peak, when there's no room above. Labels can go above the screen when
+  that's their best spot, and when they crowd near the top, the screen moves down or shrinks a step to make room
+  (Settings › Peaks › Allow label overflow, on by default; off, they stay on the screen). An arrow always starts at the middle of
   a label's edge, and no arrow crosses another or runs behind a label. Labels stay put from one sweep to the next: one
   moves only to make room for a new peak, or to go back right above its own when there's room again. They keep off the
   held line where they can, and they're edged in the theme colour (Settings › Appearance › Theme color, your Mac's
@@ -518,8 +520,10 @@ What's in a GIF:
 5 minutes unless you change it), how far before Record a GIF starts, and how long a recording runs at most after
 Record (1 to 10 minutes; 5 unless you change it), so a GIF can be up to 20 minutes long.
 
-**Settings › GIFs** has the strip's labels (Date, Time, Elapsed and total time, Progress bar, Speed), Resolution, Loop
-and Pause at the end. Stop & Save and Stop & Copy use them, and the editor starts with them.
+**Settings › GIFs** has the strip's labels (Date, Time, Elapsed and total time, Progress bar, Speed), Allow label
+overflow, Resolution, Loop and Pause at the end. Stop & Save and Stop & Copy use them, and the editor starts with them.
+With Allow label overflow on (the default), a GIF is as tall as the room the window's labels took above the screen;
+off, it's the screen's height and its labels stay on it.
 
 ### Where files go
 

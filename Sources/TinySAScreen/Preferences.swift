@@ -58,6 +58,7 @@ enum Preferences {
     static let peakRelativeHeight = "peakRelativeHeight"
     static let peakColor = "peakColor"
     static let lineAtPeakMinimum = "lineAtPeakMinimum"
+    static let allowLabelOverflow = "allowLabelOverflow"
     static let peakDisplay = "peakDisplay"
     static let sideList = "peakSideList"
     static let sideListTextSize = "sideListTextSize"
@@ -84,6 +85,7 @@ enum Preferences {
     static let gifFramesPerSecond = "gifFramesPerSecond"
     static let gifHoldSeconds = "gifHoldSeconds"
     static let gifPeakCount = "gifPeakCount"
+    static let gifAllowLabelOverflow = "gifAllowLabelOverflow"
     static let saveFolderBookmark = "saveFolderBookmark"
     static let saveFolderPath = "saveFolderPath"
     static let editorWidth = "editorWidth"
@@ -112,7 +114,8 @@ enum Preferences {
   /// program's GIF had no wash, so a label leaving went in one frame while the app's dissolved (1.8.0).
   static var programPeaks: Automation.PeakSettings {
     Automation.PeakSettings(
-      window: peakWindow, count: peakCount, look: gifLook(peakDisplay == .box ? .box : .labels), rule: peakRule())
+      window: peakWindow, count: peakCount, look: gifLook(peakDisplay == .box ? .box : .labels), rule: peakRule(),
+      labelsAbove: gifAllowLabelOverflow())
   }
 
   /// The settings' defaults: a setting never changed has its default, whatever an earlier version had. Among them, the
@@ -148,6 +151,7 @@ enum Preferences {
       Key.peakWindow: 60,  // the latest minute, as a monitor holds peaks; 0 keeps them until cleared
       Key.peakColor: PeakColor.cyan.rawValue,
       Key.lineAtPeakMinimum: false,
+      Key.allowLabelOverflow: true,
       Key.peakCount: 5,
       Key.peakMinHeight: Int(PeakRule.standard.minimumHeight),
       Key.peakRelativeHeight: Int(PeakRule.standard.relativeHeight),
@@ -166,6 +170,7 @@ enum Preferences {
       Key.gifFramesPerSecond: 0,  // every frame
       Key.gifHoldSeconds: 0,  // the entire recording
       Key.gifPeakCount: 10,
+      Key.gifAllowLabelOverflow: true,
     ])
   }
 
@@ -578,6 +583,18 @@ enum Preferences {
   static var lineAtPeakMinimum: Bool {
     get { defaults.bool(forKey: Key.lineAtPeakMinimum) }
     set { defaults.set(newValue, forKey: Key.lineAtPeakMinimum) }
+  }
+
+  /// Settings › Peaks › Allow label overflow (`PeakOverlay.roomAbove`, `LabelRoom`): on unless chosen off, read as
+  /// such before the settings' first values are registered too (main.swift reads it first).
+  static var allowLabelOverflow: Bool {
+    get { defaults.object(forKey: Key.allowLabelOverflow) as? Bool ?? true }
+    set { defaults.set(newValue, forKey: Key.allowLabelOverflow) }
+  }
+
+  /// Settings › GIFs › Allow label overflow (`GIFOptions.labelsAbove`): on unless chosen off.
+  static func gifAllowLabelOverflow(in defaults: UserDefaults = Preferences.defaults) -> Bool {
+    defaults.object(forKey: Key.gifAllowLabelOverflow) as? Bool ?? true
   }
 
   /// The window stays above other apps' windows.

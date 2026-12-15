@@ -27,6 +27,10 @@ public struct GIFOptions: Hashable, Sendable {
   public var framesPerSecond: Int?
   /// The peak hold drawn over the screen as the window draws it, for a clip recorded with it on; nil, none.
   public var peaks: PeakLook?
+  /// Allow label overflow: the GIF as tall as the most room the window's labels took above the picture
+  /// (`Clip.labelRoom`), its labels laid out with it. Off, the GIF is never taller than the screen and its labels stay
+  /// on it.
+  public var labelsAbove = true
   /// The formats of the date and time: the Mac's own, by default.
   public var locale: Locale
   public var timeZone: TimeZone
@@ -57,6 +61,10 @@ public struct GIFOptions: Hashable, Sendable {
 
   /// The strip has something to say. The speed alone doesn't make one: it goes on the screen then.
   public var hasCaption: Bool { showsDate || showsTime || showsElapsed || showsProgress || showsNote }
+
+  /// The rows of room for labels above the screen a GIF with these options has, of `room` the window's labels took:
+  /// none without labels, or with Allow label overflow off.
+  public func labelRoom(_ room: Int) -> Int { peaks?.readouts == .labels && labelsAbove ? max(0, room) : 0 }
 
   /// The speed as the GIF says it ("20×", "2.5×", in the language's digits), nil when it isn't shown: turned off, or
   /// played as it happened.
@@ -286,7 +294,7 @@ public enum GIF {
     var caption = CaptionStrip(width: width * scale, scale: scale, options: options)
     // Room for labels above the screen, as much as the window's labels took anywhere in the clip (`LabelRoom`): the
     // GIF's that much taller, black there, its labels laid out with that room as the window's were.
-    let band = options.peaks?.readouts == .labels && clip.hasPeaks ? clip.labelRoom() * scale : 0
+    let band = clip.hasPeaks ? options.labelRoom(clip.labelRoom()) * scale : 0
     let screenHeight = height * scale
     let canvasWidth = width * scale
     let canvasHeight = band + screenHeight + (caption?.height ?? 0)
@@ -505,7 +513,7 @@ public enum GIF {
     var strip = CaptionStrip(width: width, scale: scale, options: options)
     let screenHeight = screen.height * scale
     // `above`: room for the labels above the screen, in its pixels, black (`LabelRoom`): with labels only.
-    let band = options.peaks?.readouts == .labels && peaks != nil ? max(0, above) * scale : 0
+    let band = peaks != nil ? options.labelRoom(above) * scale : 0
     let picked = band + screenHeight
     var pixels = [UInt32](repeating: PeakPicture.black, count: width * (picked + (strip?.height ?? 0)))
     for y in 0..<screenHeight {

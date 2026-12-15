@@ -1053,6 +1053,14 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertEqual(still.height - flat.height, 50)
     let band = still.pixels.prefix(50 * still.width)
     XCTAssertTrue(band.contains { $0 != PeakPicture.black }, "labels drawn in the room above")
+    // Allow label overflow off: the screen's height, its labels on it.
+    var within = options
+    within.labelsAbove = false
+    XCTAssertEqual(try XCTUnwrap(GIF.make(clip, options: within)).height, plain.height)
+    let kept = GIF.still(
+      screen(peaks: [(100, 6), (300, 8), (420, 5)]), caption: Caption(clock: start), options: within, peaks: state,
+      above: 25)
+    XCTAssertEqual(kept.height, flat.height)
   }
 
   /// The recorder keeps the hold as it was when nothing recorded, so a recording knows it from its start.

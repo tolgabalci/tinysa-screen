@@ -872,7 +872,7 @@ final class ScreenView: NSView {
 
   /// Where the picture is drawn in the view, and how many points a pixel of it takes.
   private var pictureRect: (rect: CGRect, scale: CGFloat) {
-    var wanted = labelRoom.wanted
+    var wanted = PeakOverlay.roomAbove ? labelRoom.wanted : 0
     #if DEBUG
       // The showcase's pictures of each step (TINYSA_SCREEN_SHOWCASE_LABEL_ROOM=2): the room held at that step.
       if let step = Self.roomStepShown { wanted = CGFloat(step) * LabelRoom.step }
@@ -926,6 +926,13 @@ final class ScreenView: NSView {
     guard labelRoom.laidOut(more: more, used: used, rooms: rooms, at: now) else { return }
     LabelFlight.log.notice(
       "\(level < self.labelRoom.level ? "more" : "less", privacy: .public) room for the labels above the picture: step \(self.labelRoom.level, privacy: .public) of \(LabelRoom.steps, privacy: .public)")
+    roomChanged()
+  }
+
+  /// Allow label overflow turned on or off (Settings › Peaks): no room asked for, the picture as it fits, its
+  /// labels laid out again.
+  func labelRoomTurned() {
+    labelRoom.reset()
     roomChanged()
   }
 

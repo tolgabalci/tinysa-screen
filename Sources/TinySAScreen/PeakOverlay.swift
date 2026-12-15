@@ -911,8 +911,12 @@ final class PeakOverlay {
   /// pixels: none at the last step (`ScreenView`'s `LabelRoom`).
   var roomsAbove: (() -> [CGFloat])?
 
-  /// Whether labels take room above the picture (`LabelRoom`): off only for a replay's comparison (LABELS_NO_ROOM).
-  nonisolated(unsafe) static var roomAbove = ProcessInfo.processInfo.environment["LABELS_NO_ROOM"] == nil
+  /// Whether labels take room above the picture (`LabelRoom`): Settings › Peaks › Allow label overflow, set as the
+  /// app starts and as it changes (`AppDelegate`), and off for a replay's comparison (LABELS_NO_ROOM, `roomRefused`).
+  nonisolated(unsafe) static var roomAbove = !roomRefused
+  /// LABELS_NO_ROOM: no room above the picture whatever Settings say, for a replay or a comparison of layouts with
+  /// none.
+  nonisolated static let roomRefused = ProcessInfo.processInfo.environment["LABELS_NO_ROOM"] != nil
 
   /// The scale the labels were last laid out at.
   private var labelScale: CGFloat?

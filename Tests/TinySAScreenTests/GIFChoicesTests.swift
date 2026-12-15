@@ -37,6 +37,8 @@ final class GIFChoicesTests: XCTestCase {
     XCTAssertNil(choices.framesPerSecond)
     XCTAssertEqual(choices.holdSeconds, 0, "the entire recording, not the window's hold")
     XCTAssertEqual(choices.peakCount, 10, "not Settings' number")
+    XCTAssertTrue(choices.labelsAbove)
+    XCTAssertTrue(choices.options(hasPeaks: true).labelsAbove)
     XCTAssertEqual(choices.hold, GIFHold(seconds: 0, fresh: true, count: 10))
   }
 
@@ -58,9 +60,10 @@ final class GIFChoicesTests: XCTestCase {
     let chosen = GIFChoices(
       scale: 1, showsDate: false, showsTime: true, showsElapsed: false, showsProgress: true, showsSpeed: false,
       loops: false, pauseAtEnd: 0, peaks: .box, freshPeaks: false, speed: 10, framesPerSecond: 3, holdSeconds: 120,
-      peakCount: 12)
+      peakCount: 12, labelsAbove: false)
     chosen.keep(in: defaults)
     XCTAssertEqual(GIFChoices.kept(in: defaults), chosen)
+    XCTAssertFalse(chosen.options(hasPeaks: true).labelsAbove)
     defaults.set(4, forKey: Preferences.Key.peakCount)
     XCTAssertEqual(GIFChoices.kept(in: defaults).peakCount, 12, "the GIF's own, once kept, whatever Settings says")
   }

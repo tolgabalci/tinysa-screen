@@ -80,6 +80,20 @@ final class CommandLineTests: XCTestCase {
     }
   }
 
+  /// A GIF's labels above the screen follow Settings › GIFs unless asked: --label-overflow or --no-label-overflow, for
+  /// record and capture, never a screenshot.
+  func testLabelsAboveTheScreenGoWithGIFs() {
+    let off = printed(["record", "-s", "5", "--no-label-overflow", "-o", output + ".gif", "--dry-run", "--json"])
+    XCTAssertEqual(off.status, 0, off.text)
+    XCTAssertTrue(off.text.contains(#""labelOverflow":false"#), off.text)
+    let on = printed(["capture", "-s", "5", "--label-overflow", "-o", output + ".gif", "--dry-run", "--json"])
+    XCTAssertEqual(on.status, 0, on.text)
+    XCTAssertTrue(on.text.contains(#""labelOverflow":true"#), on.text)
+    let settings = printed(["record", "-s", "5", "-o", output + ".gif", "--dry-run", "--json"])
+    XCTAssertFalse(settings.text.contains("labelOverflow"), "as Settings has it: \(settings.text)")
+    XCTAssertEqual(printed(["screenshot", "--no-label-overflow", "-o", output + ".png", "--dry-run"]).status, 2)
+  }
+
   /// What a run prints on the standard output (a dry run's request), and its exit status.
   private func printed(_ words: [String]) -> (status: Int32, text: String) {
     let pipe = Pipe()

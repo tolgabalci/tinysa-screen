@@ -2196,6 +2196,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       PeakHold.flatLine = Preferences.lineAtPeakMinimum
       peakHold.flatLineChanged()
     }
+    // Settings › Peaks › Allow label overflow: the picture where it goes now, its labels laid out again.
+    let room = Preferences.allowLabelOverflow && !PeakOverlay.roomRefused
+    if PeakOverlay.roomAbove != room {
+      PeakOverlay.roomAbove = room
+      view.labelRoomTurned()
+    }
     let clicksOn = Preferences.controlEnabled
     view.controllable = status.controllable && clicksOn
     // Send Clicks to the tinySA turned on or off (its menu item, its shortcut, Settings): said over the picture, where

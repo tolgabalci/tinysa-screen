@@ -58,6 +58,9 @@ enum Help {
     "--caption": "--caption TEXT      a caption under the screen with this text",
     "--caption-purpose": "--caption-purpose   a caption showing the session's purpose as it changes",
     "--no-strip": "--no-strip          nothing under the screen. To turn off one part: --no-date, --no-time, --no-elapsed\n                    (0:10 / 2:30), --no-progress (the bar), --no-speed-label (20×)",
+    "--label-overflow": "--label-overflow    labels can go above the screen, the GIF taller for them\n"
+      + "                    --no-label-overflow keeps the GIF the screen's height. Without either,\n"
+      + "                    Settings › GIFs › Allow label overflow (on by default)",
     "--id": "--id ID             the recording's id (made up by record-start if not given)",
     "--count": "--count N           how many peaks (5 by default, \(ControlRequest.Ranges.count.upperBound) at most)",
     "--min-height":
@@ -93,7 +96,7 @@ enum Help {
 
   static let gif = [
     "--scale", "--speed", "--fps", "--min-playing", "--no-peaks", "--peak-hold", "--min-height", "--relative-height",
-    "--caption", "--caption-purpose", "--no-strip",
+    "--caption", "--caption-purpose", "--no-strip", "--label-overflow",
   ]
 
   static let commands: [Command] = [

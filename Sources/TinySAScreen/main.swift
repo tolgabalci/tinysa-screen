@@ -158,6 +158,8 @@ func makeMenuBar() -> NSMenu {
 
 // The held line as Settings › Peaks has it, for the window, GIFs and programs' pictures alike (`PeakHold.flatLine`).
 PeakHold.flatLine = Preferences.lineAtPeakMinimum
+// Allow label overflow as Settings › Peaks has it (`LabelRoom`).
+PeakOverlay.roomAbove = Preferences.allowLabelOverflow && !PeakOverlay.roomRefused
 
 if CommandLineTool.isAsked(CommandLine.arguments) {
   exit(CommandLineTool.run(CommandLine.arguments))

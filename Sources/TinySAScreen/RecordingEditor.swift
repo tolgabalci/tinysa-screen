@@ -229,7 +229,7 @@ struct RecordingEditor: View {
   private var preview: some View {
     GeometryReader { area in
       // The room the window's labels took above the picture in the part kept, as the GIF has it (`Clip.labelRoom`).
-      let room = options.peaks?.readouts == .labels ? model.clip.labelRoom(from: model.trim.start, to: model.trim.end) : 0
+      let room = options.labelRoom(model.clip.labelRoom(from: model.trim.start, to: model.trim.end))
       let rows = screen.height + room + captionRows
       let fit = min(area.size.width / CGFloat(screen.width), area.size.height / CGFloat(rows))
       let shown = Self.crisp(fit, displayScale: displayScale)
@@ -486,6 +486,9 @@ struct RecordingEditor: View {
         "Sets how many of the highest peaks the GIF labels, up to \(PeakHold.mostPeaks). It starts at 10, or at the "
           + "last saved GIF's number.")
       .accessibilityValue("\(model.peakCount) peaks")
+      Toggle(GIFChoices.labelOverflowTitle, isOn: $model.choices.labelsAbove)
+        .disabled(!peaksShown || model.choices.peaks != .labels)
+        .help(GIFChoices.labelOverflowTip)
     }
     group("Peak hold time") {
       HStack(spacing: 8) {
@@ -710,7 +713,7 @@ struct RecordingEditor: View {
       at: moment, from: model.trim.start, to: model.trim.end, window: max(1, options.stepOfRecording),
       ended: model.pausing && options.pauseAtEnd > 1 || model.playedThrough && model.playhead >= model.trim.end)
     let peaks = options.peaks == nil ? nil : (model.heldPeaks ?? (fresh ? nil : model.clip))?.peaks(at: moment)
-    let above = options.peaks?.readouts == .labels ? model.clip.labelRoom(from: model.trim.start, to: model.trim.end) : 0
+    let above = options.labelRoom(model.clip.labelRoom(from: model.trim.start, to: model.trim.end))
     return model.clip.frame(at: moment)?.snapshot().map {
       GIF.still($0, caption: caption, options: options, peaks: peaks, above: above)
     }

@@ -62,6 +62,9 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   public var speedIndicator: Bool?
   /// For recordings: a line in the strip: "purpose", the session's purpose as it changes; any other words, those.
   public var caption: String?
+  /// For recordings: labels above the screen, the GIF taller for them (`GIFOptions.labelsAbove`): as Settings › GIFs
+  /// has it unless given.
+  public var labelOverflow: Bool?
   /// For peaks: followed, a line each time they change (`follow`), or one a peak appearing, rising or leaving the hold
   /// (`events` too); in a session, as its events until it asks to stop (follow false) or ends.
   public var follow: Bool?
@@ -127,7 +130,7 @@ extension ControlRequest {
   static let common: Set<String> = ["command", "name", "session", "ref", "wait", "pid"]
   static let strip: Set<String> = [
     "output", "scale", "date", "time", "speed", "fps", "minPlaying", "peaks", "elapsed", "progress", "speedIndicator",
-    "caption", "peakHold", "minHeight", "relativeHeight",
+    "caption", "peakHold", "minHeight", "relativeHeight", "labelOverflow",
   ]
   static let clean: Set<String> = ["cleanStart", "quietFor", "quietBelow", "quietWait"]
   static let takes: [String: Set<String>] = [

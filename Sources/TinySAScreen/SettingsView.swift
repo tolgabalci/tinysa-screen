@@ -22,6 +22,8 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.peakWindow, store: Preferences.defaults) private var peakWindow = 60
   @AppStorage(Preferences.Key.peakColor, store: Preferences.defaults) private var peakColor = PeakColor.cyan.rawValue
   @AppStorage(Preferences.Key.lineAtPeakMinimum, store: Preferences.defaults) private var lineAtPeakMinimum = false
+  @AppStorage(Preferences.Key.allowLabelOverflow, store: Preferences.defaults) private var allowLabelOverflow = true
+  @AppStorage(Preferences.Key.gifAllowLabelOverflow, store: Preferences.defaults) private var gifAllowLabelOverflow = true
   @AppStorage(Preferences.Key.peakCount, store: Preferences.defaults) private var peakCount = 5
   @AppStorage(Preferences.Key.peakMinHeight, store: Preferences.defaults)
     private var peakMinHeight = Int(PeakRule.standard.minimumHeight)
@@ -260,6 +262,7 @@ struct SettingsView: View {
         help: "Shows the elapsed and total time under the screen (0:10 / 2:30)")
       toggle("Progress bar", $showsProgress, help: "Shows a bar under the screen that fills as the GIF plays")
       toggle("Speed", $showsSpeed, help: "Shows the speed (20×) when a GIF plays faster than real time")
+      toggle(GIFChoices.labelOverflowTitle, $gifAllowLabelOverflow, help: GIFChoices.labelOverflowTip)
       popup(
         "Resolution", $scale, [PopupChoice(2, "Large (2×)"), PopupChoice(1, "Actual (1×)")],
         help: "Large draws each pixel of the screen as a 2 × 2 square, so the GIF stays sharp when shown larger")
@@ -283,6 +286,7 @@ struct SettingsView: View {
         help: Self.peakHoldTimeTip)
       popup("Line color", $peakColor, Self.colours(), help: Self.lineColorTip)
       toggle("Line at peak minimum", $lineAtPeakMinimum, help: Self.lineAtPeakMinimumTip)
+      toggle("Allow label overflow", $allowLabelOverflow, help: Self.allowLabelOverflowTip)
       stepper(
         "Number of peaks", $peakCount, in: 0...PeakHold.mostPeaks, text: "\(peakCount)", spoken: "\(peakCount) peaks",
         help: "Sets how many of the highest peaks are labeled, up to \(PeakHold.mostPeaks). tinySA Markers marks the "
@@ -493,6 +497,10 @@ struct SettingsView: View {
     "Draws the held line at Minimum height over the floor, the level a signal must reach to be a peak. It's faint "
     + "there, and what rises above it is drawn at full strength. Custom labels go only on peaks above it. When this "
     + "is off, the line follows the held levels, as a spectrum analyzer's max hold does."
+
+  static let allowLabelOverflowTip =
+    "Labels can go above the analyzer's screen when that's their best spot. When they crowd near the top, the screen "
+    + "moves down or shrinks a step to make room."
 
   static let themeColorTip =
     "Sets the color of buttons and switches that are on, checkmarks, highlighted rows, selected text, the circles "

@@ -171,6 +171,8 @@ enum CommandLineTool {
         guard let id = value(), !id.isEmpty else { return fail("--id needs a name for the recording") }
         request.id = id
       case "--no-elapsed": request.elapsed = false
+      case "--label-overflow": request.labelOverflow = true
+      case "--no-label-overflow": request.labelOverflow = false
       case "--no-progress": request.progress = false
       case "--no-speed-label", "--no-speed": request.speedIndicator = false
       case "--no-strip":
@@ -1101,6 +1103,7 @@ enum CommandLineTool {
     "closeAtEnd": "--close-after", "keepGoing": "--keep-going", "cleanStart": "--clean-start",
     "quietFor": "--quiet-for", "quietBelow": "--quiet-below", "quietWait": "--quiet-wait",
     "minHeight": "--min-height", "relativeHeight": "--relative-height",
+    "labelOverflow": "--label-overflow or --no-label-overflow",
   ]
 
   /// Options that take a value (the word after them is theirs, not a command): every one the help shows with a value.

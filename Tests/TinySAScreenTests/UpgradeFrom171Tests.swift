@@ -151,6 +151,9 @@ final class UpgradeFrom171Tests: XCTestCase {
         XCTAssertEqual(Preferences.leaveVolume, PeakSoundLevel.leave, name)
         // Peaks.
         XCTAssertFalse(Preferences.lineAtPeakMinimum, name)
+        XCTAssertTrue(Preferences.allowLabelOverflow, name)
+        XCTAssertTrue(GIFChoices.kept().labelsAbove, name)
+        XCTAssertTrue(Preferences.programPeaks.labelsAbove, name)
         XCTAssertFalse(Preferences.customLabelsNeedCommand, name)
         XCTAssertEqual(Preferences.peakLabelColor, .accent, "\(name): 1.7.1's orange was a default, not a choice")
         XCTAssertEqual(Preferences.peakDisplay, .labels, name)
@@ -207,6 +210,8 @@ final class UpgradeFrom171Tests: XCTestCase {
       XCTAssertEqual(Preferences.leaveVolume, PeakSoundLevel.leave)
       XCTAssertEqual(Preferences.peakEnterSound, Preferences.defaultPeakEnterSound)
       XCTAssertFalse(Preferences.lineAtPeakMinimum)
+      XCTAssertTrue(Preferences.allowLabelOverflow)
+      XCTAssertTrue(GIFChoices.kept().labelsAbove)
       XCTAssertFalse(Preferences.customLabelsNeedCommand)
       XCTAssertEqual(Preferences.sideListTextSize, .medium)
       XCTAssertEqual(Preferences.themeColor, .macOS)

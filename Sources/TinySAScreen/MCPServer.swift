@@ -378,6 +378,9 @@ final class MCPServer: @unchecked Sendable {
       maximum: R.fps.upperBound),
     "min_playing": number("Minimum playing time in seconds, slowing the speed if needed.", minimum: 0),
     "peaks": boolean("Draws the held peaks over the screen (true by default)."),
+    "label_overflow": boolean(
+      "Lets labels that crowd near the top go above the screen, the GIF taller for them. False keeps the GIF the "
+        + "screen's height. Settings › GIFs › Allow label overflow by default (on)."),
     "caption_purpose": boolean("Shows the session's purpose (set_purpose) in a caption under the screen as it changes."),
     "caption": string("A fixed caption under the screen. To follow the purpose instead, use caption_purpose."),
     "reset": resetOption,
@@ -744,6 +747,7 @@ final class MCPServer: @unchecked Sendable {
       request.fps = int("fps")
       request.minPlaying = number("min_playing")
       request.peaks = bool("peaks")
+      request.labelOverflow = bool("label_overflow")
       request.reset = bool("reset")
       request.cleanStart = bool("clean_start")
       request.quietFor = number("quiet_for")
