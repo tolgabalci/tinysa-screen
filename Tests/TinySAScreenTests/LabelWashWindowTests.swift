@@ -272,6 +272,50 @@ final class LabelWashWindowTests: XCTestCase {
     for r in found { XCTAssertTrue(parent.bounds.insetBy(dx: -0.5, dy: -0.5).contains(r), "\(r) inside \(parent.bounds)") }
   }
 
+  /// A label leaving in the room above the picture as the window loses that room: shifted in only as far as it must
+  /// be, it stays inside the view for its whole fade, never cut off at the window's edge.
+  func testALabelLeavingStaysInTheViewAsTheRoomAboveGoes() throws {
+    let parent = CALayer()
+    parent.frame = CGRect(x: 0, y: 0, width: 960, height: 700)
+    let overlay = PeakOverlay()
+    overlay.readouts = .labels
+    parent.addSublayer(overlay.layer)
+    func atTop(_ state: PeakHold.State) -> PeakHold.State {
+      var state = state
+      for k in state.peaks.indices {
+        let column = state.peaks[k].column
+        for d in -6...6 { state.rows[column - 30 + d] = 4 + abs(d) * 8 }
+        state.peaks[k].row = 4
+        state.peaks[k].level = state.scale?.level(atRow: 4)
+      }
+      return state
+    }
+    func words() -> [CGRect] {
+      var found: [CGRect] = []
+      func look(_ layer: CALayer) {
+        if let text = layer as? CATextLayer, ((text.string as? NSAttributedString)?.string ?? "").contains("MHz") {
+          found.append(text.convert(text.bounds, to: overlay.layer))
+        }
+        layer.sublayers?.forEach(look)
+      }
+      look(overlay.layer)
+      return found
+    }
+    let picture = CGRect(x: 0, y: 0, width: 960, height: 580)
+    let both = atTop(state([(1, 100, -500), (2, 300, -400)]))
+    overlay.noteLabels(both, continuing: false, at: start)
+    overlay.show(both, in: picture, scale: 2, contentsScale: 2)
+    XCTAssertTrue(words().contains { $0.minY >= picture.maxY }, "a label in the room above the picture: \(words())")
+    // Peak 2's label leaves, waiting for its sound, and the window loses most of the room above the picture.
+    let one = atTop(state([(1, 100, -500)]))
+    XCTAssertEqual(overlay.noteLabels(one, at: start + 1, leavesWait: true).left.count, 1)
+    parent.frame = CGRect(x: 0, y: 0, width: 960, height: 600)
+    overlay.show(one, in: picture, scale: 2, contentsScale: 2)
+    let drawn = words()
+    XCTAssertEqual(drawn.count, 2, "the one leaving drawn too")
+    for r in drawn { XCTAssertTrue(parent.bounds.insetBy(dx: -0.5, dy: -0.5).contains(r), "\(r) inside \(parent.bounds)") }
+  }
+
   /// A label leaving over a new peak's top gives way: no label of that peak could keep clear of it. It fades out in
   /// 0.3 s, waiting for its sound or not, and its leave sound is left out (`PeakSounds`), as it has left already.
   func testALabelLeavingOverANewPeakGivesWay() throws {

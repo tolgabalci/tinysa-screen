@@ -191,6 +191,21 @@ final class PeakOverlay {
         look.scale = scale
         return look
       }
+
+      /// Inside `view`, shifted in only as far as it must be, its arrow's start with it: a label leaving in the room
+      /// above the picture as the window shrinks stays whole on the screen for its fade, never cut off at the edge.
+      func kept(within view: CGRect) -> Look {
+        func shift(_ low: CGFloat, _ high: CGFloat, _ min: CGFloat, _ max: CGFloat) -> CGFloat {
+          low < min ? min - low : high > max ? Swift.max(max - high, min - low) : 0
+        }
+        let dx = shift(frame.minX, frame.maxX, view.minX, view.maxX)
+        let dy = shift(frame.minY, frame.maxY, view.minY, view.maxY)
+        guard dx != 0 || dy != 0 else { return self }
+        var look = self
+        look.frame = frame.offsetBy(dx: dx, dy: dy)
+        look.arrow = arrow.map { (CGPoint(x: $0.0.x + dx, y: $0.0.y + dy), $0.1) }
+        return look
+      }
     }
 
     var look: Look
@@ -459,7 +474,9 @@ final class PeakOverlay {
       return
     }
     // The labels leaving over the picture as it is now: the window may have changed size since they were drawn.
-    for (id, ghost) in ghosts { ghosts[id]?.look = ghost.look.fitted(to: rect, scale: scale) }
+    for (id, ghost) in ghosts {
+      ghosts[id]?.look = ghost.look.fitted(to: rect, scale: scale).kept(within: layer.bounds)
+    }
     // New labels keep clear of those leaving, waiting for their sound or fading (`PeakLabels.Taken`), in the
     // picture's top-down points: their boxes, arrows and peaks, as the line keeps them.
     // One over a peak's top now gives way: no label of that peak could keep clear of it. It fades out quickly, its
