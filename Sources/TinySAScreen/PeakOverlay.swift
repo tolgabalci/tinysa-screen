@@ -835,18 +835,13 @@ final class PeakOverlay {
   private static let queue = DispatchQueue(label: "io.github.tolgabalci.tinysa-screen.labels", qos: .userInitiated)
   /// Laid out on the spot, as tests want them.
   static var inline = NSClassFromString("XCTestCase") != nil
-  /// The labels pressed for room at the top of the graph, by their peaks' numbers: each one whose whole label doesn't
-  /// fit right above its peak under the graph's top line, drawn smaller or away from its peak
-  /// (`PeakLabels.pressedAtTop`), as the last layout of the labels found them. A reference level a division higher
-  /// would give them room. Empty with tags, a box or no peaks.
-  private(set) var labelsPressedAtTop = Set<Int>()
-  /// Called on the main thread as `labelsPressedAtTop` changes.
-  var pressedAtTopChanged: ((Set<Int>) -> Void)?
+  /// The labels pressed for room at the top of the graph as the last layout found them, by their peaks' numbers
+  /// (`PeakLabels.pressedAtTop`): the labels' log says each change.
+  private var pressedAtTop = Set<Int>()
   private func notePressed(_ pressed: Set<Int>) {
-    guard pressed != labelsPressedAtTop else { return }
-    labelsPressedAtTop = pressed
+    guard pressed != pressedAtTop else { return }
+    pressedAtTop = pressed
     flight.pressedAtTop(pressed, in: state)
-    pressedAtTopChanged?(pressed)
   }
 
   /// Called as a layout off the main thread is ready: the peaks drawn again (`ScreenView`).

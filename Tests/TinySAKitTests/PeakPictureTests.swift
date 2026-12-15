@@ -240,8 +240,8 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertEqual(Self.faults(busy.map(\.place), tops, within: bounds), [])
   }
 
-  /// The labels pressed for room at the top: those whose whole label doesn't fit above their peaks under the graph's
-  /// top line, drawn smaller or far from their peaks. A label whole right by its peak, or one with room above, isn't.
+  /// The labels pressed for room at the top: those drawn smaller whose whole label doesn't fit above their peaks under
+  /// the graph's top line. A whole label, far or near, isn't, nor a smaller one with room above.
   func testLabelsPressedForRoomAtTheTop() {
     let bounds = CGRect(x: 0, y: 0, width: 480, height: 320)
     let whole = CGSize(width: 60, height: 40)
@@ -254,7 +254,7 @@ final class PeakPictureTests: XCTestCase {
     ]
     let pressed = PeakLabels.pressedAtTop(
       placed, wholes: Array(repeating: whole, count: 4), tops: tops, within: bounds, gap: 4)
-    XCTAssertEqual(pressed, [0, 1])
+    XCTAssertEqual(pressed, [0])
   }
 
   /// A crowd with no room right above its peaks goes in tiers close under them, found by a search for that crowd, and

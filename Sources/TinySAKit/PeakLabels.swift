@@ -529,8 +529,18 @@ public enum PeakLabels {
   /// comparison (LABELS_NOT_NEAR).
   nonisolated(unsafe) static var bringsNear = ProcessInfo.processInfo.environment["LABELS_NOT_NEAR"] == nil
 
-  /// Each label further than `nearHeights` of its heights from its peak goes to the cheapest clean spot within them,
-  /// where there's one with the others where they are, the oldest first: kept where it was, a label stayed far from its
+  /// Where a whole label of `whole` size within `nearHeights` of its heights of its peak at `top` can be: the room it
+  /// needs near its peak, which no other label comes into to be near its own.
+  public static func nearZone(top: CGPoint, whole: CGSize) -> CGRect {
+    let near = nearHeights * whole.height
+    return CGRect(
+      x: top.x - near - whole.width, y: top.y - near - whole.height, width: 2 * (near + whole.width),
+      height: 2 * (near + whole.height))
+  }
+
+  /// Each label further than `nearHeights` of its heights from its peak goes to the cheapest clean spot within them
+  /// that's in no other peak's near zone (`nearZone`), where there's one with the others where they are, the oldest
+  /// first: kept where it was, a label stayed far from its
   /// peak with room by it plain to see (1.8.0, an RFID inventory: the owner's "where it was obvious they could get
   /// close, get close").
   static func nearWhereFree(
@@ -541,14 +551,11 @@ public enum PeakLabels {
     var out = placed
     let count = min(out.count, tops.count)
     let line = Line(trace, within: bounds, words: words)
-    // The room right around the peak of each label drawn smaller, which it needs to grow whole: no label comes near
-    // its own peak there (labels went smaller for it on an RFID inventory).
-    func rooms() -> [CGRect] {
-      (0..<count).compactMap { j in
-        guard j < wholes.count, out[j].form != (forms.first ?? .full) else { return nil }
-        let w = wholes[j]
-        return CGRect(x: tops[j].x - w.width, y: tops[j].y - 2 * w.height, width: 2 * w.width, height: 3 * w.height)
-      }
+    // The near zone of every other peak (`nearZone`): its own label's room to be whole near it. A label brought near its
+    // peak into another's took the room a new label there needed whole, and new labels went smaller (a raw capture of an
+    // RFID inventory: 28 → 68 drawn smaller).
+    func rooms(but i: Int) -> [CGRect] {
+      (0..<count).compactMap { j in j != i && j < wholes.count ? nearZone(top: tops[j], whole: wholes[j]) : nil }
     }
     for i in order where i >= 0 && i < count && out[i].place.rect != .zero {
       let rect = out[i].place.rect
@@ -556,7 +563,7 @@ public enum PeakLabels {
       guard
         let spot = nearestClean(
           i, size: rect.size, tops: tops, places: out.map(\.place), within: bounds, gap: gap, line: line, others: others,
-          around: taken, avoiding: rooms())
+          around: taken, avoiding: rooms(but: i))
       else { continue }
       explain?(i, "near its peak: a clean spot there")
       out[i].place = Place(rect: spot.rect, arrowStart: spot.start)
@@ -600,9 +607,9 @@ public enum PeakLabels {
     return best
   }
 
-  /// The labels pressed for room at the top of the graph, by their places in `placed`: each whose whole label doesn't
-  /// fit right above its peak under the graph's top line, drawn smaller or further than `nearHeights` of its heights
-  /// from its peak. The reference level a division higher would give them room (the owner's requirement, 5).
+  /// The labels pressed for room at the top of the graph, by their places in `placed`: each drawn smaller whose whole
+  /// label doesn't fit right above its peak under the graph's top line. A whole label further away is fine. The
+  /// reference level a division higher would give them room (the owner's requirement, 5): the one rule for it.
   public static func pressedAtTop(
     _ placed: [(place: Place, form: Form)], wholes: [CGSize], tops: [CGPoint], within bounds: CGRect, gap: CGFloat,
     whole: Form = .full
@@ -610,8 +617,7 @@ public enum PeakLabels {
     placed.indices.filter { i in
       guard i < wholes.count, i < tops.count, placed[i].place.rect != .zero else { return false }
       guard tops[i].y - gap - wholes[i].height < bounds.minY else { return false }
-      let place = placed[i].place.rect
-      return placed[i].form != whole || reach(place, to: tops[i]) > nearHeights * place.height
+      return placed[i].form != whole
     }
   }
 

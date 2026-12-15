@@ -78,6 +78,8 @@ final class LabelReplayTests: XCTestCase {
     /// heights of its peak free (`PeakLabels.nearestClean`): the owner's "where they could get close".
     var farAway = 0
     var farWithNear = 0
+    /// Those with such a spot in no other peak's near zone (`PeakLabels.nearZone`), which a label there needs whole.
+    var farWithFree = 0
     /// Labels below their peaks, by how deep in half heights (the last bucket all past 6 heights), and the layouts by
     /// their deepest label.
     var labelDepths = [Int](repeating: 0, count: 13)
@@ -147,6 +149,7 @@ final class LabelReplayTests: XCTestCase {
       pastFour += other.pastFour
       farAway += other.farAway
       farWithNear += other.farWithNear
+      farWithFree += other.farWithFree
       for k in 0..<13 {
         labelDepths[k] += other.labelDepths[k]
         layoutDepths[k] += other.layoutDepths[k]
@@ -191,7 +194,7 @@ final class LabelReplayTests: XCTestCase {
         format: "%.0f s, %d pictures, %d layouts (%.1f ms each, slowest %.0f ms), unclear %d; deepest label %.1f heights under its peak, layouts past 2 heights %d, past 4 %d; forms %@, %d changes of form; today's clean layouts %d, laid out otherwise %d; ",
         seconds, pictures, layouts, 1000 * spent / Double(max(layouts, 1)), 1000 * slowest, unclear, deepest, pastTwo,
         pastFour, formText, formChanges, cleanToday, changedFromClean)
-        + String(format: "layouts with a label over 4 heights from its peak %d, with a clean spot within 2 heights free %d; ", farAway, farWithNear)
+        + String(format: "layouts with a label over 4 heights from its peak %d, with a clean spot within 2 heights free %d, in no other peak's near zone %d; ", farAway, farWithNear, farWithFree)
         + String(format: "labels on one signal %d (%.0f/h); tips joined by span %@; ", pairs, Double(pairs) / hours, joins.description)
         + String(format: "held line under the live trace in %d pictures (%d columns); ", underLive, underColumns)
         + String(format: "held labels gone at once in %d pictures, held peaks lost in %d; ", vanished, lost)
@@ -847,6 +850,23 @@ final class LabelReplayTests: XCTestCase {
           PeakLabels.nearestClean(
             i, size: places[i].rect.size, tops: tops, places: places, within: around.bounds,
             gap: CGFloat(PeakLabels.labelGap * picture.scale), line: line, others: around.others, around: taken) != nil
+        }
+        // Whole labels' sizes: the widest whole one drawn, every label's whole height.
+        let wholeWidth = places.indices.filter { lines[$0] == wholes[$0] }.map { places[$0].rect.width }.max() ?? 0
+        let free = far.filter { i in
+          let zones = places.indices.filter { $0 != i }.map {
+            PeakLabels.nearZone(top: tops[$0], whole: CGSize(width: max(wholeWidth, places[$0].rect.width), height: wholeHeights[$0]))
+          }
+          return PeakLabels.nearestClean(
+            i, size: places[i].rect.size, tops: tops, places: places, within: around.bounds,
+            gap: CGFloat(PeakLabels.labelGap * picture.scale), line: line, others: around.others, around: taken,
+            avoiding: zones) != nil
+        }
+        if !free.isEmpty {
+          tally.farWithFree += 1
+          if jumpsShown {
+            SignalsReplay.report(String(format: "  FAR WITH FREE %@ %@ %d peaks at %.1f s: %@", variant, name, count, at, free.map { wholes[$0].joined(separator: " ") }.joined(separator: "; ")))
+          }
         }
         if !near.isEmpty {
           tally.farWithNear += 1
