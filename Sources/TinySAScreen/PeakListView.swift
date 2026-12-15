@@ -50,26 +50,17 @@ final class PeakList: ObservableObject {
     }
   }
 
-  /// The peaks' rows. A change is passed on to the list's view (`objectWillChange`, through the gate) unless only what
-  /// some rows show changed (`rowsOnly`): then only those rows' own models change (`RowModel`), and only those rows
-  /// are drawn again.
-  private(set) var log = PeakLog() {
-    willSet { if !rowsOnly { objectWillChange.send() } }
+  @Published private(set) var log = PeakLog() {
     didSet {
       rowsKept = nil
       if source == .peaks { fitColumns(changed: true) }
-      syncRowModels(log, markers: false)
     }
   }
-  /// The change of `log` under way shows in its rows alone: the same rows in the same order, the same unit and sweep
-  /// time (`update`).
-  private var rowsOnly = false
   /// The tinySA's markers as the app placed them, a row a marker on a signal.
   @Published private(set) var markerLog = PeakLog() {
     didSet {
       rowsKept = nil
       if source == .markers { fitColumns(changed: true) }
-      syncRowModels(markerLog, markers: true)
     }
   }
   @Published var source = Source.peaks {
@@ -264,27 +255,7 @@ final class PeakList: ObservableObject {
     var log = self.log
     log.rbw = rbw  // a wideband signal is a few RBWs wide at least
     if log.update(with: state) {
-      // A sweep changes what the rows its signals are seen on show (how long they've lasted, their level), and
-      // nothing else the list shows: the list's view isn't made again, only those rows are drawn again. Made again,
-      // SwiftUI went through every row the session had, its focus loop and its accessibility, on every sweep: the
-      // list's work grew with the session, 5 to 8% of a core during an RFID inventory 5 minutes after launch and 17
-      // to 25% after 25 minutes (1.8.0).
-      let old = self.log
-      var order: [PeakLog.Entry]?
-      if source == .peaks, !drawingPaused, log.entries.count == old.entries.count, log.unit == old.unit,
-        log.title == old.title, log.sweepTime == old.sweepTime
-      {
-        let rows = log.entries(in: self.order, reversed: reversed)
-        if rows.map(\.id) == kept().rows.map(\.id) { order = rows }
-      }
-      rowsOnly = order != nil
       self.log = log
-      rowsOnly = false
-      if let order {
-        var places: [Int: Int] = [:]
-        for (i, row) in order.enumerated() { places[row.id] = i }
-        rowsKept = (order, places)
-      }
       noteArrivals(in: log, besides: markerLog, markers: false)
     }
     if let state {
@@ -478,36 +449,6 @@ final class PeakList: ObservableObject {
       guard source == .peaks else { return nil }
       return spurFindings.mark(
         frequency: entry.frequency, level: entry.level, came: entry.came, minimumHeight: minimumHeight)
-    }
-  }
-
-  /// Each row's own model, by its key among both lists (`key`): its entry as the list has it now, which its view
-  /// watches (`PeakRowView`).
-  private var rowModels: [Int: RowModel] = [:]
-
-  /// Row `entry`'s model, made as its row is first drawn.
-  func rowModel(_ entry: PeakLog.Entry) -> RowModel {
-    let key = key(entry.id)
-    if let model = rowModels[key] { return model }
-    let model = RowModel(entry)
-    rowModels[key] = model
-    return model
-  }
-
-  /// The rows' models given their entries from `log` where what they show changed; those of rows gone let go.
-  private func syncRowModels(_ log: PeakLog, markers: Bool) {
-    guard !rowModels.isEmpty else { return }
-    func key(_ id: Int) -> Int { markers ? -id - 1 : id }
-    var listed = 0
-    for entry in log.entries {
-      guard let model = rowModels[key(entry.id)] else { continue }
-      listed += 1
-      if model.entry != entry, RowKey.Shown(model.entry) != RowKey.Shown(entry) { model.entry = entry }
-    }
-    let ofThisList = rowModels.keys.filter { markers ? $0 < 0 : $0 >= 0 }.count
-    if ofThisList > listed {
-      let ids = Set(log.entries.map { key($0.id) })
-      rowModels = rowModels.filter { (markers ? $0.key >= 0 : $0.key < 0) || ids.contains($0.key) }
     }
   }
 
@@ -995,8 +936,7 @@ struct PeakListView: View {
     let hovered = hovered
     return LazyVStack(alignment: .leading, spacing: 0) {
       ForEach(now.rows) { entry in
-        PeakRowView(key: rowKey(entry, context, now, hovered: hovered), model: list.rowModel(entry)) { peakRow($0) }
-          .equatable().id(entry.id)
+        PeakRowView(key: rowKey(entry, context, now, hovered: hovered)) { peakRow(entry) }.equatable().id(entry.id)
       }
     }
     .padding(.vertical, Self.rowsPadding * s)
@@ -1943,23 +1883,14 @@ struct RowKey: Equatable {
   var below: Neighbour?
 }
 
-/// A side list row's own model: its entry as the list has it now (`PeakList.rowModel`), changed when what the row shows
-/// changes. Its row watches it, so a sweep that changes only what rows show draws those rows again and no more.
-@MainActor
-final class RowModel: ObservableObject {
-  @Published var entry: PeakLog.Entry
-  init(_ entry: PeakLog.Entry) { self.entry = entry }
-}
-
-/// A side list row, built (`content`) when its key changes as the list is made again, or when its model changes.
+/// A side list row, built (`content`) only when its key changes.
 struct PeakRowView<Content: View>: View, Equatable {
   let key: RowKey
-  @ObservedObject var model: RowModel
-  @ViewBuilder let content: (PeakLog.Entry) -> Content
+  @ViewBuilder let content: () -> Content
 
-  static func == (a: Self, b: Self) -> Bool { a.key == b.key && a.model === b.model }
+  static func == (a: Self, b: Self) -> Bool { a.key == b.key }
 
-  var body: some View { content(model.entry) }
+  var body: some View { content() }
 }
 
 /// A side list row's new mark drawn by Core Animation (`NewMark`): its wash over the row's fill and its bar at its
