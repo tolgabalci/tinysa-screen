@@ -602,7 +602,8 @@ struct PeakPicture {
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap * scale), trace: trace,
       previous: memory?.previous(for: state) ?? [], previousForms: memory?.previousForms(for: state) ?? [],
       others: others, words: words, around: taken, givingWay: givingWay, outOfTime: outOfTime, budget: budget,
-      growOnly: growOnly, freshScaled: freshScaled)
+      growOnly: growOnly, freshScaled: freshScaled, wanted: memory?.wantedMoves(for: state) ?? [],
+      wantedNow: { memory?.rememberWanted($0, for: state) })
     let places = formed.map(\.place)
     memory?.remember(places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
     return (tops, places, formed.map(\.form))

@@ -265,7 +265,8 @@ public enum PeakLabels {
     gap: CGFloat, trace: [CGPoint?] = [], previous: [CGRect?] = [], previousForms: [Form?] = [],
     others: [CGPoint] = [], words: [CGRect] = [], around taken: [Taken] = [],
     givingWay: ((Set<Int>) -> Void)? = nil, outOfTime: (() -> Void)? = nil, budget: TimeInterval? = nil,
-    growOnly: Bool = false, settling: Bool = false, freshScaled: Bool = true
+    growOnly: Bool = false, settling: Bool = false, freshScaled: Bool = true, wanted: [CGRect?] = [],
+    wantedNow: (([CGRect?]) -> Void)? = nil
   ) -> [(place: Place, form: Form)] {
     let count = min(sizes.count, tops.count)
     // Every label shows, in its smallest form at least.
@@ -580,13 +581,47 @@ public enum PeakLabels {
       if !gone.isEmpty { givingWay?(gone) }
       if outAgain { outOfTime?() }
       explain?(-1, String(format: "all, settled: %.0f ms", 1000 * Date().timeIntervalSince(began)))
-      return again
+      return holdStill(again)
     }
     if !gone.isEmpty { givingWay?(gone) }
     // Labels still smaller when the time ran out: the next layout may give them their bigger forms back.
     if level != whole, late(growBy) { outOfTime?() }
     explain?(-1, String(format: "all: %.0f ms", 1000 * Date().timeIntervalSince(began)))
-    return (0..<count).map { i in (result.places[i] ?? Place(rect: .zero), forms[level[i]]) }
+    return holdStill((0..<count).map { i in (result.places[i] ?? Place(rect: .zero), forms[level[i]]) })
+
+    // With a time limit (the window's), a search stops at a different point each try and could swap between
+    // arrangements as good as each other: a label whose spot of last time is still clean stays there, in the same
+    // form, unless the try before wanted it at the same new spot too. What it wants is kept for the next try
+    // (`wantedNow`). A layout with no time limit (a GIF saved) goes as it finds.
+    func holdStill(_ placed: [(place: Place, form: Form)]) -> [(place: Place, form: Form)] {
+      guard budget != nil, !settling, !growOnly else { return placed }
+      var placed = placed
+      var wanting = [CGRect?](repeating: nil, count: count)
+      let margin = max(1, gap / 2)
+      for i in order where i < previous.count && i < previousForms.count {
+        guard let was = previous[i], previousForms[i] == placed[i].form else { continue }
+        let now = placed[i].place.rect
+        guard hypot(now.midX - was.midX, now.midY - was.midY) > 2 else { continue }
+        let rect = CGRect(x: was.midX - now.width / 2, y: was.midY - now.height / 2, width: now.width, height: now.height)
+        guard let spot = Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others),
+          taken.allSatisfy({ $0.clear(of: spot.rect, start: spot.start, top: tops[i], margin: margin) }),
+          placed.indices.allSatisfy({ j in
+            j == i
+              || Layout.apart(
+                spot, tops[i], Spot(rect: placed[j].place.rect, start: placed[j].place.arrowStart, cost: 0), tops[j],
+                margin: margin)
+          })
+        else { continue }  // its spot isn't clean: it must move
+        if i < wanted.count, let before = wanted[i], hypot(before.midX - now.midX, before.midY - now.midY) <= 2 {
+          continue  // wanted there the try before too: it moves
+        }
+        wanting[i] = now
+        placed[i].place = Place(rect: spot.rect, arrowStart: spot.start)
+        explain?(i, "stays where it was, still clean; moves next try if that wants it there too")
+      }
+      wantedNow?(wanting)
+      return placed
+    }
   }
 
   /// The cheapest clean spot for label `i` in a box of `size`, the other labels where they are (`placed`, nil for
@@ -1251,6 +1286,30 @@ public final class LabelMemory: @unchecked Sendable {
       for (k, (peak, place)) in zip(state.peaks, placed).enumerated() {
         if k < forms.count { self.forms[peak.number] = (forms[k], peak.column) }
         if !place.unclear { places[peak.number] = (place.rect, peak.column) }
+      }
+    }
+  }
+
+  /// Where a label wanted to go last time but stayed (`PeakLabels.place(forms:)`'s `wantedNow`), by its peak's number.
+  private var wanted: [Int: (rect: CGRect, column: Int)] = [:]
+
+  /// The spots `state`'s labels wanted last time, as `previous` finds their places.
+  public func wantedMoves(for state: PeakHold.State) -> [CGRect?] {
+    lock.locked {
+      guard since == state.since, graph == state.graph else { return Array(repeating: nil, count: state.peaks.count) }
+      return state.peaks.map { peak in
+        guard let was = wanted[peak.number], abs(was.column - peak.column) <= 3 else { return nil }
+        return was.rect
+      }
+    }
+  }
+
+  /// Where `state`'s labels wanted to go this time but stayed.
+  public func rememberWanted(_ rects: [CGRect?], for state: PeakHold.State) {
+    lock.locked {
+      wanted = [:]
+      for (peak, rect) in zip(state.peaks, rects) {
+        if let rect { wanted[peak.number] = (rect, peak.column) }
       }
     }
   }

@@ -230,6 +230,29 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertTrue(outOfTime, "labels still smaller: the window lays them out again soon")
   }
 
+  /// In the window (a time limit), a label whose spot is still clean moves to a better one only when two tries in a row
+  /// want it there, so a search the time cut short can't swap it back and forth. With no limit, it moves at once.
+  func testALabelStaysPutTillABetterSpotHoldsTwoTries() {
+    let bounds = CGRect(x: 0, y: 0, width: 480, height: 320)
+    let tops = [CGPoint(x: 240, y: 200)]
+    let forms: [PeakLabels.Form] = [.full, .compact, .unit, .tag]
+    // Last time high above its peak, clean; right above it is better.
+    let was = CGRect(x: 210, y: 20, width: 60, height: 40)
+    let free = PeakLabels.place(
+      forms: [Self.formSizes], forms, at: tops, within: bounds, gap: 4, previous: [was], previousForms: [.full])
+    XCTAssertNotEqual(free[0].place.rect, was, "no limit: it moves at once")
+    var wanted: [CGRect?] = []
+    let first = PeakLabels.place(
+      forms: [Self.formSizes], forms, at: tops, within: bounds, gap: 4, previous: [was], previousForms: [.full],
+      budget: 0.05, wantedNow: { wanted = $0 })
+    XCTAssertEqual(first[0].place.rect, was, "the first try: it stays")
+    XCTAssertEqual(wanted.first ?? nil, free[0].place.rect, "and says where it wants to go")
+    let second = PeakLabels.place(
+      forms: [Self.formSizes], forms, at: tops, within: bounds, gap: 4, previous: [was], previousForms: [.full],
+      budget: 0.05, wanted: wanted)
+    XCTAssertEqual(second[0].place.rect, free[0].place.rect, "the second try wanting it there too: it moves")
+  }
+
   /// The window's next layout after one ran out of time only grows labels where they are: no label it doesn't grow
   /// moves, and those it grows end clean.
   func testALayoutAfterRunningOutOfTimeOnlyGrowsLabels() {
