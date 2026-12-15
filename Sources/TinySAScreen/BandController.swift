@@ -249,8 +249,9 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
   private var lastSpan: SweepRange?
 
   /// The span the screen's labels say, while a feeder has the analyzer: the peak hold's reading when it has one, else
-  /// the latest picture's labels read now (off the main thread, 2 s at most: the Mac's first read after an update
-  /// takes longer), else nil.
+  /// the latest picture's labels read now, off the main thread, however long that takes (the Mac's first read after an
+  /// update takes most of a minute, minutes on a busy Mac), the window saying so past half a second. Up to 1.7 it gave
+  /// up after 2 s: Custom Span opened at another span, and Save Current Span saved nothing. Else nil.
   private func spanOnScreen(_ done: @escaping (SweepRange?) -> Void) {
     if let span = screenSpan() { return done(span) }
     busy = true
@@ -263,11 +264,22 @@ final class BandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
       if let span { lastSpan = span }
       done(span)
     }
+    let reading = "Reading the span from the screen…"
     DispatchQueue.global(qos: .userInitiated).async {
       let span = Automation.spanOnScreen(recorder.latestSnapshot())
-      DispatchQueue.main.async { answer(span) }
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          self.view.unflash(reading)
+          answer(span)
+        }
+      }
     }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { answer(nil) }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+      MainActor.assumeIsolated {
+        guard !answered else { return }
+        self.view.flash(reading, for: 600)
+      }
+    }
   }
 
   private func openPicker(at span: SweepRange?, cantSet: String?) {

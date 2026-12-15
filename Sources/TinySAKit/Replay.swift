@@ -103,7 +103,9 @@ public final class Replay: @unchecked Sendable {
           image: image, snapshot: snapshot, time: frame.time, peaks: clip.peaks(at: frame.time),
           behind: max(0, live.timeIntervalSince(frame.time)), speed: pace),
         { done.signal() })
-      _ = done.wait(timeout: .now() + 1)
+      // Until the window has shown it, however long its thread is held up: up to 1.7, 1 s at most, and frames that
+      // piled up then were drawn one over the other in an instant, never seen. Stopping the replay ends the wait.
+      while done.wait(timeout: .now() + 0.1) == .timedOut, !isStopped {}
       last = frame.time
     }
     return false

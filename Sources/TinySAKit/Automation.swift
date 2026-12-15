@@ -1112,7 +1112,7 @@ public final class Automation: @unchecked Sendable {
         syncHold()  // the window may have ended the hold
         noteBorrower(for: id)
         for event in sessions.takeEvents(id) where !send(numbers.next(event)) { break events }
-        if let event = watch.event(session.status, newest: session.pictureCame, span: { self.spanOnScreenNow() }),
+        if let event = watch.event(session.status, newest: session.pictureCame, span: { self.spanOnScreenNow(stop: { cancelled() || self.sessions.entry(id)?.closing != nil }) }),
           !send(numbers.next(event))
         {
           break
@@ -1972,13 +1972,22 @@ public final class Automation: @unchecked Sendable {
         "The tinySA drew no sweep after its traces were cleared, so the first frames may show them uncleared.")
       return outcome
     }
-    // That picture kept as a frame (once the screen rests a moment), for `begin` to start from.
+    // That picture kept as a frame (once the screen rests a moment), for `begin` to start from: waited for however
+    // long a busy Mac takes to store it (up to 1.7, 1 s, and the GIF could begin with the screen from before the
+    // clear), while the picture comes, half a minute at most, said when it didn't come.
     let captured = Date()
-    let deadline = captured.addingTimeInterval(1)
-    while Date() < deadline, !cancelled() {
+    var stored = false
+    while !cancelled(), session.status.note == nil, Date().timeIntervalSince(captured) < 30 {
       session.drainFrames()
-      if let latest = session.recorder.latestSnapshot(), latest.time >= captured || latest.snapshot == screen { break }
+      if let latest = session.recorder.latestSnapshot(), latest.time >= captured || latest.snapshot == screen {
+        stored = true
+        break
+      }
       Thread.sleep(forTimeInterval: 0.02)
+    }
+    if !stored, !cancelled() {
+      outcome.notes.append(
+        "The picture after the traces were cleared wasn't stored in time, so the first frames may show them uncleared.")
     }
     Self.log.notice(
       "clean start: traces \(outcome.cleared?.map(String.init).joined(separator: ", ") ?? "", privacy: .public) cleared, the screen captured after a fresh sweep, \(Date().timeIntervalSince(asked), format: .fixed(precision: 2)) s after it was asked"
@@ -3164,13 +3173,18 @@ public final class Automation: @unchecked Sendable {
   // MARK: Helpers
 
   /// The span a screen's labels say ("START 902.000000MHz … STOP 928.000000MHz"), or nil when they can't be read.
-  /// The span on the screen now (its labels read): for analyzer.back, so given up after `budget` seconds (a new
-  /// process's first read can take long) rather than hold up the session's other events.
-  public func spanOnScreenNow(budget: TimeInterval = 1.5) -> SweepRange? {
+  /// The span on the screen now (its labels read): for analyzer.back, which waits for it however long the read takes
+  /// (the first by a new process, minutes on a busy Mac), so the event comes late with its span rather than without
+  /// it (up to 1.7, given up after 1.5 s). Nil when it can't be read, or once `stop` says the wait is over (the
+  /// session ending).
+  public func spanOnScreenNow(stop: () -> Bool = { false }) -> SweepRange? {
     guard let latest = session.recorder.latestSnapshot() else { return nil }
     let read = SpanRead()
     Thread { read.finish(Self.spanOnScreen(latest)) }.start()
-    return read.wait(until: Date().addingTimeInterval(budget))
+    while true {
+      if let done = read.wait(until: Date().addingTimeInterval(0.1)) { return done }
+      if stop() { return nil }
+    }
   }
 
   public static func spanOnScreen(_ latest: (snapshot: Snapshot, time: Date)?) -> SweepRange? {
@@ -3438,9 +3452,11 @@ final class SpanRead: @unchecked Sendable {
     done.signal()
   }
 
-  func wait(until deadline: Date) -> SweepRange? {
+  /// The span read, nil inside when it couldn't be; nil when the read isn't done by `deadline`.
+  func wait(until deadline: Date) -> SweepRange?? {
     guard done.wait(timeout: .now() + max(deadline.timeIntervalSinceNow, 0)) == .success else { return nil }
-    return lock.locked { span }
+    done.signal()  // for the next look
+    return .some(lock.locked { span })
   }
 }
 

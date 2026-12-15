@@ -229,6 +229,14 @@ Nothing is lost when the Mac is busy or slow. It may come later.
 - A value typed for the tinySA's keypad stays when an earlier click shows late on the keypad's line.
 - A program that feeds the window its pictures keeps making them while the app is busy, and when it leaves out a click
   that came too late to type on the tinySA, the window says so.
+- **Custom Span** and **Save Current Span** wait for the span on the screen to be read, and the window says it's
+  reading. Up to 1.7 they gave up after 2 seconds, and Save Current Span saved nothing.
+- Replay shows every frame, however long the window is held up.
+- A clean start's recording waits for the cleared picture, so the GIF never begins with the traces from before.
+- MCP's `status` waits for the app's answer, and says the app didn't answer rather than that it isn't open.
+- `--show`, sessions and MCP wait for the window as long as the app is opening, and say it's still opening.
+- Control-C on a `record` with its own span stops and saves it when the app was slow to say what it supports.
+- The `analyzer.back` event waits for the span to be read rather than leaving it out.
 
 ### Fixes
 

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import TinySAKit
 
@@ -982,7 +983,7 @@ enum CommandLineTool {
           var watch = PictureWatch()
           while !interrupted.isSet, !ending.isSet {
             if let watchID { for event in automation.events(for: watchID) { out.line(numbering.next(event)) } }
-            if let event = watch.event(session.status, newest: session.pictureCame, span: { automation.spanOnScreenNow() }) {
+            if let event = watch.event(session.status, newest: session.pictureCame, span: { automation.spanOnScreenNow(stop: { interrupted.isSet || ending.isSet }) }) {
               out.line(numbering.next(event))
             }
             Thread.sleep(forTimeInterval: 0.1)
@@ -1341,12 +1342,28 @@ enum CommandLineTool {
     } catch {
       return .failure(WindowFailure(message: "Couldn't open tinySA Screen's window. \(error.localizedDescription)"))
     }
-    let deadline = Date().addingTimeInterval(20)
-    while Date() < deadline {
+    // Waited for as long as the app is running, however long a busy Mac (or the first start after an update) takes
+    // to open it: up to 1.7, 20 s, and the caller failed while the app went on opening. Said once it takes a while.
+    let started = Date()
+    var said = false
+    var seenRunning = false
+    while true {
       if (try? ControlClient.send(ControlRequest(command: "status"), timeout: 3, quiet: nil)) != nil { return .success(true) }
+      // The app itself: by its bundle's ID (`open` ends as it hands it over), or the program started here.
+      let running =
+        bundle.bundleIdentifier.map { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty }
+        ?? launcher.isRunning
+      seenRunning = seenRunning || running
+      // Gone once it ran, or never seen running in half a minute (`open` hands it to macOS, which may take a moment).
+      if !running, seenRunning || Date().timeIntervalSince(started) > 30 {
+        return .failure(WindowFailure(message: "tinySA Screen quit as its window was opening."))
+      }
+      if !said, Date().timeIntervalSince(started) > 10 {
+        said = true
+        FileHandle.standardError.write(Data("tinysa-screen: tinySA Screen is still opening.\n".utf8))
+      }
       Thread.sleep(forTimeInterval: 0.25)
     }
-    return .failure(WindowFailure(message: "tinySA Screen's window didn't open within 20 seconds."))
   }
 
   /// How long to wait for the open app's answer: the request's own time, and the analyzer's for each command.
@@ -1372,7 +1389,10 @@ enum CommandLineTool {
     defer { withExtendedLifetime(signals) {} }
     // Starting clean, it waits for a quiet spell first, in the app: whether it has begun isn't known here.
     if request.cleanStart == true { signals?.mayNotHaveBegun(true) }
-    if let signals, let app = try? ControlClient.send(ControlRequest(command: "version"), timeout: 3, quiet: nil) {
+    // Whether the open app stops a recording at Control-C: asked first, its answer waited for as any request's (up to
+    // 1.7, 3 s, and a busy Mac's late answer made the first Control-C quit with no reply instead of stopping and saving).
+    let asked = ControlRequest(command: "version")
+    if let signals, let app = try? ControlClient.send(asked, timeout: answerTime(asked)), app.ok {
       if app.features?.contains("record-stop-line") == true { signals.stopIsRead(here: false) }
       warnIfOtherCopy(app)
     }

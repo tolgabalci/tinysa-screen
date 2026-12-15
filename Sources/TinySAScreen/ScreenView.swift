@@ -776,6 +776,14 @@ final class ScreenView: NSView {
     flashTimer = timer
   }
 
+  /// `note`, flashed, taken away now if it still shows (a wait it said is over).
+  func unflash(_ note: String) {
+    guard flashNote == note else { return }
+    flashTimer?.invalidate()
+    flashNote = nil
+    updateNote()
+  }
+
   /// A note that stays until it's taken back (nil), or for `seconds`, shown while the picture is live and no other
   /// note is, with a button (`fix`) that puts right what it says. Said by VoiceOver as it comes.
   func advise(_ note: String?, fix: String? = nil, for seconds: TimeInterval? = nil, _ action: (() -> Void)? = nil) {

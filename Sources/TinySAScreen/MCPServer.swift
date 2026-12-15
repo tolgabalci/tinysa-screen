@@ -754,6 +754,7 @@ final class MCPServer: @unchecked Sendable {
     switch name {
     case "status":
       let reply = statusReply()
+      guard reply.ok else { return failed(reply) }  // open, but it didn't answer
       var text = CommandLineTool.describe(reply, command: "status")
       if reply.app != true {  // this server never takes the analyzer itself: it opens the app
         text = "tinySA Screen isn't open. Tools that need the analyzer open it without taking the focus.\n"
@@ -1109,8 +1110,12 @@ final class MCPServer: @unchecked Sendable {
 
   // MARK: The session
 
+  /// The open app's status, waited for as any other request is (a busy Mac answers late), or what can be known without
+  /// it when it isn't open. An app that's open and doesn't answer gives a failure that says so: up to 1.7 an answer
+  /// over 5 s late was taken for the app not being open.
   private func statusReply() -> ControlReply {
-    if let reply = try? ControlClient.send(ControlRequest(command: "status"), timeout: 5, quiet: nil) { return reply }
+    let request = ControlRequest(command: "status")
+    if let reply = try? ControlClient.send(request, timeout: CommandLineTool.answerTime(request)) { return reply }
     // The app not open: what can be known without opening the analyzer (its USB port stays as it is).
     let automation = Automation(session: Session(), isApp: false, version: CommandLineTool.version, build: CommandLineTool.build)
     return automation.handle(ControlRequest(command: "status"))
