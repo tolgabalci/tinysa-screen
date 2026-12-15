@@ -219,7 +219,15 @@ final class LabelWashWindowTests: XCTestCase {
     overlay.noteLabels(both, continuing: false, at: start)
     overlay.show(both, in: before, scale: 2, contentsScale: 2)
     XCTAssertEqual(words().count, 2)
-    for r in words() { XCTAssertTrue(before.insetBy(dx: -1, dy: -1).contains(r), "\(r) inside \(before)") }
+    // Labels of peaks at the graph's top go in the room above the picture the view gives (`LabelRoom`), never past
+    // the view's edge, where they'd be cut off.
+    func room(_ picture: CGRect) -> CGRect {
+      CGRect(x: picture.minX, y: picture.minY, width: picture.width, height: parent.bounds.maxY - picture.minY)
+    }
+    for r in words() {
+      XCTAssertTrue(room(before).insetBy(dx: -1, dy: -1).contains(r), "\(r) inside \(before) and the room above it")
+      XCTAssertTrue(parent.bounds.contains(r), "\(r) inside the view \(parent.bounds)")
+    }
     // Peak 2's label leaves, waiting for its sound, and the window changes size: the picture smaller, lower and
     // further in.
     let one = atTop(state([(1, 100, -500)]))
@@ -228,8 +236,40 @@ final class LabelWashWindowTests: XCTestCase {
     overlay.show(one, in: after, scale: 1.5, contentsScale: 2)
     let drawn = words()
     XCTAssertEqual(drawn.count, 2, "the one leaving drawn too")
-    for r in drawn { XCTAssertTrue(after.insetBy(dx: -1, dy: -1).contains(r), "\(r) inside \(after)") }
+    for r in drawn {
+      XCTAssertTrue(room(after).insetBy(dx: -1, dy: -1).contains(r), "\(r) inside \(after) and the room above it")
+      XCTAssertTrue(parent.bounds.contains(r), "\(r) inside the view \(parent.bounds)")
+    }
     XCTAssertEqual(overlay.keptPeaks, 1, "its peak kept in the line")
+  }
+
+  /// With the picture filling the view, no room above it: the labels of peaks at the graph's top stay inside the
+  /// picture, never cut off at the view's edge.
+  func testLabelsStayInTheViewWithNoRoomAboveThePicture() throws {
+    let parent = CALayer()
+    parent.frame = CGRect(x: 0, y: 0, width: 960, height: 580)
+    let overlay = PeakOverlay()
+    overlay.readouts = .labels
+    parent.addSublayer(overlay.layer)
+    var top = state([(1, 100, -500), (2, 300, -400)])
+    for k in top.peaks.indices {
+      let column = top.peaks[k].column
+      for d in -6...6 { top.rows[column - 30 + d] = 4 + abs(d) * 8 }
+      top.peaks[k].row = 4
+      top.peaks[k].level = top.scale?.level(atRow: 4)
+    }
+    overlay.noteLabels(top, continuing: false, at: start)
+    overlay.show(top, in: parent.bounds, scale: 2, contentsScale: 2)
+    var found: [CGRect] = []
+    func look(_ layer: CALayer) {
+      if let text = layer as? CATextLayer, ((text.string as? NSAttributedString)?.string ?? "").contains("MHz") {
+        found.append(text.convert(text.bounds, to: overlay.layer))
+      }
+      layer.sublayers?.forEach(look)
+    }
+    look(overlay.layer)
+    XCTAssertEqual(found.count, 2)
+    for r in found { XCTAssertTrue(parent.bounds.insetBy(dx: -0.5, dy: -0.5).contains(r), "\(r) inside \(parent.bounds)") }
   }
 
   /// A label leaving over a new peak's top gives way: no label of that peak could keep clear of it. It fades out in
