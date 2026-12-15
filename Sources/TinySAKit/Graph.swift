@@ -389,8 +389,9 @@ public struct Graph: Equatable, Sendable {
   /// left, where the reference level, the unit and the decibels a division are written (the first three lines,
   /// whatever their colour: green set by hand, white on AUTO). The levels at the graph's right edge, which
   /// `labelPrint` goes by, are under the menu. The same before the menu opens and while it's open means the labels
-  /// haven't changed.
-  public func sidePrint(on screen: Snapshot, upTo edge: Int) -> Int {
+  /// haven't changed. Nil where nothing is written there (a picture with no panel), which says nothing.
+  public func sidePrint(on screen: Snapshot, upTo edge: Int) -> Int? {
+    var read = 0
     var hash: UInt64 = 0xcbf2_9ce4_8422_2325
     func combine(_ value: Int) {
       var v = UInt64(bitPattern: Int64(value))
@@ -404,15 +405,19 @@ public struct Graph: Equatable, Sendable {
     for y in max(span.minY, screen.height - 9)..<span.maxY {
       for x in span.minX..<min(span.maxX, edge) where Self.isLabel(screen.pixels[y * screen.width + x]) {
         combine(x &* 31 &+ y)
+        read += 1
       }
     }
     for y in 0..<min(46, screen.height) {
       for x in 0..<max(0, min(left - 2, screen.width)) {
         let (r, g, b) = screen.rgb(x: x, y: y)
-        if r > 150 || g > 150 || b > 150 { combine(-(x &* 31 &+ y) - 1) }
+        if r > 150 || g > 150 || b > 150 {
+          combine(-(x &* 31 &+ y) - 1)
+          read += 1
+        }
       }
     }
-    return Int(bitPattern: UInt(hash))
+    return read > 0 ? Int(bitPattern: UInt(hash)) : nil
   }
 
   /// A label's pixel: white (the span) or light grey (the levels), not the darker grid or a trace's colour.
