@@ -159,6 +159,10 @@ public enum AnalyzerSetup {
     /// Trace 1 frozen (TRACE › FREEZE): the console can't read it, so it's told from the window's pictures
     /// (`FreezeWatch`) or from `trace 1 freeze on|off` sent; nil when neither has told.
     public var traceOneFrozen: Bool?
+    /// FREQUENCY › SHIFT FREQ: how far the screen's frequencies are moved from the span swept, in hertz (+10 MHz shows
+    /// 902–928 MHz as 912–938 MHz). The console gives the span unshifted, so it's told from the screen's labels against
+    /// `sweep` (`frequencyShift(shown:swept:)`). Nil when not moved, or not known.
+    public var frequencyShift: Int64?
     /// The reference level set by hand by the app's hold (`ReferenceHold`), where the tinySA's AUTO raised it: AUTO all
     /// the same for Ref Level: Auto, so a set-up doesn't undo it.
     public var referenceHeld = false
@@ -187,6 +191,12 @@ public enum AnalyzerSetup {
 
     /// Zero span (CW): start and stop the same.
     public var zeroSpan: Bool? { span.map { $0.start == $0.stop } }
+
+    /// The span as the screen shows it: the span swept moved by SHIFT FREQ's offset.
+    public var shownSpan: SweepRange? {
+      guard let span, let shift = frequencyShift else { return nil }
+      return SweepRange(start: span.start + shift, stop: span.stop + shift, points: span.points)
+    }
 
     /// Trace 1 as the tinySA names it when it isn't live: "off", its CALC button ("MIN HOLD", "AVER 4"), "SUBTRACT" or
     /// "FREEZE". Nil while it's live or not known. Peak hold reads Trace 1, so the window's peaks are off meanwhile.
@@ -625,6 +635,7 @@ public enum AnalyzerSetup {
         if state.zeroSpan == true, let span = state.span {
           found.append(Difference(item: item, now: "The tinySA is in zero span (CW \(Frequency.format(span.start)))"))
         }
+        if let shift = state.frequencyShift { found.append(shiftDifference(shift)) }
       case .reference:
         if state.panel?.manualReference == true, !state.referenceHeld, !state.referenceManaged {
           found.append(Difference(item: item, now: "The reference level is set manually (REF LEVEL isn't AUTO)"))
@@ -664,6 +675,9 @@ public enum AnalyzerSetup {
     for differences: [Difference], state: State, ownMarkers: Bool = false, span lastSpan: SweepRange? = nil,
     toggles: Bool = true, firmware: String? = nil, hidingDecay hidden: Bool = false, keeping kept: Int? = nil
   ) -> [String] {
+    // SHIFT FREQ is left as it is: its button is a toggle that opens a keypad when the shift is off, which `menu` would
+    // close at once with no value (a shift of minus the start frequency), and the shift is told only from the labels.
+    let differences = differences.filter { !($0.item == .span && $0.now.hasPrefix(shiftedWords)) }
     let items = Set(differences.map(\.item))
     if items.contains(.analyzer) { return ["mode input"] }
     var commands: [String] = []
@@ -699,6 +713,41 @@ public enum AnalyzerSetup {
     }
     if markersOff { commands += AnalyzerMarkers.off }
     return commands
+  }
+
+  // MARK: SHIFT FREQ
+
+  /// How far the span the screen's labels show (`shown`, START and STOP as read) is moved from the span swept (`sweep`):
+  /// the same width moved by one offset, SHIFT FREQ's. Nil when they agree, differ otherwise (labels not read again yet
+  /// after another span), or in zero span, whose labels are times.
+  public static func frequencyShift(shown: (start: Int64, stop: Int64), swept: SweepRange) -> Int64? {
+    guard swept.start != swept.stop, shown.start != shown.stop else { return nil }
+    let low = shown.start - swept.start
+    let high = shown.stop - swept.stop
+    let tolerance = max(1_000, (swept.stop - swept.start) / 1_000)
+    guard abs(low - high) <= tolerance, abs(low) > tolerance else { return nil }
+    return low
+  }
+
+  static let shiftedWords = "The frequencies are shifted"
+
+  /// SHIFT FREQ on, as the setup check lists it: left for the person to turn off on the tinySA (`commands(for:)`).
+  public static func shiftDifference(_ shift: Int64) -> Difference {
+    Difference(
+      item: .span,
+      now: "\(shiftedWords) by \(shiftText(shift)). Turn off FREQUENCY › SHIFT FREQ on the tinySA")
+  }
+
+  /// What a reply with the span says when SHIFT FREQ is on (`status`, `sweep`, MCP's get_span).
+  public static func shiftNote(_ shift: Int64, swept: SweepRange) -> String {
+    let shown = SweepRange(start: swept.start + shift, stop: swept.stop + shift)
+    return "The tinySA's frequencies are shifted by \(shiftText(shift)) with FREQUENCY › SHIFT FREQ, so its screen, "
+      + "labels and peaks show \(shown.label)."
+  }
+
+  /// A shift with its sign: "+10 MHz", "−1.5 MHz".
+  public static func shiftText(_ shift: Int64) -> String {
+    (shift < 0 ? "\u{2212}" : "+") + Frequency.format(abs(shift))
   }
 
   // MARK: MULTI BAND's button

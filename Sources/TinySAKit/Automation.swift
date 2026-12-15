@@ -2900,6 +2900,7 @@ public final class Automation: @unchecked Sendable {
     case .success(let change):
       var reply = ControlReply(ok: true)
       reply.source = session.status.source
+      reply.shift = setup.state.frequencyShift
       if target != nil {
         reply.sweep = change.after
         reply.previousSweep = change.before
@@ -3240,7 +3241,8 @@ public final class Automation: @unchecked Sendable {
     }
     if let read = session.spanRead {
       reply.span = SpanStatus(
-        start: read.span.start, stop: read.span.stop, points: read.span.points, from: "sweep", t: Self.seconds(read.at))
+        start: read.span.start, stop: read.span.stop, points: read.span.points, from: "sweep", t: Self.seconds(read.at),
+        shift: setup.state.frequencyShift)
     } else if let latest = session.recorder.latestSnapshot(), let held = windowPeaks?(), let scale = held.scale {
       reply.span = SpanStatus(start: scale.start, stop: scale.stop, points: nil, from: "labels", t: Self.seconds(latest.time))
     }

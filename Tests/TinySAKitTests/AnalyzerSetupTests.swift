@@ -43,6 +43,30 @@ final class AnalyzerSetupTests: XCTestCase {
       "Trace 1 is off on the tinySA, and peaks need it live. Turn on TRACE › TRACE 1 › ENABLE.")
   }
 
+  /// SHIFT FREQ, told from the labels against `sweep` (a tinySA Ultra+ on v1.4-345 shifted by +10 MHz: `sweep` said
+  /// 902–928 MHz, the screen 912–938 MHz, and the setup check said "as recommended"). Listed for the person to turn
+  /// off, never pressed.
+  func testAFrequencyShiftIsToldAndLeftToThePerson() throws {
+    let swept = SweepRange(start: 902_000_000, stop: 928_000_000, points: 450)
+    XCTAssertEqual(AnalyzerSetup.frequencyShift(shown: (912_000_000, 938_000_000), swept: swept), 10_000_000)
+    XCTAssertNil(AnalyzerSetup.frequencyShift(shown: (902_000_000, 928_000_000), swept: swept), "not shifted")
+    XCTAssertNil(AnalyzerSetup.frequencyShift(shown: (0, 900_000_000), swept: swept), "labels of another span")
+    XCTAssertNil(
+      AnalyzerSetup.frequencyShift(shown: (0, 1), swept: SweepRange(start: 915_000_000, stop: 915_000_000)), "zero span")
+    var state = AnalyzerSetup.State(span: swept)
+    state.frequencyShift = 10_000_000
+    XCTAssertEqual(state.shownSpan, SweepRange(start: 912_000_000, stop: 938_000_000, points: 450))
+    let found = AnalyzerSetup.differences(state, items: [.span])
+    XCTAssertEqual(
+      found.map(\.now),
+      ["The frequencies are shifted by +10 MHz. Turn off FREQUENCY › SHIFT FREQ on the tinySA"])
+    XCTAssertEqual(AnalyzerSetup.commands(for: found, state: state), [], "SHIFT FREQ isn't pressed")
+    XCTAssertEqual(
+      AnalyzerSetup.shiftNote(10_000_000, swept: swept),
+      "The tinySA's frequencies are shifted by +10 MHz with FREQUENCY › SHIFT FREQ, so its screen, labels and peaks "
+        + "show \(SweepRange(start: 912_000_000, stop: 938_000_000).label).")
+  }
+
   func testTheLeftPanelSaysWhatRunsOnTheRecordedScreens() throws {
     let expected: [(String, AnalyzerSetup.Panel)] = [
       ("screen-measure-oip3.png", .init(measurement: "OIP3")),

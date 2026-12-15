@@ -698,6 +698,10 @@ they do here:
 
 - Scale (1 or 2 dB a division), fewer sweep points, DISPLAY › DRAW LINE, EXT GAIN: the screen's labels and levels are
   read as shown, so peaks follow them.
+- FREQUENCY › SHIFT FREQ moves the frequencies the screen shows, as for a converter in front of the tinySA. The
+  labels and peaks follow the screen, while the console's span stays unshifted, so `status`, `sweep` and MCP's
+  `get_span` give the shift (`shift`, in hertz), and the check at launch lists it. Reset leaves it on, since its
+  button opens a keypad when the shift is off. Turn it off on the tinySA.
 - DISPLAY › ROTATE DISPLAY turns only the tinySA's own screen: what it sends is the right way up.
 - DISPLAY › LOCK DISPLAY can't be told from the console or the screen: clicks in the window don't reach the tinySA
   while it's on (DISPLAY › LOCK DISPLAY again unlocks it).

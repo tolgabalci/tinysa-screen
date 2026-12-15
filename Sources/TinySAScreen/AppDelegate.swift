@@ -5443,6 +5443,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if onScreen != spanOnScreenSeen {
       spanOnScreenSeen = onScreen
       bands.spanMayHaveChanged()
+      // SHIFT FREQ, told from the labels against the span swept.
+      if let onScreen { setupKeeper.labelsSeen(start: onScreen.start, stop: onScreen.stop) }
     }
     let shown = Preferences.peakHold && status.instrument != .nanoVNA && !markersInTheWay ? state : nil
     // The list keeps its rows while the peaks are only held back (the hold holding on): not greyed as gone, nor added

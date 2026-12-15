@@ -454,7 +454,8 @@ final class MCPServer: @unchecked Sendable {
         readOnly: true),
       Tool(
         name: "get_span", title: "Get the span",
-        description: "The span the analyzer sweeps: start and stop in hertz, and its points.",
+        description: "The span the analyzer sweeps: start and stop in hertz, and its points. With FREQUENCY › SHIFT "
+          + "FREQ on, shift says how many hertz the screen's frequencies, and the peaks, are moved from it.",
         readOnly: true, idempotent: true),
       Tool(
         name: "peaks", title: "Peaks",
@@ -775,8 +776,13 @@ final class MCPServer: @unchecked Sendable {
     case "get_span":
       let reply = ask(ControlRequest(command: "sweep"), cancelled: cancelled)
       guard reply.ok, let span = reply.sweep else { return failed(reply) }
-      return adding(
-        Self.flat(span), to: result(reply, text: "Sweeping \(span.label)" + (span.points.map { ", \($0) points" } ?? "")))
+      var text = "Sweeping \(span.label)" + (span.points.map { ", \($0) points" } ?? "")
+      var flat = Self.flat(span)
+      if let shift = reply.shift {
+        text += ". " + AnalyzerSetup.shiftNote(shift, swept: span)
+        flat["shift"] = shift
+      }
+      return adding(flat, to: result(reply, text: text))
     case "set_span":
       guard let start = int("start"), let stop = int("stop") else { return error("start and stop: needed", code: "usage") }
       let reply = ask(ControlRequest(command: "sweep", start: Int64(start), stop: Int64(stop)), cancelled: cancelled)

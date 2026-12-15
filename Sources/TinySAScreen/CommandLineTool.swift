@@ -1497,6 +1497,7 @@ enum CommandLineTool {
         let points = now.points.map { " (\($0) points)" } ?? ""
         lines.append(
           "The tinySA sweeps \(now.label)\(points)" + (reply.previousSweep.map { ". It was \($0.label)" } ?? "") + ".")
+        if let shift = reply.shift { lines.append(AnalyzerSetup.shiftNote(shift, swept: now)) }
       }
     case "screenshot":
       lines.append(
@@ -1617,6 +1618,9 @@ enum CommandLineTool {
       }
       if let recordings = reply.recordings, recordings > 0 { lines.append("Recording now: \(recordings).") }
       if let notLive = reply.analyzer?.traceOne { lines.append(AnalyzerSetup.State.traceOneNote(notLive)) }
+      if let span = reply.span, let shift = span.shift {
+        lines.append(AnalyzerSetup.shiftNote(shift, swept: SweepRange(start: span.start, stop: span.stop)))
+      }
       if let held = reply.referenceHeld {
         let clock = DateFormatter()
         clock.dateFormat = "HH:mm:ss"

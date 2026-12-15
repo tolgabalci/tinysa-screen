@@ -96,6 +96,32 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
     if let changed { onChange?(changed) }
   }
 
+  /// The span the screen's labels show, as the window's peak hold last read them (START and STOP).
+  private var labelSpan: (start: Int64, stop: Int64)?
+
+  /// The screen's labels read (the window's peak hold): SHIFT FREQ told from them against the span swept, as the
+  /// console gives it unshifted (`AnalyzerSetup.frequencyShift`).
+  public func labelsSeen(start: Int64, stop: Int64) {
+    let changed = lock.locked { () -> AnalyzerSetup.State? in
+      guard labelSpan.map({ $0.start != start || $0.stop != stop }) ?? true else { return nil }
+      labelSpan = (start, stop)
+      let shift = Self.shift(shown: labelSpan, swept: current.span)
+      guard current.traces != nil, shift != current.frequencyShift else { return nil }
+      current.frequencyShift = shift
+      return current
+    }
+    guard let changed else { return }
+    Self.log.notice(
+      "setup: \(changed.frequencyShift.map { "frequencies shifted by \(AnalyzerSetup.shiftText($0))" } ?? "no frequency shift", privacy: .public), told from the labels"
+    )
+    onChange?(changed)
+  }
+
+  static func shift(shown: (start: Int64, stop: Int64)?, swept: SweepRange?) -> Int64? {
+    guard let shown, let swept else { return nil }
+    return AnalyzerSetup.frequencyShift(shown: shown, swept: swept)
+  }
+
   /// A picture of the graph with nothing over it (no menu, no keypad), drawn at `time`: Trace 1 frozen or not, told
   /// from it and the ones before it (`FreezeWatch`) while Trace 1 should be live and the analyzer sweeps.
   public func traceSeen(_ screen: Snapshot, at time: Date) {
@@ -446,6 +472,8 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
       if state.waterfall == nil { state.waterfall = current.waterfall }
       // The console can't tell a frozen Trace 1: as the pictures (or the commands sent) told it.
       if state.traceOneFrozen == nil { state.traceOneFrozen = current.traceOneFrozen }
+      // SHIFT FREQ, which the console can't tell: the span swept against the one the labels showed.
+      state.frequencyShift = Self.shift(shown: labelSpan, swept: state.span)
       state.referenceHeld = current.referenceHeld  // the app's own hold, not the analyzer's to tell
       state.attenuationHeld = current.attenuationHeld
       state.referenceManaged = managesReference()

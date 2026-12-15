@@ -391,6 +391,9 @@ public struct ControlReply: Codable, Equatable, Sendable {
   /// The span the analyzer sweeps (after a change), and the one before a change.
   public var sweep: SweepRange?
   public var previousSweep: SweepRange?
+  /// FREQUENCY › SHIFT FREQ on: hertz the screen's frequencies are moved from `sweep` (its labels and peaks show
+  /// `sweep` moved by it). Nil when they aren't.
+  public var shift: Int64?
   /// For peaks: the highest, highest first, and how finely the screen resolves them. For a recording with peaks,
   /// every peak its hold had, the hold's period (seconds, 0 for until cleared), and what the peaks were read from
   /// ("screen": the screen's pixels and labels).
@@ -709,6 +712,9 @@ public struct SpanStatus: Codable, Equatable, Sendable {
   public var points: Int?
   public var from: String
   public var t: Double?
+  /// FREQUENCY › SHIFT FREQ on: hertz the screen's frequencies (its labels, peaks) are moved from this span, the one
+  /// swept. Nil when they aren't.
+  public var shift: Int64? = nil
 }
 
 /// A program's request waiting its turn (status): who, and for what ("person", "recording", "holder").
