@@ -96,6 +96,9 @@ enum Fast {
   }
 
   static let steepest = Double(Rules.steepest)
+  /// A side whose cosine to the top is under this leans past `steepest` (with the rules' tolerance, a hair looser, so
+  /// the exact test below still decides every case near the edge).
+  static let leastAlong = cos(steepest + 1e-6)
 
   /// `Rules.leaving`: the middle of the side an arrow to (tx, ty) leaves most squarely, and how far off square.
   @inline(__always)
@@ -107,7 +110,7 @@ enum Fast {
       let length = (dx * dx + dy * dy).squareRoot()
       guard length > 0 else { return }
       let along = (dx * ox + dy * oy) / length
-      guard along > 0 else { return }
+      guard along > 0, along >= leastAlong else { return }
       let angle = acos(min(along, 1))
       guard angle <= steepest + 1e-9 else { return }
       let lean = angle / steepest

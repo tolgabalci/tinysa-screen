@@ -12,7 +12,11 @@ struct Tiers {
   let field: Field
   /// Labels not in the crowd, where they stay.
   let fits: (Field.Cand, Int) -> Bool
-  var kept = 48
+  var kept = Int(ProcessInfo.processInfo.environment["M_TIERS_KEPT"] ?? "") ?? 48
+  var starts = Int(ProcessInfo.processInfo.environment["M_TIERS_STARTS"] ?? "") ?? 6
+  /// Each spot tried, by label, form and place: a state's extension tries the same spots as its neighbours'.
+  var made: [Int64: Field.Cand?] = [:]
+  nonisolated(unsafe) static var debug = false
   var evaluated = 0
 
   struct Partial {
@@ -36,7 +40,7 @@ struct Tiers {
     var best: (cost: Double, spots: [Field.Cand])?
     // Where the nearest tier starts: right by the peaks, a quarter of a label further each try, below and above.
     var found = 0
-    for start in 0..<6 {
+    for start in 0..<starts {
       let below0 = lowest + g.gap * 5 + Double(start) * h / 4
       let above0 = highest - g.gap * 5 - h - Double(start) * h / 4
       var ys: [(y: Double, below: Bool, tier: Int)] = []
@@ -92,8 +96,17 @@ struct Tiers {
             if left >= first { xs.append(left) }
           }
           for x in xs where x >= g.bounds.x0 - 1e-6 && x + w <= g.bounds.x1 + 1e-6 {
-            evaluated += 1
-            guard let c = field.cand(i, forms[v], Box(x: x, y: y, w: w, h: hh)), fits(c, i) else { continue }
+            let key = (Int64(i) << 48) ^ (Int64(forms[v]) << 44) ^ (Int64((x * 4).rounded()) << 22) ^ Int64((y * 4).rounded())
+            let spot: Field.Cand?
+            if let known = made[key] {
+              spot = known
+            } else {
+              evaluated += 1
+              let c = field.cand(i, forms[v], Box(x: x, y: y, w: w, h: hh))
+              spot = c.flatMap { fits($0, i) ? $0 : nil }
+              made[key] = .some(spot)
+            }
+            guard let c = spot else { continue }
             guard partial.spots.allSatisfy({ Field.apart(c, $0, g.margin) }) else { continue }
             var grown = partial
             grown.spots.append(c)
@@ -116,7 +129,10 @@ struct Tiers {
           }
         }
       }
-      if next.isEmpty { return nil }
+      if next.isEmpty {
+        if Tiers.debug { print("tiers: no state for label \(i) (\(order.count) of \(k) placed), beam \(beam.count), tiers \(tiers.count)") }
+        return nil
+      }
       // Best first; a state no better than one with every frontier no further right goes.
       next.sort { $0.cost < $1.cost }
       var keep: [Partial] = []

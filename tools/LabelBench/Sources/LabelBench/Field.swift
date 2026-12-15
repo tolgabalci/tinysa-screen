@@ -5,6 +5,13 @@ import Foundation
 /// worked out once a call and only as far as they're needed. Every spot here keeps the hard rules of its own
 /// (`Rules.spot`) and keeps clear of the labels leaving; whether two spots can both be taken is `apart`.
 enum Profile {
+  nonisolated(unsafe) static var section: [String: UInt64] = [:]
+  @inline(__always) static func time<T>(_ name: String, _ body: () -> T) -> T {
+    let t0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+    let r = body()
+    section[name, default: 0] += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - t0
+    return r
+  }
   nonisolated(unsafe) static var evaluated = 0
   nonisolated(unsafe) static var nearLists = 0
   nonisolated(unsafe) static var farLists = 0
@@ -12,12 +19,17 @@ enum Profile {
   nonisolated(unsafe) static var nodes = 0
   nonisolated(unsafe) static var outOfBudget = 0
   nonisolated(unsafe) static var fitsCalls = 0
+  nonisolated(unsafe) static var tiersCalls = 0
+  nonisolated(unsafe) static var tiersFound = 0
+  nonisolated(unsafe) static var tiersMembers = 0
+  nonisolated(unsafe) static var makeRooms = 0
   static var line: String {
-    "profile: spots evaluated \(evaluated), near lists \(nearLists), far lists \(farLists), searches \(searches), nodes \(nodes), out of budget \(outOfBudget), fits \(fitsCalls)"
+    "profile: spots evaluated \(evaluated), near lists \(nearLists), far lists \(farLists), searches \(searches), nodes \(nodes), out of budget \(outOfBudget), fits \(fitsCalls), tiers \(tiersCalls) found \(tiersFound) members \(tiersMembers), make room \(makeRooms)"
   }
 }
 
 final class Field {
+  nonisolated(unsafe) static var farStep = Double(ProcessInfo.processInfo.environment["M_FARSTEP"] ?? "") ?? 1
   struct Cand {
     var box: Box
     /// Its box and arrow together, a margin wider: two candidates whose extents don't meet are apart.
@@ -117,7 +129,7 @@ final class Field {
     let slot = i * 4 + f
     if let made = near[slot] { return made }
     Profile.nearLists += 1
-    var out = generate(i, f, under: .infinity)
+    var out = Profile.time("near") { generate(i, f, under: .infinity) }
     out.sort { $0.cost < $1.cost }
     near[slot] = out
     return out
@@ -216,6 +228,8 @@ final class Field {
   func touchingCands(_ i: Int, _ f: Int) -> [Cand] {
     let slot = i * 4 + f
     if let made = touching[slot] { return made }
+    let t0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+    defer { Profile.section["touching", default: 0] += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - t0 }
     let size = self.size(i, f)
     let (w, h) = (Double(size.width), Double(size.height))
     let (tx, ty) = (ground.tx[i], ground.ty[i])
@@ -253,9 +267,11 @@ final class Field {
     let key = i * 4 + f
     if let made = far[key] { return made }
     Profile.farLists += 1
+    let t0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+    defer { Profile.section["far", default: 0] += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - t0 }
     let size = self.size(i, f)
     let (w, h) = (Double(size.width), Double(size.height))
-    let step = max(2, Double(gap))
+    let step = max(2, Double(gap)) * Field.farStep
     let bx = ground.bounds
     var out: [Cand] = []
     var y = bx.y0

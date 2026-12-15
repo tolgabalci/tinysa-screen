@@ -108,6 +108,8 @@ func wallNow() -> UInt64 { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) }
 /// last layout reused when nothing deciding changed, labels leaving for `fade` seconds where they were, those that
 /// give way gone at once, and a fresh start every `freshEvery` seconds (as the editor's In point).
 struct Player {
+  static let traceForms = ProcessInfo.processInfo.environment["BENCH_FORMS"] != nil
+  static let watch = ProcessInfo.processInfo.environment["BENCH_WATCH"].flatMap(Int.init)
   var fade: Double = 4
   var freshEvery: Double?
   var check = false
@@ -169,7 +171,9 @@ struct Player {
             + t.line.flatMap { $0.flatMap { [$0.x, $0.y] } }
         })
       var placed: [Placed]
+      var wasReused = false
       if let again = memory.reused(key, others: scene.others, gap: gap) {
+        wasReused = true
         placed = again
         tally.reused += 1
       } else {
@@ -188,6 +192,16 @@ struct Player {
         memory.lastPlaced = placed
       }
       let takenNow = leaving.keys.sorted().map { leaving[$0]!.taken }
+      if let watch = Player.watch, let k = scene.peaks.firstIndex(where: { $0.number == watch }) {
+        let p = placed[k]
+        print(String(format: "  #%d t %.1f %@: (%.0f,%.0f %.0fx%.0f) form %d arrow %@ size %.0fx%.0f top (%.0f,%.0f)%@ leaving %d", watch, scene.t, method.name,
+          p.rect.minX, p.rect.minY, p.rect.width, p.rect.height, p.form, p.start == nil ? "no" : "yes", scene.peaks[k].sizes[0].width, scene.peaks[k].sizes[0].height,
+          scene.peaks[k].top.x, scene.peaks[k].top.y, wasReused ? " reused" : "", takenNow.count))
+      }
+      if Player.traceForms {
+        let small = zip(scene.peaks, placed).filter { $0.1.form > 0 }.map { "\($0.0.number):\($0.1.form)" }
+        print(String(format: "  t %.1f %@: %@", scene.t, method.name, small.joined(separator: " ")))
+      }
       if let pictures, let at = pictureAt.first(where: { abs($0 - scene.t) < 0.5 }) {
         let name = "\(recording.name)-\(method.name)-\(String(format: "%.1f", at)).png"
         Picture.save(scene, placed: placed, taken: takenNow, to: pictures.appendingPathComponent(name), title: name)
@@ -195,8 +209,8 @@ struct Player {
         print("picture \(name): bounds \(scene.bounds), gap \(gap), sizes \(sizes.joined(separator: " "))")
       }
       Score.picture(
-        scene, placed: placed, taken: takenNow, gap: gap, margin: margin, check: check, near: near, track: &track,
-        tally: &tally)
+        scene, placed: placed, taken: takenNow, gap: gap, margin: margin, check: check, near: near, reused: wasReused,
+        track: &track, tally: &tally)
       shownBefore = [:]
       for (k, peak) in scene.peaks.enumerated() {
         shownBefore[peak.number] = (

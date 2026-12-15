@@ -24,6 +24,7 @@ let check = flag("--check")
 let noNear = flag("--no-near")
 let detail = flag("--detail")
 let selftest = flag("--selftest")
+let debugTiers = option("--debug-tiers").flatMap(Double.init)
 let jsonOut = option("--json")
 let pictures = option("--pictures").map { URL(fileURLWithPath: $0) }
 let pictureAt = (option("--at") ?? "").split(separator: ",").compactMap { Double($0) }
@@ -49,6 +50,27 @@ func method(_ name: String) -> LayoutMethod {
   }
 }
 
+if let at = debugTiers {
+  Tiers.debug = true
+  for file in files {
+    let recording = try Recording.read(file)
+    guard let scene = recording.scenes.min(by: { abs($0.t - at) < abs($1.t - at) }), scene.since != nil else { continue }
+    let input = LayoutInput(
+      sizes: scene.peaks.map(\.sizes), numbers: scene.peaks.map(\.number), tops: scene.tops, order: scene.order,
+      bounds: scene.bounds, gap: recording.gap, trace: scene.trace, previous: [], previousForms: [], others: scene.others,
+      words: scene.words, taken: [])
+    let field = Field(input)
+    let members = Array(0..<field.n)
+    var tiers = Tiers(field: field, fits: { _, _ in true })
+    let found = tiers.run(members, forms: members.map { _ in 0 })
+    print("tiers at \(scene.t): \(found == nil ? "none" : "found"), \(tiers.evaluated) spots tried")
+    if let found {
+      let placed = found.map { Placed(rect: $0.rect, start: $0.start, form: $0.form) }
+      if let pictures { Picture.save(scene, placed: placed, taken: [], to: pictures.appendingPathComponent("tiers-\(at).png"), title: "tiers") }
+    }
+  }
+  exit(0)
+}
 if selftest {
   var ok = true
   for file in files { ok = SelfTest.run(try Recording.read(file)) && ok }
@@ -82,3 +104,4 @@ for key in keys.sorted() {
   print("\(key): \(totals[key]!.line)")
 }
 print(Profile.line)
+for (k, v) in Profile.section.sorted(by: { $0.value > $1.value }) { print(String(format: "  %@: %.0f ms", k, Double(v) / 1e6)) }

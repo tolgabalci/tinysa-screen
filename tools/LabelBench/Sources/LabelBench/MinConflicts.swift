@@ -25,13 +25,25 @@ struct MinConflicts {
     let k = members.count
     guard k > 0, domains.allSatisfy({ !$0.isEmpty }) else { return nil }
     let margin = field.ground.margin
-    var at = start.enumerated().map { $1 >= 0 ? $1 : 0 }
-    // For each member, which others it's in the way of.
+    var at = start
+    // For each member, which others it's in the way of (those not placed yet aside).
     func clashes(_ v: Int, _ a: Int) -> Int {
       let c = domains[v][a]
       var n = 0
-      for u in 0..<k where u != v && !Field.apart(c, domains[u][at[u]], margin) { n += 1 }
+      for u in 0..<k where u != v && at[u] >= 0 && !Field.apart(c, domains[u][at[u]], margin) { n += 1 }
       return n
+    }
+    // Those with no spot yet, the oldest first: the spot in the fewest others' way, the cheapest of those.
+    for v in (0..<k).sorted(by: { field.rank[members[$0]] < field.rank[members[$1]] }) where at[v] < 0 {
+      var best = (n: Int.max, a: 0)
+      for a in domains[v].indices {
+        let n = clashes(v, a)
+        if n < best.n {
+          best = (n, a)
+          if n == 0 { break }
+        }
+      }
+      at[v] = best.a
     }
     var count = (0..<k).map { clashes($0, at[$0]) }
     var tabu = [[Int]](repeating: [], count: k)
@@ -40,7 +52,10 @@ struct MinConflicts {
     let turn = (0..<k).sorted { (ranks[$0], $0) > (ranks[$1], $1) }
     var next = 0
     while made < moves {
-      guard count.contains(where: { $0 > 0 }) else { return at }
+      guard count.contains(where: { $0 > 0 }) else {
+        last = (at, count)
+        return at
+      }
       // The next member in turn that's in a conflict.
       var v = -1
       for step in 0..<k {
@@ -78,6 +93,10 @@ struct MinConflicts {
       }
       count[v] = best.n
     }
+    last = (at, count)
     return count.contains(where: { $0 > 0 }) ? nil : at
   }
+
+  /// Where the members ended and how many others each was in the way of, when the moves ran out.
+  var last: (at: [Int], count: [Int]) = ([], [])
 }

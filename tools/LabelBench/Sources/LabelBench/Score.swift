@@ -6,6 +6,7 @@ struct Track {
   var before: [Int: (rect: CGRect, t: Double)] = [:]
   var out: [Int: (from: CGRect, t: Double)] = [:]
   var numbersBefore = Set<Int>()
+  var why: [Int: String] = [:]
 }
 
 struct Tally {
@@ -40,6 +41,13 @@ struct Tally {
   var movesQuiet = 0
   var outAndBack = 0
   var movedOffClean = 0
+  /// Faults, and labels away while a spot right by the peak was free, on pictures that reused the last layout (the
+  /// window's `LabelMemory.reused`): the reuse rule's, not the method's.
+  var reusedFaults = 0
+  var reusedFarNearFree = 0
+  /// Pictures with a row (4 or more labels side by side at one height, each against the next), and the labels in rows.
+  var rowPictures = 0
+  var rowLabels = 0
 
   mutating func layout(cpu: Double, wall: Double, labels: Int) {
     layouts += 1
@@ -73,6 +81,10 @@ struct Tally {
     movesQuiet += o.movesQuiet
     outAndBack += o.outAndBack
     movedOffClean += o.movedOffClean
+    reusedFaults += o.reusedFaults
+    reusedFarNearFree += o.reusedFarNearFree
+    rowPictures += o.rowPictures
+    rowLabels += o.rowLabels
   }
 
   var faults: Int { overlap + crossing + behind + overLeaving + badSpot + missing }
@@ -85,6 +97,8 @@ struct Tally {
       "overLeaving": overLeaving, "badSpot": badSpot, "marginOnly": marginOnly, "reach": reach, "arrows": arrows,
       "farWhileNearFree": farWhileNearFree, "farWhileCloseFree": farWhileCloseFree, "moves": moves,
       "movesQuiet": movesQuiet, "outAndBack": outAndBack, "movedOffClean": movedOffClean,
+      "reusedFaults": reusedFaults, "reusedFarNearFree": reusedFarNearFree, "rowPictures": rowPictures,
+      "rowLabels": rowLabels,
     ]
   }
 
@@ -108,10 +122,32 @@ struct Tally {
 }
 
 enum Score {
+  static let traceJumps = ProcessInfo.processInfo.environment["BENCH_JUMPS"] != nil
   static func picture(
     _ scene: Scene, placed: [Placed], taken: [Rules.Taken], gap: CGFloat, margin: CGFloat, check: Bool, near: Bool,
-    track: inout Track, tally: inout Tally
+    reused: Bool = false, track: inout Track, tally: inout Tally
   ) {
+    if reused {
+      // Scored on its own: what the window shows when it reuses a layout.
+      var other = Tally()
+      var t = track
+      picture(scene, placed: placed, taken: taken, gap: gap, margin: margin, check: false, near: near, track: &t, tally: &other)
+      tally.reusedFaults += other.faults
+      tally.reusedFarNearFree += other.farWhileNearFree
+      tally.labelPictures += other.labelPictures
+      tally.smaller += other.smaller
+      for k in 0..<4 { tally.smallerByForm[k] += other.smallerByForm[k] }
+      tally.reach += other.reach
+      tally.arrows += other.arrows
+      tally.moves += other.moves
+      tally.movesQuiet += other.movesQuiet
+      tally.outAndBack += other.outAndBack
+      tally.movedOffClean += other.movedOffClean
+      tally.rowPictures += other.rowPictures
+      tally.rowLabels += other.rowLabels
+      track = t
+      return
+    }
     let tops = scene.tops
     let n = scene.peaks.count
     let line = Rules.Line(scene.trace, within: scene.bounds, words: scene.words)
@@ -253,6 +289,30 @@ enum Score {
         if found { tally.smallerHadWhole += 1 }
       }
     }
+    // Rows: 4 or more labels side by side at one height, each against the next.
+    do {
+      let byHeight = Dictionary(grouping: placed.indices.filter { placed[$0].rect != .zero }) {
+        Int((placed[$0].rect.minY * 2).rounded())
+      }
+      var inRows = 0
+      for (_, members) in byHeight where members.count >= 4 {
+        let across = members.sorted { placed[$0].rect.minX < placed[$1].rect.minX }
+        var run = 1
+        for (a, b) in zip(across, across.dropFirst()) {
+          if placed[b].rect.minX - placed[a].rect.maxX <= gap {
+            run += 1
+          } else {
+            if run >= 4 { inRows += run }
+            run = 1
+          }
+        }
+        if run >= 4 { inRows += run }
+      }
+      if inRows > 0 {
+        tally.rowPictures += 1
+        tally.rowLabels += inRows
+      }
+    }
     // Moves: more than its height from where it was the picture before; quiet with no label new or gone; off a spot
     // still clean; out and back within 2 s.
     let numbers = scene.peaks.map(\.number)
@@ -262,6 +322,9 @@ enum Score {
       if let (from, t) = track.out[number] {
         if hypot(rect.midX - from.midX, rect.midY - from.midY) < rect.height / 2 {
           tally.outAndBack += 1
+          if Score.traceJumps {
+            print(String(format: "  JUMP %d out at %.1f back at %.1f (%@)", number, t, scene.t, track.why[number] ?? ""))
+          }
           track.out[number] = nil
         } else if scene.t - t > 2 {
           track.out[number] = nil
@@ -278,6 +341,11 @@ enum Score {
           }
         }
         track.out[number] = (was.rect, scene.t)
+        if Score.traceJumps {
+          let came = Set(numbers).subtracting(track.numbersBefore).sorted()
+          let went = track.numbersBefore.subtracting(numbers).sorted()
+          track.why[number] = "came \(came) went \(went) leaving \(taken.count)"
+        }
       }
       track.before[number] = (rect, scene.t)
     }

@@ -15,7 +15,17 @@ final class Solver2: LayoutMethod {
   var stats = (searches: 0, nodes: 0, out: 0, failed: 0)
 
   enum Engine { case exact, local }
+  var global = false
   var useTiers = ProcessInfo.processInfo.environment["M_NO_TIERS"] == nil
+  var cellsX = Int(ProcessInfo.processInfo.environment["M_CELLX"] ?? "") ?? 6
+  var cellsY = Int(ProcessInfo.processInfo.environment["M_CELLY"] ?? "") ?? 4
+  var moveGain = Double(ProcessInfo.processInfo.environment["M_GAIN"] ?? "") ?? 80
+  /// Labels kept at their spot of last time this call.
+  var keptNow = Set<Int>()
+  var aboveShare = Int(ProcessInfo.processInfo.environment["M_ABOVE"] ?? "") ?? 40
+  var besideShare = Int(ProcessInfo.processInfo.environment["M_BESIDE"] ?? "") ?? 16
+  var belowShare = Int(ProcessInfo.processInfo.environment["M_BELOW"] ?? "") ?? 40
+  var farShare = Int(ProcessInfo.processInfo.environment["M_FAR"] ?? "") ?? 24
   /// Crowds whose tiers were tried in a call (by their members and the labels outside them): not tried again.
   var tiersTried = Set<[Int]>()
   let engine: Engine
@@ -41,7 +51,7 @@ final class Solver2: LayoutMethod {
     // Labels came or went (or began or stopped leaving): the room changed, so labels drawn smaller search again for
     // room to grow. Otherwise only a clean spot with the others where they are is looked for.
     let event = Set(input.numbers) != last.numbers || input.taken.count != last.leaving
-    run(&s, event: event)
+    if global { runGlobal(&s, event: event) } else { run(&s, event: event) }
     last = (
       Set(input.numbers), input.taken.count,
       Dictionary(uniqueKeysWithValues: zip(input.numbers, (0..<field.n).map { s.placed[$0]?.rect ?? .zero }))
@@ -63,20 +73,106 @@ final class Solver2: LayoutMethod {
     return LayoutOutput(placed: placed, gone: gone)
   }
 
+  /// M6: the labels that need a spot (and those around them) laid out together by min-conflicts, whole first; while
+  /// some are still in each other's way when the moves run out, the newest of those takes its next form and the
+  /// search goes on from there. Then growth and the better spots, as M4.
+  func runGlobal(_ s: inout State, event: Bool) {
+    let field = s.field
+    let n = field.n
+    let prevForms = (0..<n).map { i in i < field.input.previousForms.count ? field.input.previousForms[i] : nil }
+    keptNow = []
+    for i in field.order {
+      guard let f = prevForms[i], let k = field.kept(i, f), s.fits(k, i) else { continue }
+      s.placed[i] = k
+      keptNow.insert(i)
+    }
+    let needy = field.order.filter { s.placed[$0] == nil }
+    var fresh = Set(needy)
+    if !needy.isEmpty {
+      // The needy and the labels around them, a ring at a time, twice.
+      var members = needy
+      for _ in 0..<2 {
+        var reach: [Box] = []
+        for m in members { reach += field.nearCands(m, s.placed[m]?.form ?? 0).prefix(48).map(\.ext) }
+        let ring = field.order.filter { j in
+          guard !members.contains(j), let c = s.placed[j] else { return false }
+          return reach.contains { $0.meets(c.ext) }
+        }
+        if ring.isEmpty { break }
+        members += ring
+      }
+      var forms = members.map { s.placed[$0]?.form ?? 0 }
+      var now: [Field.Cand?] = members.map { s.placed[$0] }
+      for m in members { s.placed[m] = nil }
+      let staying = s
+      var rounds = 0
+      while true {
+        rounds += 1
+        let domains = members.indices.map { k in domain(members[k], forms[k], staying, including: now[k]) }
+        if let empty = domains.firstIndex(where: { $0.isEmpty }) {
+          // No spot at all in this form with the labels outside: a form smaller, or out of the search.
+          if forms[empty] < 3 {
+            forms[empty] += 1
+            now[empty] = nil
+            continue
+          }
+          members.remove(at: empty)
+          forms.remove(at: empty)
+          now.remove(at: empty)
+          if members.isEmpty { break }
+          continue
+        }
+        let start = members.indices.map { k in now[k].flatMap { c in domains[k].firstIndex { $0.box == c.box } } ?? -1 }
+        var local = MinConflicts(field: field, members: members, domains: domains, moves: moves * members.count)
+        let found = local.run(start: start)
+        Profile.searches += 1
+        Profile.nodes += local.made
+        if let at = found {
+          for (k, m) in members.enumerated() { s.placed[m] = domains[k][at[k]] }
+          break
+        }
+        // The newest of those still in another's way takes its next form; the rest start where they ended.
+        let (at, count) = local.last
+        for k in members.indices { now[k] = domains[k][at[k]] }
+        let shrinking = members.indices.filter { count[$0] > 0 && forms[$0] < 3 }
+          .max { field.rank[members[$0]] < field.rank[members[$1]] }
+        guard let k = shrinking else {
+          // All in a conflict at their smallest: place what's clean, the rest by making room.
+          for (k, m) in members.enumerated() where count[k] == 0 { s.placed[m] = now[k] }
+          break
+        }
+        forms[k] += 1
+        now[k] = nil
+        fresh.insert(members[k])
+      }
+      for i in field.order where s.placed[i] == nil { _ = makeRoom(i, &s) }
+    }
+    grow(&s, event: event, fresh: fresh)
+    improveSpots(&s)
+  }
+
   func run(_ s: inout State, event: Bool = true) {
     let field = s.field
     let n = field.n
     let prevForms = (0..<n).map { i in i < field.input.previousForms.count ? field.input.previousForms[i] : nil }
     // Every label whose spot of last time is still clean stays, in its form of last time, the oldest first.
+    keptNow = []
     for i in field.order {
       guard let f = prevForms[i], let k = field.kept(i, f), s.fits(k, i) else { continue }
       s.placed[i] = k
+      keptNow.insert(i)
     }
     var fresh = Set<Int>()
     for i in field.order where s.placed[i] == nil {
       fresh.insert(i)
       place(i, &s)
     }
+    Profile.time("grow") { grow(&s, event: event, fresh: fresh) }
+    Profile.time("improve") { improveSpots(&s) }
+  }
+
+  func grow(_ s: inout State, event: Bool, fresh: Set<Int>) {
+    let field = s.field
     // Every label smaller grows where it can: a clean spot near its peak with the others where they are, every
     // layout; and when the room changed, or it was placed afresh, anywhere, or with its neighbourhood laid out again.
     var grew = true
@@ -123,6 +219,10 @@ final class Solver2: LayoutMethod {
         }
       }
     }
+  }
+
+  func improveSpots(_ s: inout State) {
+    let field = s.field
     // Each label at a better spot with the others where they are: right by its peak where that's clean, or cheaper by
     // more than staying is worth (its kept spot carries that).
     for _ in 0..<2 {
@@ -141,7 +241,10 @@ final class Solver2: LayoutMethod {
             }
           }
         }
-        if let better = home ?? field.nearCands(i, c.form, under: c.cost).first(where: { staying.fits($0, i) && $0.cost < c.cost - 0.01 }) {
+        // Another spot only if better by more than `moveGain` too (a label placed afresh this call needs none): small
+        // gains, taken and given back as the room changes, made labels go out and back.
+        let gain = keptNow.contains(i) ? moveGain : 0
+        if let better = home ?? field.nearCands(i, c.form, under: c.cost - gain).first(where: { staying.fits($0, i) && $0.cost < c.cost - gain - 0.01 }) {
           s.placed[i] = better
           if better.rect != c.rect { moved = true }
         } else {
@@ -210,7 +313,10 @@ final class Solver2: LayoutMethod {
     }
     let staying = s
     var tiers = Tiers(field: field, fits: { staying.fits($0, $1) })
-    let found = tiers.run(members, forms: members.map { _ in 0 })
+    let found = Profile.time("tiers") { tiers.run(members, forms: members.map { _ in 0 }) }
+    Profile.tiersCalls += 1
+    Profile.tiersMembers += members.count
+    if found != nil { Profile.tiersFound += 1 }
     Profile.evaluated += 0
     guard let found else {
       for (m, c) in saved { s.placed[m] = c }
@@ -223,6 +329,7 @@ final class Solver2: LayoutMethod {
   /// Label `i` at its smallest with the labels around it laid out again, a ring at a time, each in its form or a
   /// smaller one: the arrangement with the fewest forms smaller (the newer labels' first), then the cheapest.
   func makeRoom(_ i: Int, _ s: inout State) -> Bool {
+    Profile.makeRooms += 1
     let field = s.field
     var members: [Int] = [i]
     var lastSize = 0
@@ -283,29 +390,58 @@ final class Solver2: LayoutMethod {
   /// Label `i`'s spots for a search: spread over the room (the cheapest in each cell), clean with the labels not in the
   /// search, cheapest first, its place of last time among them.
   func domain(_ i: Int, _ f: Int, _ s: State, including now: Field.Cand? = nil) -> [Field.Cand] {
+    let t0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+    defer { Profile.section["domain (incl. lists)", default: 0] += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - t0 }
     let field = s.field
     let size = field.size(i, f)
-    let cw = max(4, size.width / 6)
-    let ch = max(4, size.height / 4)
-    var cells: [Int64: Field.Cand] = [:]
-    func add(_ c: Field.Cand) {
-      guard s.fits(c, i) else { return }
-      let key =
-        (Int64(((c.rect.minX - field.bounds.minX) / cw).rounded(.down)) << 32)
-        | Int64(((c.rect.minY - field.bounds.minY) / ch).rounded(.down) + 1_000_000)
-      if let had = cells[key], had.cost <= c.cost { return }
-      cells[key] = c
+    let (w, h) = (Double(size.width), Double(size.height))
+    let cw = max(4, w / Double(cellsX))
+    let ch = max(4, h / Double(cellsY))
+    let ty = field.ground.ty[i]
+    let g = field.ground.gap
+    let (bx, by) = (field.ground.bounds.x0, field.ground.bounds.y0)
+    // Four families, each with its share of cells: above, beside, below, and anywhere else in the graph (coarser
+    // cells). A crowd's whole labels are often only deep below or far off, which the cheapest spots alone never reach.
+    // The lists are cheapest first, so a cell's first clean spot is its cheapest, and a family is done once its share
+    // of cells is filled.
+    var taken: [Set<Int64>] = [[], [], [], []]
+    var out: [Field.Cand] = []
+    let shares = [aboveShare, besideShare, belowShare, farShare]
+    @inline(__always) func family(_ c: Field.Cand) -> Int {
+      if c.box.y1 <= ty - g + 0.5 { return 0 }
+      if c.box.y0 >= ty + g - 0.5 { return 2 }
+      return 1
     }
-    if let k = field.kept(i, f) { add(k) }
-    for c in field.nearCands(i, f) { add(c) }
-    if cells.count < domainSize / 2 {
-      for c in field.farCands(i, f) { add(c) }
+    @inline(__always) func key(_ c: Field.Cand, _ sx: Double, _ sy: Double) -> Int64 {
+      (Int64(((c.box.x0 - bx) / sx).rounded(.down)) << 32) | Int64(((c.box.y0 - by) / sy).rounded(.down) + 1_000_000)
     }
-    var out = Array(cells.values)
+    var full = 0
+    for c in field.nearCands(i, f) {
+      let fam = family(c)
+      guard taken[fam].count < shares[fam] else { continue }
+      let k = key(c, cw, ch)
+      guard !taken[fam].contains(k), s.fits(c, i) else { continue }
+      taken[fam].insert(k)
+      out.append(c)
+      if taken[fam].count == shares[fam] {
+        full += 1
+        if full == 3 { break }
+      }
+    }
+    if farShare > 0 {
+      let boxes = Set(out.map { (Int64($0.box.x0 * 4) << 32) ^ Int64($0.box.y0 * 4) })
+      for c in field.farCands(i, f) {
+        guard taken[3].count < farShare else { break }
+        let k = key(c, w / 2, h / 2)
+        guard !taken[3].contains(k), s.fits(c, i) else { continue }
+        taken[3].insert(k)
+        if !boxes.contains((Int64(c.box.x0 * 4) << 32) ^ Int64(c.box.y0 * 4)) { out.append(c) }
+      }
+    }
     out.sort { $0.cost < $1.cost }
-    if out.count > domainSize { out.removeLast(out.count - domainSize) }
+    if out.count > 128 { out.removeLast(out.count - 128) }
     if let now, now.form == f, s.fits(now, i), !out.contains(where: { $0.box == now.box }) {
-      if out.count >= domainSize { out.removeLast() }
+      if out.count >= 128 { out.removeLast() }
       let at = out.firstIndex { $0.cost > now.cost } ?? out.count
       out.insert(now, at: at)
     }
@@ -397,7 +533,7 @@ final class Solver2: LayoutMethod {
     }
     var search = Search(field: s.field, members: members, domains: domains, budget: budget)
     search.improve = improve
-    let found = search.run()
+    let found = Profile.time("search") { search.run() }
     stats.nodes += search.nodes
     Profile.searches += 1
     Profile.nodes += search.nodes
