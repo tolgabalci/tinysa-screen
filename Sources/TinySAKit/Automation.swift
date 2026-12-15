@@ -2627,8 +2627,18 @@ public final class Automation: @unchecked Sendable {
     // Trace 1 not live (MIN HOLD, an average, SUBTRACT, FREEZE, off): the window holds no peaks, and none are made
     // over its frames here, which would be the other trace's. The window's own, from before it changed, are kept.
     let notLive = setup.state.traceOneNotLive
+    // The tinySA's own markers, as a screenshot goes by them: with Peaks › tinySA Markers, or shown on the latest
+    // picture live over USB, the window holds no peaks, and none are made over its frames here (a capture labelled a
+    // peak beside marker 1 after LOAD DEFAULTS turned it on, as its screenshot drew none).
+    let markers =
+      ownMarkersChosen()
+      || (session.status.feeder == nil
+        && clip.frames.last?.snapshot().map { AnalyzerMarkers.shown(on: $0, menuOpen: ScreenState.of($0) == .menu) }
+          == true)
     if request.peaks ?? true, session.status.instrument != .nanoVNA, let notLive, !clip.hasPeaks {
       held = HeldPeaks(clip: clip, notes: [AnalyzerSetup.State.traceOneNote(notLive)])
+    } else if request.peaks ?? true, session.status.instrument != .nanoVNA, markers, !clip.hasPeaks {
+      held = HeldPeaks(clip: clip, notes: ["The tinySA's own markers are on, so the GIF has no peaks."])
     } else if request.peaks ?? true, session.status.instrument != .nanoVNA {
       let over = peaksOver(clip, request: request, cancelled: cancelled)
       clip = over.clip

@@ -196,6 +196,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - A screen a program opens on the tinySA, such as the signal generator's form, shows in the window within seconds.
 - The command line says why there are no peaks with levels in Vrms, Vpp, W or RAW, and points a stuck `menu` to
   `tinysa-screen escape`.
+- A capture draws no peaks of its own over the tinySA's own markers, as a screenshot doesn't.
 - `status` and `capture` say when Trace 1 isn't live, as in MIN HOLD, an average, SUBTRACT or FREEZE, and where to set
   it back on the tinySA (`traceOne`). A capture then makes no peaks from another trace's levels.
 - The docs say when a clean start's recording begins and how a program reads every counted sweep
