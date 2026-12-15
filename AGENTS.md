@@ -157,6 +157,22 @@ put a window on the screen and never open a USB port. A feature or a bug is chec
 - The other demos (`TINYSA_SCREEN_EDITOR_DEMO`, `TINYSA_SCREEN_RECORD_DEMO`, `TINYSA_SCREEN_WINDOW_DEMO`,
   `TINYSA_SCREEN_SPAN_DEMO`) open real windows.
 
+## The README's pictures
+
+- The pictures in `docs/images` are for the README and the guide on GitHub. The app never includes them.
+- Take each one from a real moment with peaks on the screen, at the window's own size (scale 1), in Liquid Glass (Dark)
+  with Theme Color Orange unless the picture is of another theme or colour. Glass can only be pictured on the screen, so
+  the window's pictures are screen captures. The editor's GIFs and Custom Span come from the showcase.
+- The hero is a GIF of a real recording, `tinysa-screen record` at `--speed 20` with the peaks labeled, under the
+  window's toolbar. Labels may take room above the analyzer's picture, so a GIF can be taller than 960 × 640. Keep a
+  GIF's time strip true. Record or capture the stretch you show instead of cutting it from a longer GIF.
+- Before committing a GIF, make it smaller without changing it with `gifsicle -O3 --batch <file>`
+  (`brew install gifsicle`), which only packs each frame better. Check that every frame still decodes the same, for
+  example by comparing `ffmpeg -i <file> -f framemd5 -` before and after. Don't drop frames or use lossy settings. The
+  waterfall's noise changes in every frame, so they save little and blur it. Keep each file under GitHub's 50 MB
+  warning.
+- gifsicle is only for these pictures. The app, its build and its tests never use it.
+
 ## The tinySA's firmware
 
 What follows was read from the firmware's source and checked on a tinySA Ultra+ (ZS406) with v1.4-333 and v1.4-345.
