@@ -21,6 +21,19 @@ final class Solver2: LayoutMethod {
   var cellsY = Int(ProcessInfo.processInfo.environment["M_CELLY"] ?? "") ?? 4
   /// Whole-graph spots only for the label a search is for (and members with few near ones).
   var farOnlyFocus = false
+  /// Labels further than 2 heights come to the nearest clean spot within 2 heights (`nearWhereFree`).
+  var bringsNear = false
+  var nearAlways = ProcessInfo.processInfo.environment["M9_NEAR_ALWAYS"] != nil
+  /// Whether labels came, went or began leaving since the last layout (`layout`).
+  var roomChanged = true
+  /// Each label's extent at the last layout, and those left far from their peaks then, by number.
+  var lastExtents: [Int: Box] = [:]
+  var lastFar: [Int: Box] = [:]
+  var lastTops: [Int: CGPoint] = [:]
+  var lastTaken: [CGRect] = []
+  var lastOthers: [CGPoint] = []
+  var lastWords: [CGRect] = []
+  var lastAllTops: [CGPoint] = []
   /// A run of neighbours whole side by side in one row, however far, before a label is drawn smaller (`row`).
   var useRows = false
   var rowAtMost = 12
@@ -47,7 +60,11 @@ final class Solver2: LayoutMethod {
   /// What the last layout had: its peaks' numbers, how many labels were leaving, each label's box by its number.
   var last: (numbers: Set<Int>, leaving: Int, boxes: [Int: CGRect]) = ([], 0, [:])
 
-  func reset() { last = ([], 0, [:]) }
+  func reset() {
+    last = ([], 0, [:])
+    lastExtents = [:]
+    lastFar = [:]
+  }
 
   func layout(_ input: LayoutInput) -> LayoutOutput {
     failed = []
@@ -58,7 +75,21 @@ final class Solver2: LayoutMethod {
     // Labels came or went (or began or stopped leaving): the room changed, so labels drawn smaller search again for
     // room to grow. Otherwise only a clean spot with the others where they are is looked for.
     let event = Set(input.numbers) != last.numbers || input.taken.count != last.leaving
+    roomChanged = event
     if global { runGlobal(&s, event: event) } else { run(&s, event: event) }
+    lastExtents = [:]
+    lastFar = [:]
+    lastTops = Dictionary(zip(input.numbers, input.tops), uniquingKeysWith: { a, _ in a })
+    lastTaken = input.taken.map(\.rect)
+    lastOthers = input.others
+    lastWords = input.words
+    lastAllTops = input.tops
+    for (k, number) in input.numbers.enumerated() where k < field.n {
+      guard let c = s.placed[k] else { continue }
+      lastExtents[number] = c.ext
+      let (tx, ty) = (field.ground.tx[k], field.ground.ty[k])
+      if hypot(max(c.box.x0 - tx, 0, tx - c.box.x1), max(c.box.y0 - ty, 0, ty - c.box.y1)) > 2 * c.box.h { lastFar[number] = c.box }
+    }
     last = (
       Set(input.numbers), input.taken.count,
       Dictionary(uniqueKeysWithValues: zip(input.numbers, (0..<field.n).map { s.placed[$0]?.rect ?? .zero }))
@@ -264,6 +295,7 @@ final class Solver2: LayoutMethod {
       }
       if !moved { break }
     }
+    if bringsNear { nearWhereFree(&s) }
   }
 
   func place(_ i: Int, _ s: inout State) {
@@ -410,6 +442,64 @@ final class Solver2: LayoutMethod {
       }
     }
     return false
+  }
+
+  /// The owner's requirement 2: a label further than 2 of its heights from its peak goes to the nearest spot within 2
+  /// heights where it fits, in its form, with the others where they are: the spots 4 pixels apart, nearest first, so
+  /// the search stops at the first clean one. Only where the room around it changed (labels came or went or moved), or
+  /// it was placed afresh: kept far with nothing changed, it found none last time either.
+  func nearWhereFree(_ s: inout State) {
+    let field = s.field
+    let g = field.ground
+    let numbers = field.input.numbers
+    for i in field.order {
+      guard let c = s.placed[i] else { continue }
+      let (w, h) = (c.box.w, c.box.h)
+      let (tx, ty) = (g.tx[i], g.ty[i])
+      @inline(__always) func reach(_ b: Box) -> Double {
+        hypot(max(b.x0 - tx, 0, tx - b.x1), max(b.y0 - ty, 0, ty - b.y1))
+      }
+      guard reach(c.box) > 2 * h else { continue }
+      // Kept far last time with nothing changed around it: it found no spot then either.
+      let region = Box(x0: tx - 2 * h - w - g.margin, y0: ty - 3 * h - g.margin, x1: tx + 2 * h + w + g.margin, y1: ty + 2 * h + h + g.margin)
+      if !nearAlways, i < numbers.count, let wasFar = lastFar[numbers[i]], wasFar == c.box, !roomChanged,
+        lastTops[numbers[i]] == field.tops[i], lastTaken == field.input.taken.map(\.rect),
+        lastOthers == field.input.others, lastWords == field.input.words, lastAllTops == field.tops
+      {
+        let moved = (0..<field.n).contains { j in
+          guard j != i, j < numbers.count else { return false }
+          let now = s.placed[j]?.ext
+          let then = lastExtents[numbers[j]]
+          if now == then { return false }
+          return (now.map { $0.meets(region) } ?? false) || (then.map { $0.meets(region) } ?? false)
+        }
+        if !moved { continue }
+      }
+      var places: [(d: Double, x: Double, y: Double)] = []
+      var y = max(g.bounds.y0, ty - 3 * h)
+      while y <= min(g.bounds.y1 - h, ty + 2 * h) + 1e-6 {
+        var x = max(g.bounds.x0, tx - 2 * h - w)
+        while x <= min(g.bounds.x1 - w, tx + 2 * h) + 1e-6 {
+          let d = reach(Box(x: x, y: y, w: w, h: h))
+          if d <= 2 * h { places.append((d, x, y)) }
+          x += 4
+        }
+        y += 4
+      }
+      places.sort { $0.d < $1.d }
+      s.placed[i] = nil
+      let staying = s
+      let boxes = (0..<field.n).compactMap { staying.placed[$0]?.box.grown(g.margin) }
+      var found: Field.Cand?
+      for p in places {
+        let b = Box(x: p.x, y: p.y, w: w, h: h)
+        if boxes.contains(where: { $0.meets(b) }) { continue }
+        guard let n = field.cand(i, c.form, b), staying.fits(n, i) else { continue }
+        found = n
+        break
+      }
+      s.placed[i] = found ?? c
+    }
   }
 
   /// Label `i` at its smallest with the labels around it laid out again, a ring at a time, each in its form or a

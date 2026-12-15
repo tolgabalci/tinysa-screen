@@ -45,6 +45,13 @@ struct Tally {
   /// window's `LabelMemory.reused`): the reuse rule's, not the method's.
   var reusedFaults = 0
   var reusedFarNearFree = 0
+  /// Labels moved more than their height to a spot further from their peak while their own spot still kept its own
+  /// rules (pushed for another label), and computed layouts that pushed 3 or more (the owner's "shove the crowd").
+  var pushed = 0
+  var shoves = 0
+  /// Labels pressed for room at the top: whose whole label doesn't fit right above the peak under the graph's top, drawn
+  /// smaller or further than 2 heights (the reference level a division up would help: the owner's requirement 5).
+  var pressedAtTop = 0
   /// Pictures with a row (4 or more labels side by side at one height, each against the next), and the labels in rows.
   var rowPictures = 0
   var rowLabels = 0
@@ -85,6 +92,9 @@ struct Tally {
     reusedFarNearFree += o.reusedFarNearFree
     rowPictures += o.rowPictures
     rowLabels += o.rowLabels
+    pushed += o.pushed
+    shoves += o.shoves
+    pressedAtTop += o.pressedAtTop
   }
 
   var faults: Int { overlap + crossing + behind + overLeaving + badSpot + missing }
@@ -98,7 +108,7 @@ struct Tally {
       "farWhileNearFree": farWhileNearFree, "farWhileCloseFree": farWhileCloseFree, "moves": moves,
       "movesQuiet": movesQuiet, "outAndBack": outAndBack, "movedOffClean": movedOffClean,
       "reusedFaults": reusedFaults, "reusedFarNearFree": reusedFarNearFree, "rowPictures": rowPictures,
-      "rowLabels": rowLabels,
+      "rowLabels": rowLabels, "pushed": pushed, "shoves": shoves, "pressedAtTop": pressedAtTop,
     ]
   }
 
@@ -111,7 +121,7 @@ struct Tally {
   var line: String {
     String(
       format:
-        "layouts %d (reused %d) | cpu ms med %.2f p95 %.2f max %.1f | wall max %.1f | faults %d (overlap %d cross %d behind %d leaving %d spot %d missing %d; margin %d) | smaller %d [%d/%d/%d]%@ | reach med %.2f p95 %.2f h, arrows %.0f%% | far-near-free %d, far-close-free %d | moves %d (quiet %d, off-clean %d), out-back %d",
+        "layouts %d (reused %d) | cpu ms med %.2f p95 %.2f max %.1f | wall max %.1f | faults %d (overlap %d cross %d behind %d leaving %d spot %d missing %d; margin %d) | smaller %d [%d/%d/%d]%@ | reach med %.2f p95 %.2f h, arrows %.0f%% | far-near-free %d, far-2h-near-free %d | moves %d (quiet %d, off-clean %d), out-back %d",
       layouts, reused, Self.quantile(cpu, 0.5), Self.quantile(cpu, 0.95), cpu.max() ?? 0, wall.max() ?? 0, faults, overlap,
       crossing, behind, overLeaving, badSpot, missing, marginOnly, smaller, smallerByForm[1], smallerByForm[2],
       smallerByForm[3], smallerChecked > 0 ? " (had whole \(smallerHadWhole)/\(smallerChecked))" : "",
@@ -145,6 +155,7 @@ enum Score {
       tally.movedOffClean += other.movedOffClean
       tally.rowPictures += other.rowPictures
       tally.rowLabels += other.rowLabels
+      tally.pressedAtTop += other.pressedAtTop
       track = t
       return
     }
@@ -253,17 +264,17 @@ enum Score {
           }
           if found { tally.farWhileNearFree += 1 }
         }
-        // Over 2 heights away while a spot within 1 height, of no higher price, was clean, same form.
-        let h0 = scene.peaks[i].sizes[0].height
-        if Rules.reach(p.rect, to: top) > 2 * h0 {
-          let size = p.rect.size
-          let price = Rules.spot(p.rect, for: i, tops: tops, within: scene.bounds, gap: gap, line: line, others: scene.others)?.cost ?? .infinity
+        // The owner's distance fault (requirement 2, as `PeakLabels.nearWhereFree` has it): further than 2 of its heights
+        // from its peak while a spot of its form within 2 heights was clean with the others where they are.
+        let size = p.rect.size
+        let hh = size.height
+        if Rules.reach(p.rect, to: top) > 2 * hh {
           var found = false
-          search: for y in stride(from: top.y - h0 - size.height, through: top.y + h0, by: 4) {
-            for x in stride(from: top.x - h0 - size.width, through: top.x + h0, by: 4) {
-              let rect = CGRect(x: x, y: y, width: size.width, height: size.height)
-              guard Rules.reach(rect, to: top) <= h0 else { continue }
-              if let s = clean(i, rect), s.cost <= price {
+          search: for y in stride(from: max(scene.bounds.minY, top.y - 2 * hh - hh), through: min(scene.bounds.maxY - hh, top.y + 2 * hh), by: 4) {
+            for x in stride(from: max(scene.bounds.minX, top.x - 2 * hh - size.width), through: min(scene.bounds.maxX - size.width, top.x + 2 * hh), by: 4) {
+              let rect = CGRect(x: x, y: y, width: size.width, height: hh)
+              guard Rules.reach(rect, to: top) <= 2 * hh else { continue }
+              if clean(i, rect) != nil {
                 found = true
                 break search
               }
@@ -317,6 +328,16 @@ enum Score {
     // still clean; out and back within 2 s.
     let numbers = scene.peaks.map(\.number)
     let quiet = Set(numbers) == track.numbersBefore
+    var pushedNow = 0
+    defer {
+      tally.pushed += pushedNow
+      if pushedNow >= 3 { tally.shoves += 1 }
+    }
+    for i in 0..<n where placed[i].rect != .zero {
+      let whole = scene.peaks[i].sizes[0]
+      guard tops[i].y - gap - whole.height < scene.bounds.minY else { continue }
+      if placed[i].form > 0 || Rules.reach(placed[i].rect, to: tops[i]) > 2 * placed[i].rect.height { tally.pressedAtTop += 1 }
+    }
     for (i, number) in numbers.enumerated() where placed[i].rect != .zero {
       let rect = placed[i].rect
       if let (from, t) = track.out[number] {
@@ -332,6 +353,12 @@ enum Score {
       }
       if let was = track.before[number], hypot(rect.midX - was.rect.midX, rect.midY - was.rect.midY) > rect.height {
         tally.moves += 1
+        if Rules.reach(rect, to: tops[i]) > Rules.reach(was.rect, to: tops[i]) + rect.height / 2,
+          was.rect.size == rect.size,
+          Rules.spot(was.rect, for: i, tops: tops, within: scene.bounds, gap: gap, line: line, others: scene.others) != nil
+        {
+          pushedNow += 1
+        }
         if quiet { tally.movesQuiet += 1 }
         if was.rect.size == rect.size {
           let start = Rules.leaving(was.rect, to: tops[i])?.from
