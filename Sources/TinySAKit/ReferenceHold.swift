@@ -152,11 +152,20 @@ public final class ReferenceHold: @unchecked Sendable {
       didSet {
         pendingSent = false
         pendingAnswered = false
+        pendingAnsweredAt = nil
+        pendingLooks = 0
       }
     }
     private var pendingAt: Date?
     /// The command on its way was answered, and the time of the next picture is the time it ran (`sent`).
     private var pendingAnswered = false
+    /// When the tinySA answered it, if known (`sent`): its patience never counts from a picture taken before then. On a
+    /// busy Mac the pictures lag behind the tinySA, and up to 1.7 a backlog of pictures from before the command used up
+    /// its patience, the hold given up, AUTO back on and the graph jumping again.
+    private var pendingAnsweredAt: Date?
+    /// Pictures taken since its patience began that didn't show it: it's given up on only after two, whatever the time.
+    private var pendingLooks = 0
+    static let looksBeforeGivingUp = 2
     /// Whether the command on its way has been answered (`sent`): its patience counts from then. A busy tinySA (a
     /// set-up read, a placement of the markers) may run it seconds after it was asked.
     private var pendingSent = false
@@ -330,7 +339,7 @@ public final class ReferenceHold: @unchecked Sendable {
       let markers = Self.markers(readouts, under: look)
       // Commands answered since the last picture: their patience counts from this one.
       if pendingAnswered, pending != nil, !pendingSent {
-        pendingAt = time
+        pendingAt = max(time, pendingAnsweredAt ?? time)
         pendingSent = true
       }
       pendingAnswered = false
@@ -346,9 +355,11 @@ public final class ReferenceHold: @unchecked Sendable {
         case .hold(let level): shows = !look.auto && abs(look.top - level) < Self.tolerance
         case .auto: shows = look.auto
         }
+        if !shows, let at = pendingAt, pendingSent, time >= at { pendingLooks += 1 }
         if !shows, let at = pendingAt,
           time.timeIntervalSince(at)
             < (pendingSent ? (action == .auto ? Self.patienceAuto : Self.patience) : Self.patienceQueued)
+            || (pendingSent && pendingLooks < Self.looksBeforeGivingUp)
         {
           return Outcome()
         }
@@ -713,9 +724,11 @@ public final class ReferenceHold: @unchecked Sendable {
 
     /// `action`, a command the hold sent, was answered (the tinySA ran it): the screen gets `patience` from the next
     /// picture to show it. A level given up on waits that long too.
-    public mutating func sent(_ action: Action) {
+    /// `at`: when it was answered, if known; its patience then counts from no earlier.
+    public mutating func sent(_ action: Action, at answered: Date? = nil) {
       if pending == action, !pendingSent {
         pendingAnswered = true
+        pendingAnsweredAt = answered
       } else if case .hold(let level) = action, var lost = gaveUp, lost.level == level, lost.answered == nil {
         lost.answeredNow = true
         gaveUp = lost
@@ -870,7 +883,8 @@ public final class ReferenceHold: @unchecked Sendable {
       // answered (`patienceQueued`, then `lateLimit`): a level that shows later is held again, and a level AUTO didn't
       // end is held again.
       if took {
-        self.lock.locked { self.rules.sent(action) }
+        let answered = Date()  // the pictures' clock: when the session took each
+        self.lock.locked { self.rules.sent(action, at: answered) }
       } else {
         Self.log.notice("\(action.command, privacy: .public) wasn't confirmed by the tinySA: the next pictures tell")
       }

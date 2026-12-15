@@ -61,6 +61,13 @@ public final class AttenuationHold: @unchecked Sendable {
     private var pending: Double?
     private var pendingAt: Date?
     private var pendingSweeps = 0
+    /// When the tinySA was asked for its attenuation after the level on its way had had its time, and the setting reads
+    /// then: a read after it is its answer.
+    private var askedAt: Asked?
+    private struct Asked: Equatable, Sendable {
+      var time: Date
+      var reads: Int
+    }
     /// Since when the signals have needed less than the level held, and the most they needed since.
     public private(set) var quietSince: Date?
     private var spellMost = 0.0
@@ -153,6 +160,13 @@ public final class AttenuationHold: @unchecked Sendable {
           foreignSeen = false
         } else if let at = pendingAt, time.timeIntervalSince(at) < Self.patience || pendingSweeps < Self.patienceSweeps {
           return Outcome(askBack: ask)
+        } else if pendingAt != nil, askedAt.map({ reads <= $0.reads }) ?? true {
+          // Its time and sweeps over: the tinySA's own word asked for, and waited for (each read takes seconds on a busy
+          // Mac), asked again when none came for another `patience`. Given up only once a read after the ask still
+          // doesn't show it. Up to 1.7 it was given up on the clock, and AUTO's jumping came back on a busy Mac.
+          if let asked = askedAt, time.timeIntervalSince(asked.time) < Self.patience { return Outcome(askBack: ask) }
+          askedAt = Asked(time: time, reads: reads)
+          return Outcome(askBack: true)
         } else if pendingAt == nil {
           // Resumed: the panel didn't show the level from before.
           pending = nil
@@ -269,6 +283,7 @@ public final class AttenuationHold: @unchecked Sendable {
         pending = level
         pendingAt = time
         pendingSweeps = 0
+        askedAt = nil
         pendingBefore = lastSeen
         doubt = nil
         foreignSeen = false

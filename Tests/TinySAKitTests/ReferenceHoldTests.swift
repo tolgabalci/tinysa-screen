@@ -368,6 +368,23 @@ final class ReferenceHoldTests: XCTestCase {
     XCTAssertNil(rules.own)
   }
 
+  /// On a busy Mac the pictures lag behind the tinySA: pictures taken before the command was answered, still coming,
+  /// never count against its patience, and it's given up on only after two pictures taken since have missed it. Up to
+  /// 1.7 a backlog of old pictures gave a level that showed late up, AUTO back on and the graph jumping again.
+  func testPicturesFromBeforeTheAnswerDontGiveALevelUp() {
+    var rules = ReferenceHold.Rules()
+    _ = rules.step(look(10, auto: true), at: t0, holdFor: minutes5, recording: false, mayAct: true)
+    XCTAssertEqual(rules.step(look(20, auto: true), at: at(1), holdFor: minutes5, recording: false, mayAct: true).action, .hold(20))
+    rules.sent(.hold(20), at: at(20))  // answered at 20 s, the pictures 18 s behind
+    for second in stride(from: 2.0, through: 19, by: 1) {
+      XCTAssertNil(
+        rules.step(look(20, auto: true), at: at(second), holdFor: minutes5, recording: false, mayAct: true).note,
+        "a picture from \(second) s")
+    }
+    XCTAssertNil(rules.step(look(20, auto: false), at: at(21), holdFor: minutes5, recording: false, mayAct: true).note)
+    XCTAssertEqual(rules.held, 20, "shown late, held")
+  }
+
   /// Rules that raised the level from AUTO's +10 dBm to +20 for eight markers' readouts at `t0`, the command not
   /// answered yet.
   private func raisedForMarkers() -> ReferenceHold.Rules {

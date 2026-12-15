@@ -223,6 +223,9 @@ Nothing is lost when the Mac is busy or slow. It may come later.
 - `peaks`, programs' recordings and MCP wait for a reading of the screen's labels however long it takes, so their
   peaks come with frequencies and levels. Up to 1.7 they gave up after 90 seconds, which the first reading after a
   macOS update can take on a busy Mac.
+- The Ref level hold and the Attenuation hold no longer let go of a level that shows late on a busy Mac. The Ref level
+  hold counts its wait from when the tinySA answered, not from pictures still coming from before, and the Attenuation
+  hold asks the tinySA for its attenuation and lets go only if that says another level.
 
 ### Fixes
 

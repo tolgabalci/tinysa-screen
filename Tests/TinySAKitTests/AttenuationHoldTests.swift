@@ -107,22 +107,40 @@ final class AttenuationHoldTests: XCTestCase {
     let time = Date()
     _ = rules.step(InputSetting(attenuation: 0, auto: true), strongest: -8, at: time, holdFor: 60, recording: false, mayAct: true)
     XCTAssertEqual(rules.held, 6)
-    // Given up once it has had both 10 s and 10 sweeps to show.
-    var gaveUp = AttenuationHold.Outcome()
-    for k in 1...10 {
-      gaveUp = rules.step(
+    // Once it has had both 10 s and 10 sweeps to show, the tinySA is asked for its attenuation, and the hold waits for
+    // its answer however long a busy Mac takes (asked again after another 10 s): given up only when a read after the
+    // ask still doesn't show it. Up to 1.7 it was given up on the clock.
+    for k in 1...9 {
+      let outcome = rules.step(
         InputSetting(attenuation: 0, auto: true), strongest: -8, at: time + 1.1 * Double(k), holdFor: 60,
         recording: false, mayAct: true)
-      if k < 10 { XCTAssertNil(gaveUp.note, "sweep \(k)") }
+      XCTAssertNil(outcome.note, "sweep \(k)")
     }
+    let asked = rules.step(
+      InputSetting(attenuation: 0, auto: true), strongest: -8, at: time + 11, holdFor: 60, recording: false, mayAct: true)
+    XCTAssertTrue(asked.askBack)
+    XCTAssertNil(asked.note)
+    for second in [12.0, 15, 20] {
+      let outcome = rules.step(
+        InputSetting(attenuation: 0, auto: true), strongest: -8, at: time + second, holdFor: 60, recording: false,
+        mayAct: true)
+      XCTAssertNil(outcome.note, "no answer yet at \(second) s")
+      XCTAssertFalse(outcome.askBack, "asked once a patience")
+    }
+    XCTAssertTrue(
+      rules.step(InputSetting(attenuation: 0, auto: true), strongest: -8, at: time + 21.5, holdFor: 60, recording: false, mayAct: true)
+        .askBack, "asked again")
+    let gaveUp = rules.step(
+      InputSetting(attenuation: 0, auto: true), strongest: -8, at: time + 22, holdFor: 60, recording: false, mayAct: true,
+      reads: 1)
     XCTAssertEqual(gaveUp.note, "6 dB didn't show on the tinySA: hold given up, AUTO back on")
     XCTAssertEqual(gaveUp.action, .auto, "its own level may be there all the same: AUTO back on")
     XCTAssertNil(rules.held)
     // AUTO isn't taken over again at once.
     XCTAssertNil(
-      rules.step(InputSetting(attenuation: 0, auto: true), strongest: -8, at: time + 12, holdFor: 60, recording: false, mayAct: true).action)
-    XCTAssertNotNil(
       rules.step(InputSetting(attenuation: 0, auto: true), strongest: -8, at: time + 23, holdFor: 60, recording: false, mayAct: true).action)
+    XCTAssertNotNil(
+      rules.step(InputSetting(attenuation: 0, auto: true), strongest: -8, at: time + 34, holdFor: 60, recording: false, mayAct: true).action)
     // Resumed from before: kept when the panel shows it, dropped when it doesn't.
     var resumed = AttenuationHold.Rules()
     resumed.resume(12)
