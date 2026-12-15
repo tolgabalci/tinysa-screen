@@ -40,8 +40,9 @@ public final class Automation: @unchecked Sendable {
     get { lock.locked { editorsOpen } }
     set { lock.locked { editorsOpen = newValue } }
   }
-  /// How long `peaks` waits for the screen's labels after its seconds, at most: long enough for the first read after
-  /// a macOS update (42 s on an M2, from the start of the seconds), within the 120 s the command line gives the app.
+  /// How long `peaks` and a recording try again for the screen's labels while they keep changing under the reads. A
+  /// read under way is waited for however long it takes (`PeakHold.labelsRead`): the first after a macOS update took
+  /// 42 s on an idle M2 and 223 s with every core busy.
   static let labelsWait: TimeInterval = 90
 
   private let lock = NSLock()
@@ -2927,9 +2928,8 @@ public final class Automation: @unchecked Sendable {
     guard let scale = state.scale else {
       reply.notes = [
         stillReading
-          ? "The screen's labels were still being read \(Int(Self.labelsWait)) s later, so frequencies and levels are "
-            + "unknown. Text recognition is slow the first time and on a busy Mac, and labels that change every sweep, "
-            + "such as zero span's time, can't be read. Try again with more seconds."
+          ? "The screen's labels kept changing as they were read, so frequencies and levels are unknown. Labels that "
+            + "change every sweep, such as zero span's time, can't be read."
           : "Couldn't read the screen's labels, so frequencies and levels are unknown. A menu may be covering them."
       ]
       reply.labels = stillReading ? "reading" : "unreadable"  // no peaks given: unknown, not none

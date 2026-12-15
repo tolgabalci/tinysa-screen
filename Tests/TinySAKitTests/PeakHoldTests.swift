@@ -1382,15 +1382,18 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertEqual(hold.state, state)
   }
 
-  /// A read under way is waited for until the deadline (or until cancelled): then the state as it is, and that a read
-  /// is under way.
+  /// A read under way is waited for however long it takes, past the deadline too (a busy Mac's first read takes
+  /// minutes: up to 1.7 it was given up at the deadline, the peaks without frequencies), unless cancelled: then the
+  /// state as it is, and that a read is under way.
   func testAnAnswerWaitsForTheReadUnderWay() throws {
     let hold = PeakHold()
     hold.add(try Fixture.screen("screen-915.png"), at: Date())
-    for early in [hold.labelsRead(by: Date()), hold.labelsRead(by: .distantFuture, cancelled: { true })] {
-      XCTAssertNotNil(early.state)
-      if early.state?.scale == nil { XCTAssertTrue(early.stillReading) }  // a read takes a moment at least, as a rule
-    }
+    let early = hold.labelsRead(by: .distantFuture, cancelled: { true })
+    XCTAssertNotNil(early.state)
+    if early.state?.scale == nil { XCTAssertTrue(early.stillReading) }  // a read takes a moment at least, as a rule
+    let late = hold.labelsRead(by: Date())
+    XCTAssertFalse(late.stillReading)
+    XCTAssertEqual(late.state?.scale?.start, 902_000_000, "read, the deadline past")
     let (state, stillReading) = hold.labelsRead(by: Date().addingTimeInterval(labelsRead))
     XCTAssertFalse(stillReading)
     XCTAssertEqual(state?.scale?.start, 902_000_000)

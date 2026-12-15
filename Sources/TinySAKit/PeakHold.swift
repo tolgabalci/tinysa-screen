@@ -1623,24 +1623,30 @@ public final class PeakHold: @unchecked Sendable {
   }
 
   /// The state with the screen's labels read, for an answer that can't wait for more frames (`tinysa-screen peaks`,
-  /// its seconds up): a read under way is waited for, until `deadline` at most, and labels still unread are read once
-  /// more, here, from the latest frame, when no read has had it. The first read by a program after a macOS update
-  /// takes most of a minute (the Mac's text recognition prepares itself for the program, once), and a program that
-  /// quits meanwhile leaves that to the next. Also whether a read was still under way when it gave up.
+  /// its seconds up): a read under way is waited for, however long it takes, and labels still unread are read once
+  /// more, here, from the latest frame, when no read has had it, and again while the labels keep changing under the
+  /// reads, until `deadline`. The first read by a program after a macOS update takes most of a minute, minutes on a
+  /// busy Mac (the Mac's text recognition prepares itself for the program, once): up to 1.7 a read past the deadline
+  /// was given up, and the peaks came without frequencies or levels. Also whether the labels were read but kept
+  /// changing (zero span's time, say), or a read was still under way when `cancelled` said to stop.
   public func labelsRead(by deadline: Date, cancelled: () -> Bool = { false }) -> (state: State?, stillReading: Bool) {
+    var tries = 0
+    var movedOn = false
     while true {
       let (state, job, waiting) = lock.locked { () -> (State?, Frame?, Bool) in
         guard let current, current.scale == nil else { return (current, nil, false) }
-        let job = Date() < deadline ? takeJob(orLatest: true) : nil
+        let job = tries == 0 || Date() < deadline ? takeJob(orLatest: true) : nil
         return (current, job, reading)
       }
       if let job {
+        tries += 1
         let scale = readScale(job.graph, job.screen)
+        movedOn = scale != nil  // read, but for labels no longer shown
         if let changed = lock.locked({ finishRead(job, scale) }) { onChange?(changed, nil) }
         continue
       }
-      guard waiting else { return (state, false) }
-      if Date() >= deadline || cancelled() { return (state, true) }
+      guard waiting else { return (state, state?.scale == nil && movedOn) }
+      if cancelled() { return (state, true) }
       Thread.sleep(forTimeInterval: 0.05)
     }
   }

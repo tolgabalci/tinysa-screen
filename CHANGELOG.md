@@ -220,6 +220,9 @@ Nothing is lost when the Mac is busy or slow. It may come later.
 - A click's release waits for the tinySA's drawing however long a busy Mac takes to read it, so the click isn't lost,
   and a slow drawing is no longer taken for one without end.
 - A program's recording waits for every sweep's levels still on their way, so its peaks come from the exact levels.
+- `peaks`, programs' recordings and MCP wait for a reading of the screen's labels however long it takes, so their
+  peaks come with frequencies and levels. Up to 1.7 they gave up after 90 seconds, which the first reading after a
+  macOS update can take on a busy Mac.
 
 ### Fixes
 
