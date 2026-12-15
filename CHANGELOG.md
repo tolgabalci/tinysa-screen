@@ -70,6 +70,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   ("909"), and every label shows. It's whole again as soon as there's room, further from its peak with an arrow if it
   must be. A signal's tips that began within a second, reading the same megahertz or within one RBW of each other, get
   one label, on the highest, as they get one row in the side list.
+- With the Ref level hold on, a label near the top of the graph that has no room to show whole anywhere has the
+  reference level raised a division, from AUTO or from a level the hold set, so it stays whole. The level comes back
+  down once the labels have fit under the level before for the hold's time and no recording runs. A reference level
+  you set yourself is never changed.
 - The window keeps up in crowded scenes. Labels are placed in a twentieth of a second, and a label drawn smaller grows
   back over the next moments. They no longer line up in a row away from their peaks and come straight back, or move onto
   the analyzer's own words and off again, and they stay put while nothing on the screen changes. A label leaving makes

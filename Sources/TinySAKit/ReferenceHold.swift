@@ -20,6 +20,12 @@ import os
 /// under the rows their readouts take (`Readouts`): it raises the level by whole divisions, just enough, and keeps it
 /// while a marker is within a division of the rows. AUTO goes back on as before, once neither has come for the hold's
 /// time.
+///
+/// With Peaks › Labels, a label near the top goes whole above its peak, else farther with an arrow, else with a corner
+/// clipped, and only else smaller. Where one near the top would be drawn smaller for want of room up there (`LabelRoom`),
+/// the hold raises the level a division, from AUTO or from a level it holds, never more, so the label stays whole. It
+/// keeps the division while that label's peak would be within a division of needing it, and goes back down (to AUTO, or
+/// the level it held) once the whole labels have fit under the level before for the hold's time.
 public final class ReferenceHold: @unchecked Sendable {
   /// What a picture of the graph shows.
   public struct Look: Equatable, Sendable {
@@ -112,6 +118,61 @@ public final class ReferenceHold: @unchecked Sendable {
     }
   }
 
+  /// The room the peaks' labels near the graph's top need above their peaks, from their layout (`PeakLabels`): for each,
+  /// its peak's level (the screen's unit, as its label says it), the pixel rows a whole label and its gap take above
+  /// the peak's top, and whether it would be drawn smaller for want of room at the top: no whole spot for it anywhere,
+  /// farther away or with a corner clipped.
+  public struct LabelRoom: Equatable, Sendable {
+    public struct Need: Equatable, Sendable {
+      public var level: Double
+      public var pixels: Int
+      public var pressed: Bool
+
+      public init(level: Double, pixels: Int, pressed: Bool) {
+        self.level = level
+        self.pixels = pixels
+        self.pressed = pressed
+      }
+    }
+
+    public var needs: [Need]
+
+    public init(_ needs: [Need]) { self.needs = needs }
+
+    /// The top that leaves room for each whole label above its peak, in `look`'s levels; nil without the division's
+    /// pixels, or with no label near the top.
+    public func top(_ look: Look) -> Double? { needs.compactMap { Self.top($0, look) }.max() }
+
+    /// The top that leaves room for `need`'s whole label above its peak.
+    static func top(_ need: Need, _ look: Look) -> Double? {
+      guard let pixels = look.divisionRows, pixels > 0, look.division > 0 else { return nil }
+      return (need.level + Double(need.pixels) / pixels * look.division).rounded(toPlaces: 2)
+    }
+
+    /// From a layout of the labels: for each, its peak's level, the screen row of its peak's top, the rows its whole form
+    /// and its gap take above that top, and whether it was placed whole (anywhere: right above its peak, farther with
+    /// an arrow, a corner clipped). One placed smaller where its whole form has no room above its peak is pressed for
+    /// room at the top. Only the labels within two divisions of needing room above the graph's top (`graphTop`, a
+    /// division `divisionRows`) count; nil when there are none.
+    public static func of(
+      _ labels: [(level: Double, peakRow: Int, wholeRows: Int, whole: Bool)], graphTop: Int, divisionRows: Int
+    ) -> LabelRoom? {
+      let needs = labels.compactMap { label -> Need? in
+        let above = label.peakRow - graphTop
+        guard above < label.wholeRows + 2 * divisionRows else { return nil }
+        return Need(level: label.level, pixels: label.wholeRows, pressed: !label.whole && above < label.wholeRows)
+      }
+      return needs.isEmpty ? nil : LabelRoom(needs)
+    }
+
+    /// The label that would be drawn smaller for want of room at `look`'s top (its whole one needing more than the top
+    /// leaves), the highest when several would; nil when none would.
+    public func pressed(_ look: Look) -> Need? {
+      needs.filter { $0.pressed && (Self.top($0, look) ?? -.infinity) > look.top + Rules.tolerance }
+        .max { $0.level < $1.level }
+    }
+  }
+
   /// A command for the analyzer.
   public enum Action: Equatable, Sendable {
     /// The reference level set by hand.
@@ -186,6 +247,27 @@ public final class ReferenceHold: @unchecked Sendable {
       var strongAt: Date?
       var forMarkers: Bool
       var autoLevel: Double?
+      var labels: Labels?
+    }
+
+    /// A raise for the labels: the level before it, and whether that was AUTO's.
+    private struct Labels: Equatable, Sendable {
+      var base: Double
+      var fromAuto: Bool
+    }
+
+    private var labels: Labels? { labelsBase.map { Labels(base: $0, fromAuto: labelsFromAuto) } }
+
+    /// A raise for the labels sent, not shown yet.
+    public var raisingForLabels: Bool {
+      guard let labelsBase, case .hold(let level)? = pending else { return false }
+      return level > labelsBase
+    }
+
+    private mutating func setLabels(_ labels: Labels?) {
+      labelsBase = labels?.base
+      labelsFromAuto = labels?.fromAuto ?? false
+      labelsFitSince = nil
     }
 
     private struct GaveUp: Equatable, Sendable {
@@ -193,6 +275,7 @@ public final class ReferenceHold: @unchecked Sendable {
       var span: ClosedRange<Int64>
       var forMarkers: Bool
       var autoLevel: Double?
+      var labels: Labels?
       /// When it was given up on, and when the tinySA answered its command (nil: not yet; `answeredNow`: just now,
       /// the next picture's time).
       var at: Date
@@ -229,6 +312,12 @@ public final class ReferenceHold: @unchecked Sendable {
     public private(set) var heldForMarkers = false
     private var autoLevel: Double?
     private var lessSince: Date?
+    /// The level held was raised a division for the peaks' labels from this one (the top before): back to it, or AUTO
+    /// when it was AUTO's (`labelsFromAuto`), once the whole labels have fit under it for the hold's time
+    /// (`labelsFitSince`).
+    public private(set) var labelsBase: Double?
+    private var labelsFromAuto = false
+    private var labelsFitSince: Date?
     /// How long the markers' need stays a division or more under the level held before it comes down: a marker
     /// turning off and on again in one placement doesn't move the scale.
     public static let markersSettle: TimeInterval = 3
@@ -275,10 +364,11 @@ public final class ReferenceHold: @unchecked Sendable {
     /// markers' readouts).
     public mutating func step(
       _ look: Look, at time: Date, holdFor seconds: TimeInterval?, recording: Bool, mayAct: Bool, taken: Bool = false,
-      readouts: Readouts? = nil, markersMayRaise: Bool = true
+      readouts: Readouts? = nil, markersMayRaise: Bool = true, labels: LabelRoom? = nil
     ) -> Outcome {
       var look = look
       var readouts = readouts
+      var labels = labels
       var misread: String?
       if let cap = raiseCap {
         if let highest = look.highest, highest > cap {
@@ -289,10 +379,14 @@ public final class ReferenceHold: @unchecked Sendable {
           readouts = nil
           misread = misread ?? "a marker at \(ReferenceHold.text(top)) \(unitName)"
         }
+        if let room = labels, let top = room.needs.map(\.level).max(), top > cap {
+          labels = nil
+          misread = misread ?? "a peak at \(ReferenceHold.text(top)) \(unitName)"
+        }
       }
       var outcome = decide(
         look, at: time, holdFor: seconds, recording: recording, mayAct: mayAct, taken: taken, readouts: readouts,
-        markersMayRaise: markersMayRaise)
+        markersMayRaise: markersMayRaise, labels: labels)
       // A level to set by hand past the cap's room: not sent, and not held (AUTO's own, as NORMALIZE's relative levels
       // raise it tens of dB, or a raise from what was read).
       if let cap = raiseCap, case .hold(let level) = outcome.action, level > cap + 2 * look.division {
@@ -333,10 +427,15 @@ public final class ReferenceHold: @unchecked Sendable {
 
     private mutating func decide(
       _ look: Look, at time: Date, holdFor seconds: TimeInterval?, recording: Bool, mayAct: Bool, taken: Bool,
-      readouts: Readouts?, markersMayRaise: Bool
+      readouts: Readouts?, markersMayRaise: Bool, labels room: LabelRoom?
     ) -> Outcome {
       let span = look.start...look.stop
       let markers = Self.markers(readouts, under: look)
+      // The top the labels near it need, and the label that would be drawn smaller there now, if any: a division up
+      // makes room for it only when its whole label needs more than the top leaves.
+      let labelsTop = room?.top(look)
+      let pressed = room?.pressed(look)
+      let labelsMayRaise = markersMayRaise && markersWaitUntil.map({ time >= $0 }) ?? true
       // Commands answered since the last picture: their patience counts from this one.
       if pendingAnswered, pending != nil, !pendingSent {
         pendingAt = max(time, pendingAnsweredAt ?? time)
@@ -376,19 +475,22 @@ public final class ReferenceHold: @unchecked Sendable {
           strongAt = back.strongAt
           heldForMarkers = back.forMarkers
           autoLevel = back.autoLevel
+          setLabels(back.labels)
           lessSince = nil
           heldForLateAuto = true
           return Outcome(note: "AUTO didn't show on the tinySA: \(ReferenceHold.text(back.level)) \(unitName) held again")
         }
         if !shows, case .hold(let level) = action, held != nil {
           gaveUp = GaveUp(
-            level: level, span: span, forMarkers: heldForMarkers, autoLevel: autoLevel, at: time, answered: answered)
+            level: level, span: span, forMarkers: heldForMarkers, autoLevel: autoLevel, labels: labels, at: time,
+            answered: answered)
           markersWaitUntil = time.addingTimeInterval(Self.markersWait)
           // The level held before still shows: the hold's own, still held (not left set by hand with nothing holding).
           if let before = heldBefore, !look.auto, abs(look.top - before) < Self.tolerance, heldSpan == span {
             held = before
             strongAt = time
             lessSince = nil
+            setLabels(nil)  // a raise for the labels that didn't show: none
             return Outcome(
               note: "\(ReferenceHold.text(level)) \(unitName) didn't show on the tinySA: \(ReferenceHold.text(before)) \(unitName) held still")
           }
@@ -420,6 +522,7 @@ public final class ReferenceHold: @unchecked Sendable {
           strongAt = time
           heldForMarkers = lost.forMarkers
           autoLevel = lost.autoLevel
+          setLabels(lost.labels)
           lessSince = nil
           markersWaitUntil = nil
           return Outcome(note: "\(ReferenceHold.text(lost.level)) \(unitName) showed after all: held again")
@@ -473,9 +576,20 @@ public final class ReferenceHold: @unchecked Sendable {
         if markersMayRaise, let markers, let cleared = markers.cleared(look), cleared > raise?.level ?? look.top {
           raise = (cleared, markers.raised(to: cleared, unitName: unitName))
         }
+        // A label near the top that would be drawn smaller: a division up, once, from the level held.
+        var forLabels = false
+        if raise == nil, labelsBase == nil, !heldForMarkers, labelsMayRaise, let pressed, let labelsTop {
+          let raised = (look.top + look.division).rounded(toPlaces: 2)
+          raise = (raised, Self.labelsNote(pressed, labelsTop, to: raised, unitName))
+          forLabels = true
+        }
         if let raise {
           // A signal near the top: AUTO's own rise, held its hold time from now.
-          if raise.note.hasPrefix("A signal") { heldForMarkers = false }
+          if raise.note.hasPrefix("A signal") {
+            heldForMarkers = false
+            setLabels(nil)
+          }
+          if forLabels { setLabels(Labels(base: level, fromAuto: false)) }
           heldBefore = level
           held = raise.level
           strongAt = time
@@ -486,6 +600,12 @@ public final class ReferenceHold: @unchecked Sendable {
         }
         // Raised for the markers alone: down as soon as they need less.
         if heldForMarkers, let level = held { return lower(look, span, from: level, markers: markers, at: time) }
+        // Raised for the labels: kept while they'd need it, down once they've fit under the level before for the
+        // hold's time.
+        if let raisedFor = labels, let level = held {
+          return keepForLabels(
+            look, span, from: level, raisedFor, labelsTop: labelsTop, seconds: seconds, recording: recording, at: time)
+        }
         if let highest = look.highest, highest >= look.top - Self.keepWithin * look.division { strongAt = time }
         if let markers, markers.near(look) { strongAt = time }
         guard let strongAt, time.timeIntervalSince(strongAt) >= seconds else {
@@ -519,7 +639,14 @@ public final class ReferenceHold: @unchecked Sendable {
         level = look.top
         note = "AUTO raised the reference level from \(ReferenceHold.text(before)) to \(ReferenceHold.text(level)) \(unitName): held there"
         heldForMarkers = false
+        setLabels(nil)
         autoLevel = nil
+      } else if labelsMayRaise, let pressed, let labelsTop {
+        level = (look.top + look.division).rounded(toPlaces: 2)
+        note = Self.labelsNote(pressed, labelsTop, to: level, unitName)
+        heldForMarkers = false
+        autoLevel = look.top
+        setLabels(Labels(base: look.top, fromAuto: true))
       } else {
         return Outcome()
       }
@@ -531,6 +658,46 @@ public final class ReferenceHold: @unchecked Sendable {
       pending = .hold(level)
       pendingAt = time
       return Outcome(action: .hold(level), note: note)
+    }
+
+    static func labelsNote(_ pressed: LabelRoom.Need, _ top: Double, to level: Double, _ unitName: String) -> String {
+      "The label for the peak at \(ReferenceHold.text(pressed.level)) \(unitName) would be drawn smaller, as a whole one "
+        + "needs \(pressed.pixels) pixels above it (the top at \(ReferenceHold.text(top)) \(unitName)): raised a division to "
+        + "\(ReferenceHold.text(level)) \(unitName) and held"
+    }
+
+    /// Held a division over `raisedFor.base` for the labels: kept while a whole label near the top would need more than
+    /// a division under it to stand above its peak, and the level before taken back (AUTO, when it was AUTO's) once
+    /// they've all fit under it for the hold's time. The labels' need is in levels, so the trace moving down a division
+    /// doesn't change it.
+    private mutating func keepForLabels(
+      _ look: Look, _ span: ClosedRange<Int64>, from level: Double, _ raisedFor: Labels, labelsTop: Double?,
+      seconds: TimeInterval, recording: Bool, at time: Date
+    ) -> Outcome {
+      if let labelsTop, labelsTop > raisedFor.base - Self.markersKeepWithin * look.division + Self.tolerance {
+        labelsFitSince = nil
+        strongAt = time
+        return Outcome()
+      }
+      guard let since = labelsFitSince else {
+        labelsFitSince = time
+        return Outcome()
+      }
+      // Not in the middle of a recording, whose scale would move: once it ends.
+      guard time.timeIntervalSince(since) >= seconds, !recording else { return Outcome() }
+      let why = labelsTop == nil
+        ? "No label near the top for \(ReferenceHold.text(seconds)) s"
+        : "The peaks' labels have fit under \(ReferenceHold.text(raisedFor.base)) \(unitName) for \(ReferenceHold.text(seconds)) s"
+      if raisedFor.fromAuto { return release(look, span, at: time, why: why) }
+      setLabels(nil)
+      heldBefore = level
+      held = raisedFor.base
+      strongAt = time
+      pending = .hold(raisedFor.base)
+      pendingAt = time
+      return Outcome(
+        action: .hold(raisedFor.base),
+        note: "\(why): lowered to \(ReferenceHold.text(raisedFor.base)) \(unitName) (\(ReferenceHold.text(level)) \(unitName) was held)")
     }
 
     /// The markers' highest point and the room their readouts take under `look`'s top: nil without any.
@@ -624,6 +791,7 @@ public final class ReferenceHold: @unchecked Sendable {
         strongAt = nil
         heldSpan = nil
         heldForMarkers = false
+        setLabels(nil)
         autoLevel = nil
         lessSince = nil
         return Outcome()
@@ -634,6 +802,7 @@ public final class ReferenceHold: @unchecked Sendable {
       heldSpan = nil
       waitingForRecording = false
       heldForMarkers = false
+      setLabels(nil)
       autoLevel = nil
       lessSince = nil
       lastSpan = span
@@ -645,13 +814,27 @@ public final class ReferenceHold: @unchecked Sendable {
     /// The held trace started over (Clear Peaks): a level held for the markers' readouts goes back to AUTO at once, as
     /// the markers it made room for are gone.
     public mutating func markersStartedOver(at time: Date) -> Outcome {
-      guard held != nil, heldForMarkers, let span = lastSpan ?? heldSpan else { return Outcome() }
+      if let raisedFor = labels, !raisedFor.fromAuto, let level = held {
+        // Raised for the labels over a level the hold held: back to that one.
+        setLabels(nil)
+        heldBefore = level
+        held = raisedFor.base
+        strongAt = time
+        pending = .hold(raisedFor.base)
+        pendingAt = time
+        return Outcome(
+          action: .hold(raisedFor.base),
+          note: "The peaks started over: lowered to \(ReferenceHold.text(raisedFor.base)) \(unitName) (\(ReferenceHold.text(level)) \(unitName) was held for their labels)")
+      }
+      guard held != nil, heldForMarkers || labels != nil, let span = lastSpan ?? heldSpan else { return Outcome() }
+      let what = heldForMarkers ? "The markers' held trace" : "The peaks"
       let level = held
       held = nil
       strongAt = nil
       heldSpan = nil
       waitingForRecording = false
       heldForMarkers = false
+      setLabels(nil)
       autoLevel = nil
       lessSince = nil
       autoTop = nil
@@ -659,13 +842,14 @@ public final class ReferenceHold: @unchecked Sendable {
       pending = .auto
       pendingAt = time
       return Outcome(
-        action: .auto, note: "The markers' held trace started over: AUTO back on (\(level.map(ReferenceHold.text) ?? "?") \(unitName) was held)")
+        action: .auto, note: "\(what) started over: AUTO back on (\(level.map(ReferenceHold.text) ?? "?") \(unitName) was held)")
     }
 
     /// The hold ended without a command: the level stays as the screen shows it.
     private mutating func endHold(_ look: Look, _ span: ClosedRange<Int64>) {
       heldForLateAuto = false
       heldForMarkers = false
+      setLabels(nil)
       autoLevel = nil
       lessSince = nil
       held = nil
@@ -680,7 +864,8 @@ public final class ReferenceHold: @unchecked Sendable {
     private mutating func release(_ look: Look, _ span: ClosedRange<Int64>, at time: Date, why: String) -> Outcome {
       let level = held
       let back = level.map {
-        Released(level: $0, span: span, strongAt: strongAt, forMarkers: heldForMarkers, autoLevel: autoLevel)
+        Released(
+          level: $0, span: span, strongAt: strongAt, forMarkers: heldForMarkers, autoLevel: autoLevel, labels: labels)
       }
       endHold(look, span)
       released = back
@@ -754,6 +939,17 @@ public final class ReferenceHold: @unchecked Sendable {
   /// Whether the tinySA's own markers are chosen (Peaks › tinySA Markers): their points are then kept under their
   /// readouts. Asked at each picture.
   public var markersChosen: @Sendable () -> Bool = { false }
+  /// The room the peaks' labels near the top need, as their layout last placed them (`labelsPlaced`), nil without
+  /// labels near the top: a label that would be drawn smaller there for want of room has the level raised a division.
+  /// Asked at each picture.
+  public var labelRoom: LabelRoom? { lock.locked { placedRoom } }
+  private var placedRoom: LabelRoom?
+
+  /// The window's labels laid out (`LabelRoom.of`): the room they need near the top, nil with none there or no labels.
+  public func labelsPlaced(_ room: LabelRoom?) { lock.locked { placedRoom = room } }
+  /// Whether a raise for the labels is on its way, not shown yet: the layout keeps a label whole meanwhile rather than
+  /// draw it smaller for a sweep.
+  public var raisingForLabels: Bool { lock.locked { rules.raisingForLabels } }
   /// Why the levels on the screen aren't the input's ("MEASURE OIP3 is on", "Trace 1 shows SUBTRACT"), or nil: the hold
   /// stands aside while they aren't. Asked at each picture.
   public var levelsRelative: @Sendable () -> String? = { nil }
@@ -855,9 +1051,11 @@ public final class ReferenceHold: @unchecked Sendable {
     guard let look = Self.look(on: screen, graph: graph, scale: scale, manual: manual, highest: holding) else { return }
     let (seconds, recording, mayAct, taken) = (holdSeconds(), self.recording(), self.mayAct(), self.taken())
     let markersMayRaise = !programsAtWork()
+    let chosen = markersChosen()
     let readouts = markers(
-      for: look, at: time, chosen: markersChosen(), mayList: mayAct && !taken && (seconds ?? 0) > 0,
+      for: look, at: time, chosen: chosen, mayList: mayAct && !taken && (seconds ?? 0) > 0,
       print: Self.graphPrint(screen, graph))
+    let labels = chosen ? nil : labelRoom  // the tinySA's markers or the app's labels, never both
     // In the unit the levels are read in: in dBµV, −30 dBm reads 77, so a cap in dBm took every ordinary level for a
     // misread, and the hold never raised.
     let cap = Self.raiseCap(unit: unit, externalGain: externalGain())
@@ -869,7 +1067,7 @@ public final class ReferenceHold: @unchecked Sendable {
         relative.map { rules.standAside(look, at: time, mayAct: mayAct && !taken, why: $0) }
         ?? rules.step(
           look, at: time, holdFor: seconds, recording: recording, mayAct: mayAct, taken: taken, readouts: readouts,
-          markersMayRaise: markersMayRaise)
+          markersMayRaise: markersMayRaise, labels: labels)
       return (outcome, rules.own, rules.own != before)
     }
     sayRoom(readouts, look)
