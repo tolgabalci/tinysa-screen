@@ -592,7 +592,7 @@ def run(args, folder: str) -> None:
             first = k == 0 or (k == 1 and start % 5 == 4)
             if first:
                 first_reads.append({'start': start, 'after': 'the bracket' if k == 0 else 'a screenshot',
-                                    'menu_at': menu_at,
+                                    'menu_at': menu_at, 'asked': asked,
                                     'sweep': round(data['t1'] - data['t0'], 3), 'run': run,
                                     'whole': whole(levels), 'took': round(time.time() - asked, 3),
                                     't0': data['t0'], 't1': data['t1'], 'level': levels[0]})
@@ -602,7 +602,29 @@ def run(args, folder: str) -> None:
                             'shot': start % 5 == 4, 'reply': stopped})
     # Each GIF's peaks from the reads, each sweep it shows read; with a screenshot between its reads, the sweep whose
     # drawing the screenshot's capture went with is unread (the read after it goes a sweep later): the screen's then.
-    plain = [g for g in gif_replies if not g['shot']]
+    # A first read asked once the first sweep after `menu 1` was drawn (the bracket, clear-peaks and record-start
+    # before it run late on a busy Mac) can't read that sweep: the analyzer measures the next one by then. Its GIF counts
+    # that sweep unread, its peaks the screen's, and the read goes with the next sweep.
+    sweeps = a.sweeps()
+    drawn_ends = {e['n']: e['t'] for e in a.entries(phase) if e.get('event') == 'drawn'}
+    resumed_at = [e['t'] for e in a.entries(phase) if e.get('event') == 'sweeping' and e.get('by') == 'menu 1']
+
+    def first_after_menu(r):
+        resumed = next((t for t in resumed_at if t >= r['menu_at']), None)
+        return None if resumed is None else min(
+            (x for x in sweeps.values() if x['measured_from'] >= resumed - 0.005), key=lambda x: x['n'], default=None)
+
+    late = set()
+    for r in first_reads:
+        first_sweep = first_after_menu(r) if r['after'] == 'the bracket' else None
+        if first_sweep and r['asked'] >= drawn_ends.get(first_sweep['n'], float('inf')):
+            late.add(r['start'])
+    if late:
+        say(f'{len(late)} first reads asked after the first sweep was drawn (starts {sorted(late)}): that sweep unread')
+    plain = [g for g in gif_replies if not g['shot'] and g['start'] not in late]
+    check(f'{len(late)} GIFs whose first read was asked late: the sweep it missed unread, peaks the screen\'s',
+          all(g['from'] == 'screen' and g['unread'] == 1 for g in gif_replies if g['start'] in late),
+          json.dumps([{k: g[k] for k in ('start', 'from', 'unread')} for g in gif_replies if g['start'] in late]))
     shot = [g for g in gif_replies if g['shot']]
     for g in gif_replies:
         check_unread_exact(f'GIF start {g["start"] + 1}' + (' (a screenshot)' if g['shot'] else ''), a, g['reply'])
@@ -623,7 +645,6 @@ def run(args, folder: str) -> None:
           json.dumps([r for r in first_reads if r['run'] >= 20][:3]))
     check('every one whole', all(r['whole'] for r in first_reads))
     # Each one timed as the stand-in measured it: t0 its sweep's start, t1 its drawing's.
-    sweeps = a.sweeps()
     offs = []
     for r in first_reads:
         n = -int(round(r['level'])) - 50
@@ -644,7 +665,7 @@ def run(args, folder: str) -> None:
     resumes = [e for e in log if e.get('event') == 'sweeping' and e.get('by') == 'menu 1']
     unread, kinds = [], {'during the redraw': 0, 'during its drawing': 0, 'after it': 0}
     for r in first_reads:
-        if r['after'] != 'the bracket':
+        if r['after'] != 'the bracket' or r['start'] in late:
             continue
         resumed = next((e for e in resumes if e['t'] >= r['menu_at']), None)
         first_sweep = min((x for x in sweeps.values() if resumed and x['measured_from'] >= resumed['t'] - 0.005),
