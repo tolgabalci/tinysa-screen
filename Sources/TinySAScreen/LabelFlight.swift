@@ -288,7 +288,8 @@ final class LabelFlight {
     if waiting > 0 { said.append("\(waiting) waiting for sounds") }
     let how = String(format: "layout %.0f ms, drawn %.0f ms after it was asked", layout.seconds * 1000, layout.waited * 1000)
     said.append(how)
-    if said.count == 1 { said.insert("nothing else changed", at: 0) }
+    // Only where the layout names no reason either (a top without a label come by a label is one).
+    if said.count == 1, layout.why == nil { said.insert("nothing else changed", at: 0) }
     if let why = layout.why { said.insert("laid out again for \(why)", at: said.count - 1) }
     return said.joined(separator: "; ")
   }

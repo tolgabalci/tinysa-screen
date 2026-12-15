@@ -79,6 +79,26 @@ final class LabelChurnReplayTests: XCTestCase {
         print("  refused by: " + why.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)" }.joined(separator: "; "))
       }
     }
+    // Layouts with an arrow under another label's corner (`PeakLabels.wholeByCorner`), and those labels: laid out on the
+    // spot (not CHURN_ASYNC) when CHURN_PROBE isn't asked.
+    var cornerLayouts = 0
+    var cornered = Set<String>()
+    if env["CHURN_PROBE"] == nil {
+      PeakOverlay.probe = { p in
+        var any = false
+        for (i, a) in p.places.enumerated() where a.rect != .zero {
+          guard let start = a.arrowStart else { continue }
+          for (j, b) in p.places.enumerated() where j != i && b.rect != .zero {
+            let box = b.rect.insetBy(dx: -max(1, p.gap / 2) / 2, dy: -max(1, p.gap / 2) / 2)
+            if PeakLabels.crosses(start, p.tops[i], box), PeakLabels.throughCorner(start, p.tops[i], box) {
+              any = true
+              cornered.insert(p.names[i])
+            }
+          }
+        }
+        if any { cornerLayouts += 1 }
+      }
+    }
     defer { PeakOverlay.probe = nil }
     for url in urls {
       said = []
@@ -164,6 +184,7 @@ final class LabelChurnReplayTests: XCTestCase {
         reasons[why, default: 0] += 1
       }
       print("CHURN drawings waiting for their layout: \(LabelFlight.waitingDrawings)")
+      print("CHURN layouts with an arrow under a label's corner: \(cornerLayouts), labels \(cornered.sorted())")
       let swaps = said.filter { $0.contains(" hides and ") }.count
       let hides = said.filter { $0.contains(" hides: ") }.count
       let reusedWrong = said.filter { $0.contains("unlabelled top by") }.count
