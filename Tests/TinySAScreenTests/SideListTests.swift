@@ -695,6 +695,78 @@
       XCTAssertFalse(dBm.sameKind(as: dBuV), "another unit starts afresh")
     }
 
+    /// A sweep that changes only what a row shows (how long its signal has lasted) draws that row again, through its
+    /// own model, and doesn't make the list's view again (`PeakList.rowsOnly`): made again on every sweep, the list
+    /// went through every row the session had. A new row makes the list again.
+    func testASweepThatChangesOnlyARowDrawsThatRowAlone() {
+      let list = list(0, order: .time)
+      func sweep(_ k: Int, column: Int = 200) -> PeakHold.State {
+        var swept = state(column, 0, from: 2_400_000_000, span: 30_000)
+        swept.sweep = start.addingTimeInterval(0.75 * Double(k))
+        swept.liveTops = [column + 1]
+        return swept
+      }
+      for k in 0..<4 { list.update(sweep(k)) }
+      let model = list.rowModel(list.shown.entries[0])  // as its row is drawn
+      var listDrawn = 0
+      let watch = list.gate.objectWillChange.sink { _ in listDrawn += 1 }
+      defer { watch.cancel() }
+      for k in 4..<8 { list.update(sweep(k)) }
+      XCTAssertEqual(listDrawn, 0, "the list's view isn't made again")
+      XCTAssertEqual(PeakLog.lasted(model.entry), "+ 5 secs", "the row's own model follows")
+      XCTAssertEqual(PeakLog.lasted(model.entry), PeakLog.lasted(list.shown.entries[0]))
+      var two = sweep(8)
+      two.liveTops = [201, 301]
+      two.rows[301 - graph.left] = 100
+      for k in 8..<11 {
+        two.sweep = start.addingTimeInterval(0.75 * Double(k))
+        list.update(two)
+      }
+      XCTAssertEqual(list.shown.entries.count, 2)
+      XCTAssertGreaterThan(listDrawn, 0, "a new row makes the list again")
+    }
+
+    /// A row drawn again alone, through its own model, as sweeps change how long its signal has lasted, is pixel for
+    /// pixel the row the whole list made again draws; and it did change, so the row was drawn again.
+    func testARowDrawnAloneIsTheListDrawnAgainPictured() throws {
+      try XCTSkipUnless(
+        ProcessInfo.processInfo.environment["TINYSA_SCREEN_SCENARIOS"] != nil, "scripts/scenarios.sh sidelist-pictures")
+      let list = list(0, order: .time)
+      let frozen = Date()
+      list.now = { frozen }  // a new row's mark ending draws the list again, on the list's own clock
+      func sweep(_ k: Int) -> PeakHold.State {
+        var swept = state(200, 0, from: 2_400_000_000, span: 30_000)
+        swept.sweep = start.addingTimeInterval(0.75 * Double(k))
+        swept.liveTops = [201]
+        return swept
+      }
+      for k in 0..<4 { list.update(sweep(k)) }
+      // Sized as the app sizes it (`AppDelegate`), not by what it holds.
+      let window = window(list, height: 200)
+      let host = NSHostingView(rootView: PeakListView(list: list))
+      host.sizingOptions = []
+      window.contentView = host
+      settle(window)
+      func pixels() throws -> Data {
+        let picture = try XCTUnwrap(Showcase.picture(of: window))
+        return try XCTUnwrap(picture.dataProvider?.data) as Data
+      }
+      let before = try pixels()
+      var listDrawn = 0
+      let watch = list.gate.objectWillChange.sink { _ in listDrawn += 1 }
+      defer { watch.cancel() }
+      for k in 4..<8 {
+        list.update(sweep(k))
+        settle(window)
+      }
+      XCTAssertEqual(listDrawn, 0, "the rows alone drawn again")
+      let alone = try pixels()
+      XCTAssertNotEqual(alone, before, "the row's lasted time drawn again")
+      list.objectWillChange.send()  // the whole list made again
+      settle(window)
+      XCTAssertEqual(try pixels(), alone, "as the whole list made again draws it")
+    }
+
     /// Copies keep the frequency in megahertz to every decimal resolved, whatever unit the list shows, and carry when
     /// the signal was first and last seen, its Duration in seconds and its sweeps. The list's time is when it was first
     /// seen, with how long it lasted after it; copies have the time alone.
