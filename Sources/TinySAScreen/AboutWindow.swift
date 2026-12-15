@@ -195,39 +195,94 @@ struct AboutBox: View {
 }
 
 /// A link of the About box: words in the app's link colour that a click follows, underlined under the pointer, the
-/// pointing hand over them, dimmed while pressed.
-private struct AboutLink: View {
+/// pointing hand over them, dimmed while pressed. An AppKit button, each link a view of its own with its own tooltip,
+/// so the tooltip follows the pointer from link to link: SwiftUI's `help` left the first link's tooltip up after the
+/// pointer had moved on to another, its tooltips' areas made again each time a link's underline changed.
+private struct AboutLink: NSViewRepresentable {
   var title: String
   var size: CGFloat
   var tip: String
   var action: () -> Void
-  @State private var hovering = false
 
-  var body: some View {
-    Button(action: action) {
-      Text(title)
-        .font(.system(size: size))
-        .underline(hovering)
-    }
-    .buttonStyle(LinkStyle())
-    .help(tip)
-    .onHover { inside in
-      guard inside != hovering else { return }
-      hovering = inside
-      if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
-    }
-    .onDisappear {
-      if hovering { NSCursor.pop() }
-    }
+  func makeNSView(context: Context) -> Button { Button() }
+
+  func updateNSView(_ button: Button, context: Context) {
+    button.followed = action
+    button.style(title, size: size)
+    if button.toolTip != tip { button.toolTip = tip }
   }
 
-  private struct LinkStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-      configuration.label
-        .foregroundStyle(Color(nsColor: RecordingPreviewController.LinkButton.ink))
-        .opacity(configuration.isPressed ? 0.55 : 1)
-        .contentShape(Rectangle())
+  final class Button: NSButton {
+    var followed: () -> Void = {}
+    private var words = ""
+    private var size: CGFloat = 12
+    private var hovering = false {
+      didSet { if hovering != oldValue { restyle() } }
     }
+
+    init() {
+      super.init(frame: .zero)
+      isBordered = false
+      setButtonType(.momentaryChange)  // pressed, it shows its alternate title: the words dimmed
+      focusRingType = .exterior
+      target = self
+      action = #selector(follow)
+      setAccessibilityRole(.link)
+      setContentHuggingPriority(.required, for: .horizontal)
+      setContentCompressionResistancePriority(.required, for: .horizontal)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not from a nib") }
+
+    @objc private func follow() { followed() }
+
+    func style(_ words: String, size: CGFloat) {
+      guard words != self.words || size != self.size else { return }
+      (self.words, self.size) = (words, size)
+      restyle()
+    }
+
+    private func restyle() {
+      func styled(dimmed: Bool) -> NSAttributedString {
+        var attributes: [NSAttributedString.Key: Any] = [
+          .font: NSFont.systemFont(ofSize: size),
+          .foregroundColor: RecordingPreviewController.LinkButton.ink.withAlphaComponent(dimmed ? 0.55 : 1),
+        ]
+        if hovering { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+        return NSAttributedString(string: words, attributes: attributes)
+      }
+      attributedTitle = styled(dimmed: false)
+      attributedAlternateTitle = styled(dimmed: true)
+      invalidateIntrinsicContentSize()
+      needsDisplay = true
+    }
+
+    /// As big as its words, with none of a button's room around them, so a link reads as the words around it.
+    override var intrinsicContentSize: NSSize {
+      let size = attributedTitle.size()
+      return NSSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
+    }
+
+    /// The words, dimmed while pressed.
+    override func draw(_ dirtyRect: NSRect) {
+      let words = isHighlighted ? attributedAlternateTitle : attributedTitle
+      words.draw(at: NSPoint(x: 0, y: (bounds.height - words.size().height) / 2))
+    }
+
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds, xRadius: 3, yRadius: 3).fill() }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+
+    override func updateTrackingAreas() {
+      super.updateTrackingAreas()
+      trackingAreas.forEach(removeTrackingArea)
+      addTrackingArea(
+        NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
   }
 }
 

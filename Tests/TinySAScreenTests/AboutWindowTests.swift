@@ -22,6 +22,38 @@ final class AboutWindowTests: XCTestCase {
     XCTAssertNil(about.window, "Escape closes it")
   }
 
+  /// Each link is a view of its own with its own tooltip, which stays put as the pointer's underline comes and goes,
+  /// so the tooltip follows the pointer from link to link (SwiftUI's `help` left the first one up, 1.8.0).
+  func testEachLinkHasItsOwnTooltip() throws {
+    let about = AboutWindow.shared
+    let window = about.make(over: nil)
+    defer { window.close() }
+    window.contentView?.layoutSubtreeIfNeeded()
+    func links(in view: NSView) -> [NSButton] {
+      ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(links)
+    }
+    let found = links(in: try XCTUnwrap(window.contentView)).filter { $0.toolTip != nil }
+    XCTAssertEqual(found.map(\.title), ["GitHub", "Help", "What's New", "tinysa.org"])
+    XCTAssertEqual(Set(found.compactMap(\.toolTip)).count, 4, "a tooltip each")
+    let frames = found.map { $0.convert($0.bounds, to: nil) }
+    for (i, a) in frames.enumerated() {
+      XCTAssertGreaterThan(a.width, 10)
+      for b in frames[(i + 1)...] { XCTAssertFalse(a.intersects(b), "\(a) \(b)") }
+    }
+    let github = found[0]
+    let tip = github.toolTip
+    let enter = try XCTUnwrap(
+      NSEvent.enterExitEvent(
+        with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+        context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+    github.mouseEntered(with: enter)
+    XCTAssertNotNil(
+      github.attributedTitle.attribute(.underlineStyle, at: 0, effectiveRange: nil), "underlined under the pointer")
+    XCTAssertEqual(github.toolTip, tip)
+    github.mouseExited(with: enter)
+    XCTAssertNil(github.attributedTitle.attribute(.underlineStyle, at: 0, effectiveRange: nil))
+  }
+
   func testCentredOnTheScreen() {
     let visible = NSRect(x: 1920, y: 25, width: 1440, height: 875)
     XCTAssertEqual(AboutWindow.centred(NSSize(width: 460, height: 346), in: visible), NSPoint(x: 2410, y: 290))
