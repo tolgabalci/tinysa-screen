@@ -31,8 +31,15 @@ final class SpurCheckTests: XCTestCase {
     // Weak: within the step and Minimum height of the floor. A real one 8 dB over the floor reads the floor's power
     // added after the step (about −67.9 dBm); a spur rises 10 dB.
     XCTAssertEqual(origin([-72], [-67.9]), .real)
-    XCTAssertEqual(origin([-72], [-62]), .spur)
+    XCTAssertEqual(origin([-72], [-62]), .unclear, "8 dB over the floor: the noise's own tops rise so too")
+    XCTAssertEqual(origin([-70], [-60]), .spur, "the step over the floor: more than the noise's tops")
     XCTAssertEqual(origin([-72], [-65.5]), .unclear, "about as near both")
+    // Bench, 2026-12-15 (800–900 MHz, 10 dB): tops of the noise 6 dB over its middle rose with it.
+    XCTAssertEqual(
+      SpurCheck.origin(
+        before: [-66.3, -65.8, -66.7], after: [-55.8, -55.4, -55.4], floorBefore: -72, floorAfter: -62, step: 10,
+        minimumHeight: 6),
+      .unclear)
     // Gone after the step, never seen again: a product of the tinySA fell under the raised floor. A signal on air
     // strong enough to stand over the raised floor can't vanish.
     XCTAssertEqual(origin([-58], []), .made)

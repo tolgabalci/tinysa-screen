@@ -1840,6 +1840,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // The note says what the list shows: the rows struck through now.
     let summary = report.summary(struck: peakList.struckSignals(peakList.log.entries))
     Self.log.notice("tinySA spurs: \(summary, privacy: .public)")
+    if let floors = report.floors {
+      Self.log.info(
+        "tinySA spurs: the floor \(floors.before, format: .fixed(precision: 1), privacy: .public) dBm before, \(floors.after, format: .fixed(precision: 1), privacy: .public) after"
+      )
+    }
     for line in report.lines where line.origin != .notChecked {
       let levels = { (l: [Double]) in l.map { String(format: "%.1f", $0) }.joined(separator: " ") }
       Self.log.info(

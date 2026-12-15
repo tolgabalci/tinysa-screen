@@ -184,6 +184,13 @@ public struct SpurCheck: Equatable, Sendable {
     /// The attenuation wasn't seen back as it was.
     public var notRestored = false
     public var step: Double
+    /// The floors before and after the step (each the middle of its sweeps' levels), for the log; nil where not seen.
+    public var floors: (before: Double, after: Double)?
+
+    public static func == (a: Report, b: Report) -> Bool {
+      a.lines == b.lines && a.marks == b.marks && a.failure == b.failure && a.notRestored == b.notRestored
+        && a.step == b.step && a.floors?.before == b.floors?.before && a.floors?.after == b.floors?.after
+    }
 
     /// The window's note: what the check found, by what it could compare. A hopping signal isn't on the same channel
     /// in both halves of the check, so it can't be compared, and the note says how many came and went, rather than
@@ -540,7 +547,10 @@ public struct SpurCheck: Equatable, Sendable {
       let real = 10 * log10(pow(10, l1 / 10) + pow(10, f2 / 10))
       let (toSpur, toReal) = (abs(l2 - spur), abs(l2 - real))
       if toReal + nearer <= toSpur { return .real }
-      if toSpur + nearer <= toReal { return .spur }
+      // Rising by the step is what the noise does too as the floor rises, so only a top standing the step over the
+      // floor before is a spur. The noise's own tops stand a few dB over its middle (bench, 2026-12-15: tops 6 dB over
+      // the floor at 897.778 and 899.111 MHz were called spurs).
+      if toSpur + nearer <= toReal, l1 >= f1 + step { return .spur }
       return .unclear
     }
     if abs(delta) <= stays { return .real }
@@ -559,7 +569,10 @@ public struct SpurCheck: Equatable, Sendable {
       Mark(frequency: line.frequency, near: near, level: line.before.max() ?? 0, origin: line.origin, at: at,
         attenuation: attenuation)
     }
-    return Report(lines: failure != nil ? [] : lines, marks: marks, failure: failure, notRestored: notRestored, step: step)
+    var report = Report(
+      lines: failure != nil ? [] : lines, marks: marks, failure: failure, notRestored: notRestored, step: step)
+    if let f1 = Self.median(floorsBefore), let f2 = Self.median(floorsAfter) { report.floors = (f1, f2) }
+    return report
   }
 }
 
