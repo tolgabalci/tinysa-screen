@@ -173,6 +173,18 @@ final class LabelChurnReplayTests: XCTestCase {
         play(until: time)
         now = time
         hold.add(snapshot, at: start.addingTimeInterval(time), labels: scale)
+        // CHURN_AT: at that many seconds in, the peaks labelled and the line's tops without a label, with their levels.
+        if let at = env["CHURN_AT"].flatMap(Double.init), time >= at, time < at + 0.6, let held = hold.state {
+          let labelled = PeakHold.forLabels(held)
+          func mhz(_ column: Int) -> Double { Double(scale.frequency(column: column, of: labelled.graph)) / 1e6 }
+          print(String(format: "CHURN AT %.1f s: %d labelled", time, labelled.peaks.count))
+          for peak in labelled.peaks.sorted(by: { ($0.level ?? -999) > ($1.level ?? -999) }) {
+            print(String(format: "  labelled %.2f MHz %.2f dBm, row %d, #%d", mhz(peak.column), peak.level ?? .nan, peak.row, peak.number))
+          }
+          for top in PeakHold.unlabelled(in: labelled) {
+            print(String(format: "  unlabelled %.2f MHz %.2f dBm, row %d", mhz(top.column), scale.level(atRow: Double(top.row)), top.row))
+          }
+        }
         view.show(image)
         let before = said.count
         let changes = view.showPeaks(
