@@ -416,6 +416,11 @@ class FeederTapsTests(unittest.TestCase):
         self.assertEqual(self.commands(), ['touch 3 4'])
         self.add(f'release 3 4 {now - 60:.3f}\n')
         self.assertEqual(self.commands(), ['release 3 4'])
+        # Counted in state.json, in the state last said, so the window can say the click didn't reach the analyzer.
+        with open(os.path.join(self.folder, 'state.json')) as fh:
+            said = json.load(fh)
+        self.assertEqual(said['tapsDropped'], 1)
+        self.assertEqual(said['state'], 'holding')
 
     def test_a_touch_left_down_is_released(self):
         self.commands()

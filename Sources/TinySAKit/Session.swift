@@ -821,7 +821,6 @@ public final class Session {
   private var dirty = false
   private var lastFrame = Date.distantPast
   private var lastChecks = Date.distantPast
-  private var lastWatching = Date.distantPast
   private var feedPicture: Date?
   /// The usual time between a feeder's pictures: a picture is stale after three of them (and at least 6 s), so a feeder
   /// with slow sweeps isn't shown as stopped between pictures.
@@ -894,6 +893,13 @@ public final class Session {
 
   private func run() {
     FeedTaps.startOver()  // taps clicked before this run are no one's to type
+    // A feeder is told every second that someone watches, on a timer of its own: a turn held up (a long command, a
+    // busy Mac) made the mark over 3 s old, and the feeder took the window for closed and stopped its pictures.
+    let watchingQueue = DispatchQueue(label: "io.github.tolgabalci.tinysa-screen.watching", qos: .utility)
+    let watching = DispatchSource.makeTimerSource(queue: watchingQueue)
+    watching.schedule(deadline: .now(), repeating: 1)
+    watching.setEventHandler { FeedState.touchWatching() }
+    watching.resume()
     // Each turn in a pool of its own: this thread runs as long as the app, and what Foundation lends a turn (frames
     // packed, text read off the screen, files written) is let go of at its end rather than piling up for hours.
     while !isStopping { autoreleasepool { turn() } }
@@ -901,6 +907,8 @@ public final class Session {
     passTaps(false)
     letGo()
     endBorrow()
+    watching.cancel()
+    watchingQueue.sync {}  // a touch under way done first: none comes after
     FeedState.stopWatching()
     finished.signal()
   }
@@ -909,10 +917,6 @@ public final class Session {
   /// screen and jobs seen to (`pump`).
   private func turn() {
     let now = Date()
-    if now.timeIntervalSince(lastWatching) >= 1 {
-      FeedState.touchWatching()
-      lastWatching = now
-    }
     // A feeding program comes first (unless it has lent the analyzer to this app), then one that asked to borrow
     // the analyzer.
     if port == nil || now.timeIntervalSince(lastChecks) >= 0.25 {
@@ -920,6 +924,7 @@ public final class Session {
       let current = FeedState.current()
       if let current { lastFeeder = (current, now) }
       let feed = current ?? recentFeeder(now)
+      if let current { noteClicksDropped(by: current) }
       // Seen lending to this app: one that lends, even if it takes the analyzer back before it's next looked at.
       if let feed, lentToUs(feed), let pid = feed.pid {
         lenders.insert(pid)
@@ -981,6 +986,25 @@ public final class Session {
       }
     }
   }
+
+  /// The clicks a feeder said it left out, too old to type, by its process: the window says so as the count grows.
+  private var clicksDropped: (pid: Int32?, count: Int) = (nil, 0)
+
+  private func noteClicksDropped(by feed: FeedState) {
+    let count = feed.tapsDropped ?? 0
+    let before = clicksDropped.pid == feed.pid ? clicksDropped.count : 0
+    clicksDropped = (feed.pid, count)
+    guard count > before else { return }
+    Self.log.notice("\(feed.name ?? "the feeder", privacy: .public) left out \(count - before) clicks, too old to type")
+    onClicksDropped?(feed.name ?? "The program showing the tinySA")
+  }
+
+  /// Clicks a feeding program left out, too old to type on the analyzer: its name. Called from the session's thread.
+  public var onClicksDropped: (@Sendable (String) -> Void)? {
+    get { lock.locked { clicksDroppedHandler } }
+    set { lock.locked { clicksDroppedHandler = newValue } }
+  }
+  private var clicksDroppedHandler: (@Sendable (String) -> Void)?
 
   /// The feeder seen within the last 1.5 s, while its state.json can't be read (a feeder writing it in place).
   private func recentFeeder(_ now: Date) -> FeedState? {

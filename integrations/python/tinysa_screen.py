@@ -140,6 +140,8 @@ class Feeder:
         self._pressed = None  # its press: (when clicked, when typed on the monotonic clock)
         self._released = None  # the release before: (when clicked, when typed on the monotonic clock)
         self._news = 0.0  # when a tap last came, on the monotonic clock
+        self._dropped = 0  # clicks left out as too old (TAP_STALE), said in state.json for the window to say
+        self._said = ('holding', '')  # the state last said, to say again with a new count
         os.makedirs(FEED_FOLDER, exist_ok=True)
 
     def __enter__(self) -> 'Feeder':
@@ -203,6 +205,7 @@ class Feeder:
         analyzer to may have left markers on, and the window waits for your "off" before it shows its own peaks."""
         if self.follows_markers and state != 'holding' and self._markers_done is not None:
             self._markers_done = True
+        self._said = (state, program)
         body = {
             'state': state,
             'program': program,
@@ -211,6 +214,8 @@ class Feeder:
             'since': time.time(),
             'taps': self.passes_taps,
         }
+        if self._dropped:
+            body['tapsDropped'] = self._dropped
         if self.follows_markers and state == 'holding' and self._markers_done is not None:
             body['markers'] = 'on' if self._markers_done else 'off'
         self._put('state.json', json.dumps(body).encode())
@@ -218,8 +223,10 @@ class Feeder:
     def taps(self) -> list:
         """The clicks in tinySA Screen's window since the last call, in order, as Taps. The first call starts at the end
         of the file: clicks from before are old. A touch clicked more than TAP_STALE seconds ago is left out (it came
-        while you couldn't pass it on), and a touch down TAP_HELD seconds with no news gets its release."""
+        while you couldn't pass it on: typed this late, it would press whatever the analyzer shows by then), and counted in
+        state.json for the window to say so. A touch down TAP_HELD seconds with no news gets its release."""
         found = []
+        dropped = 0
         now = time.time()
         for line in self._tap_lines():
             parts = line.split()
@@ -230,9 +237,13 @@ class Feeder:
             except ValueError:
                 continue
             if now - at > TAP_STALE and (parts[0] == 'touch' or self._down is None):
+                dropped += parts[0] == 'touch'
                 continue  # a release is never left out while its touch is down
             self._down = (x, y) if parts[0] == 'touch' else None
             found.append(Tap(f'{parts[0]} {x} {y}', at))
+        if dropped:  # said, so the window can say the click didn't reach the analyzer
+            self._dropped += dropped
+            self.state(*self._said)
         if found:
             self._news = time.monotonic()
         elif self._down is not None and time.monotonic() - self._news > TAP_HELD:

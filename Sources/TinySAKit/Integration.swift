@@ -163,6 +163,9 @@ public struct FeedState: Decodable, Equatable, Sendable {
   /// What a feeder that follows the window's choice of the analyzer's own markers (`FeedMarkers`) has done: "on" (its
   /// markers, or the analyzer's, as it likes) or "off" (every marker off); nil from one that doesn't follow it.
   public let markers: String?
+  /// How many of the window's clicks it has left out, too old to type (a click typed seconds late presses whatever the
+  /// analyzer shows by then): the window says so as the count grows.
+  public let tapsDropped: Int?
 
   /// Lent to tinySA Screen itself (`OwnBorrow`).
   public var lentToUs: Bool { state == "lent" && program == Integration.ownName }

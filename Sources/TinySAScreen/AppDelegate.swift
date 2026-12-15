@@ -603,6 +603,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
       }
     }
+    // A feeding program left out a click it got too late to type on the analyzer: said, as for other clicks that
+    // can't reach it.
+    session.onClicksDropped = { [weak self] feeder in
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          self?.view.flash("\(feeder) got a click too late to pass on to the tinySA, so it was left out. Click again.")
+        }
+      }
+    }
     // What covers the analyzer's graph in each picture (its keypad, a menu), for the peak hold not to be drawn over it.
     let keeper: SetupKeeper = setupKeeper  // made above
     let panelWatch = self.panelWatch
