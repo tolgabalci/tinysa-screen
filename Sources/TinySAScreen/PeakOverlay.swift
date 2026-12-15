@@ -586,6 +586,11 @@ final class PeakOverlay {
         PeakLabels.lines(wholes[k], in: chosen[k]).joined(separator: "\n")
       }
       labelsDrawn = Set(zip(state.peaks, places).filter { $0.1.rect != .zero }.map { $0.0.number })
+      #if DEBUG
+        lastForms = (
+          zip(places, chosen).filter { $0.0.rect != .zero }.map(\.1), lastLayout.cached ? nil : lastLayout.seconds
+        )
+      #endif
       flight.drew(
         state, places: places, forms: chosen, words: words, dim: newLabels.waitingNumbers, leaving: taken.count,
         layout: lastLayout)
@@ -728,7 +733,8 @@ final class PeakOverlay {
     let asked = CACurrentMediaTime()
     if Self.inline {
       let out = Self.layOut(sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken)
-      lastLayout = LabelFlight.Layout(fresh: out.fresh, far: out.far, left: out.left, seconds: CACurrentMediaTime() - asked)
+      lastLayout = LabelFlight.Layout(
+        fresh: out.fresh, far: out.far, left: out.left, why: out.why, seconds: CACurrentMediaTime() - asked)
       layouts += 1
       laidOut[id] = (key, out.result)
       return out.result
@@ -759,7 +765,8 @@ final class PeakOverlay {
           self.layouts += 1
           self.laidOut[id] = (box.key, out.result)
           self.arrived[id] = LabelFlight.Layout(
-            fresh: out.fresh, far: out.far, left: out.left, seconds: took, waited: CACurrentMediaTime() - asked)
+            fresh: out.fresh, far: out.far, left: out.left, why: out.why, seconds: took,
+            waited: CACurrentMediaTime() - asked)
           if let next = self.waiting.removeValue(forKey: id) { next() }
           self.laidOutNow?()
         }
@@ -800,9 +807,24 @@ final class PeakOverlay {
 
   /// What a layout gave: its places, and for the flight recorder the labels it had no place of before for and what
   /// refused the spots by their peaks.
+  #if DEBUG
+    /// What a layout went by and gave, for a replay to look at the spots a label didn't take.
+    struct Probe {
+      var names: [String]
+      var tops: [CGPoint]
+      var places: [PeakLabels.Place]
+      var taken: [PeakLabels.Taken]
+      var bounds: CGRect
+      var words: [CGRect]
+      var trace: [CGPoint?]
+      var others: [CGPoint]
+      var gap: CGFloat
+    }
+    nonisolated(unsafe) static var probe: ((Probe) -> Void)?
+  #endif
   private typealias Laid = (
     result: (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>), fresh: Set<Int>,
-    far: [Int: String], left: [Int: String]
+    far: [Int: String], left: [Int: String], why: String?
   )
   private final class KeyBox: @unchecked Sendable {
     let key: PlaceKey
@@ -819,6 +841,8 @@ final class PeakOverlay {
   /// The room the labels near the graph's top need, as each layout placed them (`labelRoom(_:sizes:forms:places:scale:)`).
   var labelRoom: ((ReferenceHold.LabelRoom?) -> Void)?
   private var laying = Set<ObjectIdentifier>()
+  /// Whether a layout is under way or waiting its turn (the tests).
+  var layingOut: Bool { !laying.isEmpty || !waiting.isEmpty }
   private var waiting: [ObjectIdentifier: () -> Void] = [:]
   private var arrived: [ObjectIdentifier: LabelFlight.Layout] = [:]
 
@@ -843,6 +867,10 @@ final class PeakOverlay {
   /// How the last layout went, and the labels' flight recorder, which says why a label moved far or hid.
   private var lastLayout = LabelFlight.Layout()
   let flight = LabelFlight()
+  #if DEBUG
+    /// The forms of the labels the last drawing drew, and how long its layout took if it laid them out (the tests).
+    private(set) var lastForms: (forms: [PeakLabels.Form], seconds: Double?) = ([], nil)
+  #endif
   /// The peaks, by their numbers, whose labels the last drawing drew (the tests).
   private(set) var labelsDrawn = Set<Int>()
   private var laidOut: [ObjectIdentifier: (key: PlaceKey, result: (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>))] = [:]
@@ -881,8 +909,9 @@ final class PeakOverlay {
       since: state.since, numbers: state.peaks.map(\.number), tops: tops, sizes: sizes, forms: forms, bounds: graph,
       gap: CGFloat(gap) * scale, words: words, taken: taken)
     if let again = memory.reused(inputs, others: others) {
-      return ((tops, again.map(\.place), again.map(\.form), []), [], [:], [:])
+      return ((tops, again.map(\.place), again.map(\.form), []), [], [:], [:], nil)
     }
+    let why = memory.miss(inputs, others: others)
     let fresh = Set(state.peaks.indices.filter { $0 >= previous.count || previous[$0] == nil }.map { state.peaks[$0].number })
     let formed = PeakLabels.place(
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
@@ -898,6 +927,12 @@ final class PeakOverlay {
     let names = state.peaks.map { peak in
       peak.frequency.map { String(format: "%.0f MHz", Double($0) / 1e6) } ?? "#\(peak.number)"
     }
+    #if DEBUG
+      probe?(
+        Probe(
+          names: names, tops: tops, places: places, taken: taken, bounds: graph, words: words, trace: trace,
+          others: others, gap: CGFloat(gap) * scale))
+    #endif
     for k in places.indices where k < previous.count {
       guard let was = previous[k], was != .zero else { continue }
       let now = places[k].rect
@@ -942,7 +977,7 @@ final class PeakOverlay {
     }
     memory.remember(places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
     memory.noteLayout(inputs, formed)
-    return ((tops, places, formed.map(\.form), gone), fresh, far, left)
+    return ((tops, places, formed.map(\.form), gone), fresh, far, left, why)
   }
 
   /// A ring in the Mac's accent colour around a peak's top, for a row of the list (highlighted, or under the pointer).

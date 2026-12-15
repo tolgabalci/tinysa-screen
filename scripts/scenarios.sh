@@ -18,6 +18,8 @@
 # TINYSA_SCREEN_LABELS=<folder> replays the GIFs in it for the peaks' labels (labels), the layout's faults at 10, 15
 # and 20 peaks counted into the file SIGNALS_OUT names, with the pictures where the held line is under the live
 # trace the picture drew (LABELS_COUNTS for other counts, LABELS_ZERO=1 to fail on any).
+# TINYSA_SCREEN_CHURN=<folder> plays the raw captures in it through the window's own labels (label-churn): no label
+# moves with nothing new, nor goes and comes back from a spot still clean.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 
@@ -33,6 +35,7 @@ AREAS=(
   "sidelist-pictures;TinySAScreenTests.SideListTests/test.*Pictured;Sources/TinySAScreen/(PeakListView|SideListLook|Look|ThemeColor)\.swift"
   "setup;TinySAKitTests.AnalyzerSetupTests/testThePanelsReadingsOnTheBandCaptures;TinySAKitTests.AnalyzerSetupTests/testThePanelsReadingsFromPictures;Sources/TinySAKit/AnalyzerSetup\.swift"
   "leaving-replay;TinySAScreenTests.LeavingLinesReplayTests;Sources/TinySAScreen/(PeakOverlay|PeakSounds)\.swift;Sources/TinySAKit/(PeakSoundQueue|LabelWash)\.swift;Tests/TinySAScreenTests/LeavingLinesReplayTests\.swift"
+  "label-churn;TinySAScreenTests.LabelChurnReplayTests;Sources/TinySAKit/PeakLabels\.swift;Sources/TinySAScreen/(PeakOverlay|LabelFlight)\.swift;Tests/TinySAScreenTests/LabelChurnReplayTests\.swift"
   "label-states;TinySAScreenTests.LabelStatesPictureTests;TinySAScreenTests.LabelsComeLateTests;Sources/TinySAScreen/(PeakOverlay|ScreenView|LabelFlight)\.swift;Tests/TinySAScreenTests/(LabelStatesPictureTests|LabelsComeLateTests)\.swift"
   "settings;TinySAScreenTests.SettingsThemeColorTests;Sources/TinySAScreen/(SettingsView|ThemeColor|Look)\.swift;Tests/TinySAScreenTests/SettingsThemeColorTests\.swift"
   "bands;TinySAKitTests.BandsTests;Tests/TinySAKitTests/BandsTests\.swift"

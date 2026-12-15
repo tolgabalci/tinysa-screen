@@ -227,9 +227,9 @@ public enum PeakLabels {
   nonisolated(unsafe) public static var explain: ((Int, String) -> Void)?
   /// Whether a label growing back tries its run of neighbours in tiers (`Layout.tiers`) as well as in a row.
   nonisolated(unsafe) static var growsInTiers = ProcessInfo.processInfo.environment["LABELS_GROW_FLAT"] == nil
-  /// Whether labels whose spots are still clean are kept there outright (`pins`), the others laid out around them: a
-  /// replay's comparison only (LABELS_PINS). Replayed on RFID inventories it brought more labels out and back than the
-  /// layout's own preference for a label's place of last time (`Price.staying`), so it's off.
+  /// Whether labels whose spots are still clean are kept there outright (`pins`), the others laid out around them, even
+  /// where that leaves labels smaller: a replay's comparison only (LABELS_PINS). On a raw capture of an RFID inventory
+  /// it drew five times as many labels smaller. The layout keeps them only where no label is smaller for it (`place`).
   nonisolated(unsafe) static var keepsLabels = false
   /// Whether labels kept are freed for a label in their crowd left smaller (a replay's comparison, LABELS_PINS_FREE).
   nonisolated(unsafe) static var freesKeptLabels = false
@@ -261,9 +261,11 @@ public enum PeakLabels {
   /// clean spot with the others where they are, or whole with the others laid out again around it, until none can:
   /// a label is smaller only where no clean spot for a bigger form is found. Without smaller forms, `place` as it was.
   ///
-  /// With `keepsLabels` (a comparison), a label whole last time whose spot is still clean (`pins`) stays there, and the
-  /// others are laid out around it; where one of those is left smaller or in a fault, the labels in its crowd are free
-  /// to move for it, if that makes the labels bigger.
+  /// A label whole last time whose spot is still clean (`pins`) stays there, the others laid out around it, unless
+  /// that leaves the labels smaller in all than laid out together; and then each label still goes back where it was
+  /// where that's clean with the others where they went (`backWhereClean`). With `keepsLabels` (a comparison) they stay
+  /// whatever it leaves smaller, and with `freesKeptLabels` the labels kept in the crowd of one left smaller are free to
+  /// move for it, if that makes the labels bigger.
   public static func place(
     forms sizes: [[CGSize]], _ forms: [Form], at tops: [CGPoint], order: [Int]? = nil, within bounds: CGRect,
     gap: CGFloat, trace: [CGPoint?] = [], previous: [CGRect?] = [], previousForms: [Form?] = [],
@@ -280,13 +282,31 @@ public enum PeakLabels {
     let pins = Self.pins(
       sizes, forms, tops: tops, order: order ?? Array(0..<count), within: bounds, gap: gap, trace: trace, words: words,
       previous: previous, previousForms: previousForms, others: others, around: taken)
-    guard !pins.isEmpty else { return arrange([:], givingWay: givingWay) }
-    var gone = Set<Int>()
-    var best = arrange(pins, givingWay: { gone = $0 })
     // How much smaller the labels are, in all: the fewer the better.
     func shortfall(_ placed: [(place: Place, form: Form)]) -> Int {
       placed.reduce(0) { $0 + (forms.firstIndex(of: $1.form) ?? 0) + ($1.place.unclear ? forms.count : 0) }
     }
+    func staying(_ placed: [(place: Place, form: Form)]) -> [(place: Place, form: Form)] {
+      guard staysPut else { return placed }
+      return backWhereClean(
+        placed, at: tops, order: order ?? Array(0..<count), within: bounds, gap: gap, trace: trace, words: words,
+        previous: previous, others: others, around: taken)
+    }
+    guard !pins.isEmpty else { return staying(arrange([:], givingWay: givingWay)) }
+    // A label whose spot is still clean stays put unless a label needs its room: the labels laid out around those,
+    // unless that leaves labels smaller than laid out all together.
+    if !Self.keepsLabels {
+      var (goneFree, goneHeld) = (Set<Int>(), Set<Int>())
+      let free = arrange([:], givingWay: { goneFree = $0 })
+      let held = arrange(pins, givingWay: { goneHeld = $0 })
+      let keeps = shortfall(held) <= shortfall(free)
+      explain?(-1, "labels kept where they were: \(shortfall(held)) smaller, laid out together \(shortfall(free))")
+      let gone = keeps ? goneHeld : goneFree
+      if !gone.isEmpty { givingWay?(gone) }
+      return staying(keeps ? held : free)
+    }
+    var gone = Set<Int>()
+    var best = arrange(pins, givingWay: { gone = $0 })
     var kept = pins
     let crowds = groups(Array(0..<count), tops: tops, sizes: sizes.map { $0[0] })
     while Self.freesKeptLabels {
@@ -321,6 +341,116 @@ public enum PeakLabels {
     return best
   }
 
+  /// A label whose spot of last time is still clean, and that no other label needs, stays put: after a layout, each
+  /// label it moved goes back to its spot of last time, in the form the layout gave it, where that's clean by every
+  /// rule with the others where the layout put them, the oldest first, until none can. A layout moved labels whose
+  /// spots were still clean as a label's words or the line's tops changed elsewhere, a crowd going to the cheapest
+  /// arrangement of the moment, and they came back seconds later (1.8.0 build 929, an RFID inventory at 106 tags a
+  /// second). The labels' forms are the layout's, so none is smaller for it. One that came right by its peak, with no
+  /// arrow, keeps that, and one kept away from its peak goes right by it where a spot there is clean and costs less.
+  static func backWhereClean(
+    _ placed: [(place: Place, form: Form)], at tops: [CGPoint], order: [Int], within bounds: CGRect, gap: CGFloat,
+    trace: [CGPoint?], words: [CGRect], previous: [CGRect?], others: [CGPoint], around taken: [Taken]
+  ) -> [(place: Place, form: Form)] {
+    let count = min(placed.count, tops.count)
+    let line = Line(trace, within: bounds, words: words)
+    let margin = max(1, gap / 2)
+    var rank = [Int](repeating: count, count: count)
+    for (k, i) in order.enumerated() where i >= 0 && i < count { rank[i] = k }
+    // Each label's spot of last time, in the form the layout gave it: where it was, or, another size now (its words,
+    // its form), against one of its edges or corners there, the first clean by the rules of its own.
+    var back: [Int: Spot] = [:]
+    for i in 0..<count where i < previous.count {
+      guard let was = previous[i], was != .zero else { continue }
+      let now = placed[i].place
+      let (w, h) = (now.rect.width, now.rect.height)
+      let xs = [was.midX - w / 2, was.minX, was.maxX - w]
+      let ys = [was.midY - h / 2, was.minY, was.maxY - h]
+      var tried: [CGRect] = []
+      for (x, y) in [(0, 0), (0, 1), (0, 2), (1, 0), (2, 0), (1, 1), (2, 1), (1, 2), (2, 2)] {
+        let rect = CGRect(x: xs[x], y: ys[y], width: w, height: h)
+        if !tried.contains(rect) { tried.append(rect) }
+      }
+      for rect in tried {
+        guard let spot = Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others),
+          taken.allSatisfy({ $0.clear(of: spot.rect, start: spot.start, top: tops[i], margin: margin) })
+        else { continue }
+        // One the layout brought right by its peak, with no arrow, keeps that.
+        if !now.unclear, spot.start != nil, now.arrowStart == nil {
+          break
+        }
+        back[i] = spot
+        break
+      }
+    }
+    guard !back.isEmpty || placed.contains(where: { $0.place.arrowStart != nil }) else { return placed }
+    func apart(_ a: Int, _ p: Spot, _ b: Int, _ q: Spot) -> Bool {
+      !p.rect.insetBy(dx: -margin, dy: -margin).intersects(q.rect)
+        && Layout.apart(p, tops[a], q, tops[b], margin: margin)
+    }
+    func layout(_ i: Int) -> Spot { Spot(rect: placed[i].place.rect, start: placed[i].place.arrowStart, cost: 0) }
+    // Those whose spots of last time hold together and with the others where the layout put them: one in the way of a
+    // label the layout moved or placed (which needs its room) goes where the layout put it, then those in its way,
+    // until none is. Two put back in each other's way: the newer goes where the layout put it.
+    var staying = Set(back.keys)
+    while true {
+      var leaves: Int?
+      search: for i in staying.sorted(by: { rank[$0] > rank[$1] }) {
+        for j in 0..<count where j != i && placed[j].place.rect != .zero {
+          let other = staying.contains(j) ? back[j]! : layout(j)
+          if !apart(i, back[i]!, j, other) {
+            leaves = staying.contains(j) && rank[j] > rank[i] ? j : i
+            break search
+          }
+        }
+      }
+      guard let leaving = leaves else { break }
+      staying.remove(leaving)
+    }
+    var out = placed
+    for i in staying {
+      let spot = back[i]!
+      if spot.rect != placed[i].place.rect { explain?(i, "back where it was: its spot still clean") }
+      out[i].place = Place(rect: spot.rect, arrowStart: spot.start)
+    }
+    // Any label away from its peak goes right by it, with no arrow, where a spot there is clean with the others where
+    // they are, the oldest first: kept where it was, it stayed away with room by its peak plain to see.
+    // Only one placed before, and only for a spot that costs less where it is (the held line under it, say).
+    for i in order
+    where i >= 0 && i < count && i < previous.count && previous[i] != nil && out[i].place.arrowStart != nil
+      && out[i].place.rect != .zero
+    {
+      let size = out[i].place.rect.size
+      let here =
+        Self.spot(out[i].place.rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others)?.cost
+        ?? .infinity
+      let home = Self.spots(i, size: size, tops: tops, within: bounds, gap: gap, line: line, others: others).all
+        .filter { $0.start == nil && $0.cost < here }
+      for spot in home {
+        let clear = (0..<count).allSatisfy { j in
+          j == i || out[j].place.rect == .zero
+            || apart(i, spot, j, Spot(rect: out[j].place.rect, start: out[j].place.arrowStart, cost: 0))
+        }
+        guard clear, taken.allSatisfy({ $0.clear(of: spot.rect, start: spot.start, top: tops[i], margin: margin) }) else {
+          continue
+        }
+        explain?(i, "home: a spot by its peak clean")
+        out[i].place = Place(rect: spot.rect, arrowStart: spot.start)
+        break
+      }
+    }
+    return out
+  }
+
+  /// How far a label at `rect` is from its peak's `top`: from the box's nearest point.
+  static func reach(_ rect: CGRect, to top: CGPoint) -> CGFloat {
+    hypot(max(rect.minX - top.x, 0, top.x - rect.maxX), max(rect.minY - top.y, 0, top.y - rect.maxY))
+  }
+
+  /// Whether a label whose spot is still clean stays put after a layout (`backWhereClean`): off only for a replay's
+  /// comparison (LABELS_MOVE_FREELY).
+  nonisolated(unsafe) static var staysPut = ProcessInfo.processInfo.environment["LABELS_MOVE_FREELY"] == nil
+
   /// The labels that stay where they are (`place(forms:)`), the oldest first: each whole last time, its spot of last
   /// time still clean by every hard rule, clear of the labels leaving and of those kept before it; where its arrow
   /// starts.
@@ -330,7 +460,7 @@ public enum PeakLabels {
     around taken: [Taken]
   ) -> [Int: Place] {
     let count = min(sizes.count, tops.count)
-    guard keepsLabels, forms.count > 1, previous.contains(where: { $0 != nil }) else { return [:] }
+    guard keepsLabels || staysPut, forms.count > 1, previous.contains(where: { $0 != nil }) else { return [:] }
     let line = Line(trace, within: bounds, words: words)
     let margin = max(1, gap / 2)
     var kept: [Int: Spot] = [:]
@@ -1509,6 +1639,42 @@ public final class LabelMemory: @unchecked Sendable {
         if others.contains(where: { cleared.contains($0) }) { return nil }
       }
       return lastPlaced
+    }
+  }
+
+  /// Why the last layout's places can't be taken again for `inputs` (`reused`), in words for the flight recorder: what
+  /// differs from what it went by, or the unlabelled top come under a label. Nil when they can.
+  public func miss(_ inputs: Inputs, others: [CGPoint]) -> String? {
+    lock.locked {
+      guard let last = lastInputs else { return "no layout before" }
+      var said: [String] = []
+      if inputs.since != last.since { said.append("the hold started over") }
+      if inputs.numbers != last.numbers { said.append("other peaks") }
+      if inputs.numbers == last.numbers, inputs.tops != last.tops {
+        let moved = zip(inputs.tops, last.tops).filter { $0 != $1 }
+        let rows = moved.filter { $0.x == $1.x }.count
+        said.append("\(moved.count) tops moved (\(rows) up or down only)")
+      }
+      if inputs.sizes != last.sizes { said.append("labels' sizes") }
+      if inputs.forms != last.forms { said.append("forms") }
+      if inputs.bounds != last.bounds || inputs.gap != last.gap { said.append("the graph") }
+      if inputs.words != last.words { said.append("the analyzer's words") }
+      if inputs.leaving.count != last.leaving.count {
+        said.append("labels leaving \(last.leaving.count) → \(inputs.leaving.count)")
+      } else if inputs.leaving != last.leaving {
+        let lines = zip(inputs.leaving, last.leaving).filter { $0.rect == $1.rect && $0.line != $1.line }.count
+        said.append(lines > 0 ? "\(lines) leaving labels' line pieces" : "labels leaving moved")
+      }
+      if said.isEmpty, lastPlaced.count != inputs.tops.count { said.append("another count of places") }
+      if said.isEmpty {
+        let clearance = max(3, inputs.gap * 0.75)
+        let under = lastPlaced.filter { placed in
+          placed.place.rect != .zero
+            && others.contains { placed.place.rect.insetBy(dx: -clearance, dy: -clearance).contains($0) }
+        }.count
+        if under > 0 { said.append("an unlabelled top under \(under) labels") }
+      }
+      return said.isEmpty ? nil : said.joined(separator: ", ")
     }
   }
 

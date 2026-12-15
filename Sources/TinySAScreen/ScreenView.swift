@@ -340,6 +340,11 @@ final class ScreenView: NSView {
       set { peaks.clock = newValue }
     }
     var leaving: [Int: TimeInterval?] { peaks.leaving }
+    var labelsLayingOut: Bool { peaks.layingOut }
+    var lastForms: (forms: [PeakLabels.Form], seconds: Double?) {
+      drawPeaksNow()
+      return peaks.lastForms
+    }
     var keptPeaks: Int {
       drawPeaksNow()
       return peaks.keptPeaks

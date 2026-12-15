@@ -21,6 +21,8 @@ final class LabelFlight {
     /// For labels it moved further than their heights, whether the spot each left was still clean ("clean") or what
     /// broke it, by their peaks' numbers.
     var left: [Int: String] = [:]
+    /// What made it lay out again rather than take the last layout's places (`LabelMemory.miss`).
+    var why: String?
     /// Drawn as they were while a layout is under way, those with no place yet not drawn.
     var waiting = false
     /// How long it took, off the main thread, and how long from when it was asked for till it was drawn.
@@ -89,7 +91,7 @@ final class LabelFlight {
   /// how many labels leaving the layout kept clear of.
   func drew(
     _ state: PeakHold.State, places: [PeakLabels.Place], forms: [PeakLabels.Form], words: [String], dim: Set<Int>,
-    leaving: Int, layout: Layout, now: Date = Date()
+    leaving: Int, layout: Layout, now: Date = LabelFlight.now()
   ) {
     if since != state.since {
       since = state.since
@@ -104,6 +106,9 @@ final class LabelFlight {
         since: firstSeen[peak.number] ?? now)
     }
     noteWaits(state, drawn: labels, words: words, now: now)
+    #if DEBUG
+      if layout.waiting { Self.waitingDrawings += 1 }
+    #endif
     let inputs = Inputs(
       scale: state.scale, graph: (state.graph.left, state.graph.right, state.graph.top, state.graph.bottom),
       words: Set(state.words), leaving: leaving, labels: labels, time: now)
@@ -124,7 +129,9 @@ final class LabelFlight {
         trace.write(Data(line.utf8))
       }
     #endif
-    defer { last = inputs }
+    // A drawing while a layout is under way shows the labels as they were: what changed is said against the last
+    // drawing laid out, as the layout's drawing comes (said against the waiting one, it read "nothing else changed").
+    defer { if !layout.waiting || Self.againstWaiting { last = inputs } }
     guard let last, !layout.cached else { return }
     let changed = Self.changes(from: last, to: inputs, layout: layout)
     // A number goes to another peak when its peak goes and a new one comes: that's a label hiding and another
@@ -188,7 +195,28 @@ final class LabelFlight {
     movedFrom = movedFrom.filter { now.timeIntervalSince($0.value.at) <= 5 }
   }
 
-  private static func say(_ words: String) { log.notice("\(words, privacy: .public)") }
+  private static func say(_ words: String) {
+    log.notice("\(words, privacy: .public)")
+    #if DEBUG
+      heard?(words)
+    #endif
+  }
+  /// What changed said against a drawing waiting for its layout, as up to 1.8.0 build 929 (a replay's A/B).
+  nonisolated(unsafe) static var againstWaiting = false
+  /// The time of a drawing: a replay's own clock in tests, else now.
+  nonisolated static func now() -> Date {
+    #if DEBUG
+      if let clock { return clock() }
+    #endif
+    return Date()
+  }
+  #if DEBUG
+    nonisolated(unsafe) static var clock: (() -> Date)?
+    /// How many drawings waited for their layout (a replay's tally).
+    nonisolated(unsafe) static var waitingDrawings = 0
+    /// Each line as it's said (a replay's tally).
+    nonisolated(unsafe) static var heard: ((String) -> Void)?
+  #endif
 
   /// A label may come late, never be missing: each one drawn after its peak came says how long it waited, and one
   /// still undrawn says so every few seconds.
@@ -250,6 +278,7 @@ final class LabelFlight {
     let how = String(format: "layout %.0f ms, drawn %.0f ms after it was asked", layout.seconds * 1000, layout.waited * 1000)
     said.append(how)
     if said.count == 1 { said.insert("nothing else changed", at: 0) }
+    if let why = layout.why { said.insert("laid out again for \(why)", at: said.count - 1) }
     return said.joined(separator: "; ")
   }
 }

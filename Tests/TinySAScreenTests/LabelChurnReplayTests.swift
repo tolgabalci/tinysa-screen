@@ -1,0 +1,167 @@
+import AppKit
+import ImageIO
+import XCTest
+
+@testable import TinySAKit
+@testable import TinySAScreen
+
+/// A label whose spot is still clean, and that no new label needs, stays put: on a real inventory's raw capture,
+/// played through the window's own path (its view, its labels' layout and memory, the sonar's queue on the
+/// recording's clock), with the window's Peak hold time and Number of peaks, the flight recorder's moves are tallied
+/// and those with nothing new are faults. `scripts/scenarios.sh label-churn`, the captures in
+/// TINYSA_SCREEN_CHURN (raw GIFs from `capture --no-peaks --scale 1 --speed 1 --no-strip`); CHURN_HOLD (60) and
+/// CHURN_PEAKS (20), CHURN_WIDTH the view's width in points (1800, as a big window's 3.75 points a pixel), CHURN_LOG
+/// a file for every line the recorder said.
+@MainActor
+final class LabelChurnReplayTests: XCTestCase {
+  func testNoLabelMovesWithNothingNewOnARealInventory() throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["TINYSA_SCREEN_SCENARIOS"] != nil, "scripts/scenarios.sh label-churn")
+    let env = ProcessInfo.processInfo.environment
+    guard let folder = env["TINYSA_SCREEN_CHURN"] else { throw XCTSkip("TINYSA_SCREEN_CHURN names no folder of captures") }
+    let urls = try FileManager.default.contentsOfDirectory(atPath: folder).sorted().filter { $0.hasSuffix(".gif") }
+      .map { URL(fileURLWithPath: folder).appendingPathComponent($0) }
+    XCTAssertFalse(urls.isEmpty)
+    let ping = try XCTUnwrap(PeakSounds.queued("Sonar"))
+    let width = env["CHURN_WIDTH"].flatMap(Double.init) ?? 1800
+    var said: [String] = []
+    var now: CFTimeInterval = 0
+    let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    LabelFlight.heard = { said.append($0) }
+    LabelFlight.clock = { start.addingTimeInterval(now) }
+    // CHURN_PINS, CHURN_PINS_FREE: labels with a clean spot kept there (`PeakLabels.keepsLabels`), a comparison.
+    PeakLabels.keepsLabels = env["CHURN_PINS"] != nil
+    PeakLabels.freesKeptLabels = env["CHURN_PINS_FREE"] != nil
+    // CHURN_ASYNC: laid out off the main thread as the app does, each layout drawn as it comes before the next
+    // picture; CHURN_AGAINST_WAITING, what changed said as up to build 929.
+    PeakOverlay.inline = env["CHURN_ASYNC"] == nil
+    LabelFlight.againstWaiting = env["CHURN_AGAINST_WAITING"] != nil
+    defer {
+      PeakOverlay.inline = true
+      LabelFlight.againstWaiting = false
+      LabelFlight.heard = nil
+      LabelFlight.clock = nil
+      PeakLabels.keepsLabels = false
+      PeakLabels.freesKeptLabels = false
+    }
+    // CHURN_PROBE="915 MHz@95-105": in each layout of that stretch, the spots nearer its peak than where that label
+    // went, the nearest first, and what refused each.
+    if let asked = env["CHURN_PROBE"], let at = asked.firstIndex(of: "@") {
+      let name = String(asked[..<at])
+      let span = asked[asked.index(after: at)...].split(separator: "-").compactMap { Double($0) }
+      PeakOverlay.probe = { p in
+        guard span.count == 2, now >= span[0], now <= span[1], let i = p.names.firstIndex(of: name) else { return }
+        let place = p.places[i]
+        let top = p.tops[i]
+        let size = place.rect.size
+        let reach = PeakLabels.reach(place.rect, to: top)
+        var found: [(CGFloat, CGRect, [String])] = []
+        var y = p.bounds.minY
+        while y + size.height <= p.bounds.maxY {
+          var x = p.bounds.minX
+          while x + size.width <= p.bounds.maxX {
+            let rect = CGRect(x: x, y: y, width: size.width, height: size.height)
+            let d = PeakLabels.reach(rect, to: top)
+            if d < reach - size.height / 2 {
+              found.append(
+                (d, rect, PeakLabels.refusals(
+                  i, rect: rect, tops: p.tops, places: p.places, names: p.names, taken: p.taken, within: p.bounds,
+                  words: p.words, trace: p.trace, others: p.others, gap: p.gap)))
+            }
+            x += 4
+          }
+          y += 4
+        }
+        found.sort { $0.0 < $1.0 }
+        var why: [String: Int] = [:]
+        for f in found { for r in Set(f.2.map { $0.replacingOccurrences(of: #" \d+ MHz"#, with: " N MHz", options: .regularExpression) }) { why[r, default: 0] += 1 } }
+        print(String(format: "PROBE %.2f s %@ at %.0f,%.0f %.0fx%.0f, top %.0f,%.0f, %.1f heights away; %d nearer spots, %d clean", now, name, place.rect.midX, place.rect.midY, size.width, size.height, top.x, top.y, reach / size.height, found.count, found.filter { $0.2.isEmpty }.count))
+        for f in found.prefix(6) { print(String(format: "  at %.0f,%.0f (%.1f heights): %@", f.1.midX, f.1.midY, f.0 / size.height, f.2.isEmpty ? "clean" : f.2.joined(separator: ", "))) }
+        print("  refused by: " + why.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)" }.joined(separator: "; "))
+      }
+    }
+    defer { PeakOverlay.probe = nil }
+    for url in urls {
+      said = []
+      let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+      let size = NSRect(x: 0, y: 0, width: width, height: width * 2 / 3)
+      let window = NSWindow(contentRect: size, styleMask: [.titled], backing: .buffered, defer: false)
+      let view = ScreenView(frame: size)
+      view.peakReadouts = .labels
+      window.contentView = view
+      now = 0
+      view.peaksClock = { now }
+      let hold = PeakHold(readsLabels: false)
+      hold.window = env["CHURN_HOLD"].flatMap(Double.init) ?? 60
+      hold.peakCount = env["CHURN_PEAKS"].flatMap(Int.init) ?? 20
+      var queue = PeakSoundQueue()
+      var (scale, graph): (GraphScale?, Graph?) = (nil, nil)
+      var time = 0.0
+      var stamps: [Double] = []
+      var (smaller, labelled, layoutTime, layouts) = (0, 0, 0.0, 0)
+      func play(until t: TimeInterval) {
+        while let due = queue.nextStart, due <= t + 0.001 {
+          now = max(due, now)
+          let turn = queue.start(now: now) { event in event.enter ? view.labelShows(event.label) : true }
+          guard let start = turn.start, start.event.enter else { continue }
+          let light = PeakSounds.light(enter: true, lasting: ping.finishes[start.version] / start.rate)
+          _ = view.startWash(start.event.label, light)
+        }
+      }
+      for k in 0..<CGImageSourceGetCount(source) {
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, k, nil) as? [String: Any]
+        let gif = properties?[kCGImagePropertyGIFDictionary as String] as? [String: Any]
+        defer { time += (gif?[kCGImagePropertyGIFUnclampedDelayTime as String] as? Double) ?? 0.1 }
+        guard let image = CGImageSourceCreateImageAtIndex(source, k, nil), let snapshot = Snapshot(image) else { continue }
+        if graph == nil { graph = Graph.find(on: snapshot) }
+        if scale == nil, let graph { scale = GraphScale.read(graph, on: snapshot) }
+        guard let scale else { continue }
+        play(until: time)
+        now = time
+        hold.add(snapshot, at: start.addingTimeInterval(time), labels: scale)
+        view.show(image)
+        let before = said.count
+        let changes = view.showPeaks(
+          hold.state, at: start.addingTimeInterval(time), waits: true, leavesWait: PeakSounds.leavesSound)
+        for label in changes.left { view.startFade(label.id) }
+        queue.add(changes.entered.map { (ping, PeakSoundQueue.Event(label: $0, enter: true)) }, at: time)
+        play(until: time)
+        view.displayIfNeeded()
+        _ = view.keptPeaks
+        while view.labelsLayingOut {
+          RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+          view.displayIfNeeded()
+          _ = view.keptPeaks
+        }
+        stamps += Array(repeating: time, count: said.count - before)
+        let (forms, took) = view.lastForms
+        labelled += forms.count
+        smaller += forms.filter { $0 != .full }.count
+        if let took {
+          layoutTime += took
+          layouts += 1
+        }
+      }
+      let moves = said.indices.filter { said[$0].contains(" moved ") }
+      let quiet = moves.filter { said[$0].contains("nothing else changed") }
+      let back = moves.filter { said[$0].contains("back to where it was") }
+      let clean = moves.filter { said[$0].contains("the spot it left was still clean") }
+      var reasons: [String: Int] = [:]
+      for k in quiet {
+        let why = said[k].components(separatedBy: "laid out again for ").dropFirst().first?
+          .components(separatedBy: "; ").first ?? "?"
+        reasons[why, default: 0] += 1
+      }
+      print("CHURN drawings waiting for their layout: \(LabelFlight.waitingDrawings)")
+      print(
+        "CHURN \(url.lastPathComponent): \(moves.count) moves, \(quiet.count) with nothing else changed, \(back.count) out and back, \(clean.count) off a clean spot; \(smaller) of \(labelled) labels drawn smaller; \(layouts) layouts, \(String(format: "%.0f", layoutTime / Double(max(1, layouts)) * 1000)) ms each")
+      for (why, n) in reasons.sorted(by: { $0.value > $1.value }) { print("  \(n) laid out again for \(why)") }
+      if let out = env["CHURN_LOG"] {
+        let lines = said.indices.map { String(format: "%7.2f %@", stamps[$0], said[$0]) }
+        try lines.joined(separator: "\n").write(toFile: out, atomically: true, encoding: .utf8)
+      }
+      XCTAssertEqual(quiet.count, 0, "\(url.lastPathComponent): moves with nothing new")
+      // Back where it was a few seconds ago from a spot still clean: a label went to make room, and needn't have.
+      XCTAssertEqual(back.filter { clean.contains($0) }.count, 0, "\(url.lastPathComponent): out and back off a clean spot")
+    }
+  }
+}
