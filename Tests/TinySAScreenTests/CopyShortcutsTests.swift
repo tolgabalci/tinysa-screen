@@ -79,6 +79,31 @@ final class CopyShortcutsTests: XCTestCase {
     return TrimModel(clip: clip, began: start, trim: Trim(clip, began: start, leadIn: 0))
   }
 
+  /// While the GIF's peak hold is made again for the choices, the preview says so and Copy Frame waits for it, as
+  /// on a busy Mac it takes a while. Up to 1.7 it copied another hold's peaks, or none.
+  func testCopyFrameWaitsForThePeaksBeingWorkedOut() throws {
+    let plain = try model()
+    var ran = false
+    plain.whenHeld { ran = true }
+    XCTAssertTrue(ran, "nothing worked out: at once")
+    let hold = PeakHold()
+    let scale = GraphScale(level0: -10, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000)
+    let frame = try XCTUnwrap(plain.clip.frame(at: start)?.snapshot())
+    hold.add(frame, at: start, labels: scale)
+    let clip = plain.clip.with(peaks: [PeakMoment(time: start, state: hold.state)])
+    let model = TrimModel(clip: clip, began: start, trim: Trim(clip, began: start, leadIn: 0))
+    model.makeHeldPeaks(wanted: true)
+    XCTAssertTrue(model.workingOutPeaks)
+    var copied = false
+    model.whenHeld { copied = true }
+    XCTAssertFalse(copied, "waits for the hold")
+    let until = Date().addingTimeInterval(30)
+    while !copied, Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    XCTAssertTrue(copied)
+    XCTAssertFalse(model.workingOutPeaks)
+    XCTAssertNotNil(model.heldPeaks)
+  }
+
   /// Copy Frame: the frame at the playhead as the GIF has it, at the GIF's own size with the strip under the
   /// screen, on the pasteboard as a picture.
   func testCopyFrameIsThePictureTheGIFHasAtThePlayhead() throws {

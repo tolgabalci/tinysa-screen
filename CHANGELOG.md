@@ -237,6 +237,8 @@ Nothing is lost when the Mac is busy or slow. It may come later.
 - `--show`, sessions and MCP wait for the window as long as the app is opening, and say it's still opening.
 - Control-C on a `record` with its own span stops and saves it when the app was slow to say what it supports.
 - The `analyzer.back` event waits for the span to be read rather than leaving it out.
+- While the recording editor works out the GIF's peaks for new choices, its preview says so, and **Copy Frame** waits
+  for them rather than copying the peaks from before.
 
 ### Fixes
 

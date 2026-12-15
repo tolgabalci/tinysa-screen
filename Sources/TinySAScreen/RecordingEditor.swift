@@ -277,6 +277,16 @@ struct RecordingEditor: View {
       }
     }
     .frame(width: width, height: height)
+    .overlay(alignment: .topTrailing) {
+      if model.workingOutPeaks, options.peaks != nil {
+        Text("Working out the peaks…")
+          .font(.caption.weight(.medium))
+          .padding(.horizontal, 7)
+          .padding(.vertical, 3)
+          .background(.thinMaterial, in: Capsule())
+          .padding(6)
+      }
+    }
     .overlay(alignment: .bottomLeading) {
       if let outside {
         Text(outside)
@@ -672,6 +682,11 @@ struct RecordingEditor: View {
   /// ⌘C: the frame at the playhead on the pasteboard as a picture, as the GIF has it (its size, the peaks, the
   /// strip under the screen). The editor stays open.
   private func copyFrame() {
+    // The peaks it shows made for the choices now first, however long that takes.
+    model.whenHeld { copyFrameNow() }
+  }
+
+  private func copyFrameNow() {
     guard let frame = Self.frame(model, options: options, fresh: freshWanted), Self.copy(frame) else {
       NSSound.beep()
       return
@@ -1214,22 +1229,48 @@ final class TrimModel: ObservableObject {
   private var wanted: (hold: GIFHold, start: Date)?
   private var heldWork: DispatchWorkItem?
 
+  /// The GIF's peak hold being made again for the choices now: till it's ready the preview shows the one before (or
+  /// none) and says so, and Copy Frame waits for it (`whenHeld`). Up to 1.7 the preview showed another hold's peaks,
+  /// or none, as this one's, and Copy Frame copied them.
+  @Published private(set) var workingOutPeaks = false
+  private var waitingForHold: [() -> Void] = []
+
+  /// `then` once the peak hold for the choices now is ready: at once when it is.
+  func whenHeld(_ then: @escaping () -> Void) {
+    guard workingOutPeaks else { return then() }
+    waitingForHold.append(then)
+  }
+
+  private func heldReady() {
+    workingOutPeaks = false
+    let waiting = waitingForHold
+    waitingForHold.removeAll()
+    for then in waiting { then() }
+  }
+
   func makeHeldPeaks(wanted asked: Bool) {
     guard asked, clip.hasPeaks else {
       heldWork?.cancel()
       heldPeaks = nil
       heldFor = nil
       wanted = nil
+      heldReady()
       return
     }
     let hold = hold
     let key = (hold: hold, start: hold.fresh ? trim.start : clip.start)
-    if let heldFor, heldFor.hold == key.hold, heldFor.start == key.start { return }
+    if let heldFor, heldFor.hold == key.hold, heldFor.start == key.start, heldPeaks != nil {
+      if workingOutPeaks { heldReady() }  // back to the hold made: the one under way not wanted
+      heldWork?.cancel()
+      wanted = key
+      return
+    }
     // Meanwhile the one before, unless it starts elsewhere: New peak capture from another start would show peaks
     // from before this one.
     heldWork?.cancel()
     if let heldFor, heldFor.hold.fresh != key.hold.fresh || heldFor.start != key.start { heldPeaks = nil }
     wanted = key
+    workingOutPeaks = true
     let clip = clip
     let work = DispatchWorkItem { [weak self] in
       let made = clip.peaksReplayed(
@@ -1240,6 +1281,7 @@ final class TrimModel: ObservableObject {
           guard let self, let wanted = self.wanted, wanted.hold == key.hold, wanted.start == key.start else { return }
           self.heldPeaks = made
           self.heldFor = key
+          self.heldReady()
         }
       }
     }
