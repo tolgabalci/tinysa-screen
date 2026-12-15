@@ -1351,7 +1351,7 @@ final class IntegrationTests: XCTestCase {
     Thread { inSession.value = automation.handle(asked, cancelled: { ended.isSet }) }.start()
     began("a.py")
     ended.set()
-    let closed = automation.closeLocalSession(id, quickly: true)
+    let closed = automation.closeLocalSession(id)
     XCTAssertEqual(closed.files, [file("session.gif")])
     XCTAssertTrue(FileManager.default.fileExists(atPath: file("session.gif")))
     // The close waits for the GIF. The asking thread stores its reply a moment after `handle` returns, so wait for it.

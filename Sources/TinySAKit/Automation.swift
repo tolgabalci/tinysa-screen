@@ -1126,7 +1126,7 @@ public final class Automation: @unchecked Sendable {
     let asked = sessions.entry(id)
     let reason = asked?.closing ?? "gone"
     // The app quitting waits for its recordings, labels and all, as long as they take (its window says so).
-    let (files, onEnd) = closeSession(id, quickly: false)
+    let (files, onEnd) = closeSession(id)
     // The window its program's --show opened, or that it asked to close, closed as it ends (as close would, so not
     // one the person turned to, nor while another program uses it).
     if request.closeAtEnd == true || asked?.closeAtEnd == true, reason != "app-quit", sessions.all.isEmpty,
@@ -1187,12 +1187,12 @@ public final class Automation: @unchecked Sendable {
     thread.start()
   }
 
-  /// How a session ends, however it ends: its recordings saved (`quickly`, a Control-C on the command line: without
-  /// waiting long for the screen's labels; an app quitting waits for them), the peaks it follows let go of, its end commands sent while it still holds the analyzer (no other program
-  /// comes between), a pause it left on the analyzer resumed, then it leaves the list. The files saved and the end
-  /// commands sent.
+  /// How a session ends, however it ends: its recordings saved (their labels waited for, however long a busy Mac
+  /// takes), the peaks it follows let go of, its end commands sent while it still holds the analyzer (no other
+  /// program comes between), a pause it left on the analyzer resumed, then it leaves the list. The files saved and the
+  /// end commands sent.
   @discardableResult
-  public func closeSession(_ id: UUID, quickly: Bool) -> (files: [String], onEnd: [String]) {
+  public func closeSession(_ id: UUID) -> (files: [String], onEnd: [String]) {
     let running = lock.locked { () -> [ProgramRecording] in
       closedSessions.insert(id)  // in the same step: a recording of it beginning now isn't added after this
       let mine = programRecordings.values.filter { $0.session == id }
@@ -1201,7 +1201,7 @@ public final class Automation: @unchecked Sendable {
     }
     var files: [String] = []
     for recording in running {
-      let reply = finish(recording, labelsWait: quickly ? 3 : Self.labelsWait)
+      let reply = finish(recording)
       if reply.ok, let file = reply.file { files.append(file) }
     }
     // A `record` of its still under way stops as its session ends and is saved too: waited for, however long its GIF
@@ -1359,13 +1359,13 @@ public final class Automation: @unchecked Sendable {
     sessions.queue(event, for: id)
   }
 
-  /// That session ended: its recordings saved, its end commands sent.
-  /// `quickly` (a signal ending it): its recordings saved without waiting long for the screen's labels (a new
-  /// process's first read takes a while), so they're saved, and its end commands sent, before it has to go.
+  /// That session ended: its recordings saved, labels and all, however long they take, its end commands sent. A
+  /// Control-C waits for them too: up to 1.7 its labels got 3 s, and a new process's first read takes most of a
+  /// minute, so its peaks came without frequencies or levels. A second Control-C quits at once.
   @discardableResult
-  public func closeLocalSession(_ id: String, quickly: Bool = false) -> (files: [String], onEnd: [String]) {
+  public func closeLocalSession(_ id: String) -> (files: [String], onEnd: [String]) {
     guard let mine = UUID(uuidString: id) else { return ([], []) }
-    let closed = closeSession(mine, quickly: quickly)
+    let closed = closeSession(mine)
     lock.locked { _ = localSessions.remove(mine) }
     return closed
   }

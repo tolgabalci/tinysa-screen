@@ -187,11 +187,26 @@ extension CommandLineTool {
     }
     signal(SIGINT, SIG_IGN)
     let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
+    // The first Control-C saves the session's recordings, labels and all, however long that takes, and puts the
+    // analyzer back; a second quits at once, what wasn't saved left out and its files removed.
+    let signalsCame = SignalCount()
     interrupt.setEventHandler {
+      guard signalsCame.next() == 1 else {
+        GIFLeftovers.removeAll()
+        print("")
+        exit(130)
+      }
       link?.end()
-      if let own { own.automation.closeLocalSession(own.id, quickly: true) }
-      print("")
-      exit(130)
+      guard let own else {
+        print("")
+        exit(130)
+      }
+      FileHandle.standardError.write(
+        Data("\ntinysa-screen: saving the recordings, waiting for the screen's labels, and putting the analyzer back. Press Control-C again to quit now.\n".utf8))
+      Thread {
+        own.automation.closeLocalSession(own.id)
+        exit(130)
+      }.start()
     }
     interrupt.resume()
     if terminal {
@@ -254,7 +269,7 @@ extension CommandLineTool {
       link.end()
     }
     if let own {
-      own.automation.closeLocalSession(own.id, quickly: false)
+      own.automation.closeLocalSession(own.id)
       own.session.stop()
     }
     return 0

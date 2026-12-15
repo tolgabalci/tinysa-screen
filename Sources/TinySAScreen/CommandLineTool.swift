@@ -725,7 +725,7 @@ enum CommandLineTool {
     func end() {
       guard !joined else { return }
       if let own, let sessionID {
-        own.automation.closeLocalSession(sessionID, quickly: true)
+        own.automation.closeLocalSession(sessionID)
         own.session.stop()
       } else if let sessionID {
         var end = ControlRequest(command: "end")
@@ -900,7 +900,7 @@ enum CommandLineTool {
           exit(128 + number)
         }
         FileHandle.standardError.write(
-          Data("tinysa-screen: saving the recordings and putting the analyzer back. Press Control-C again to quit now.\n".utf8))
+          Data("tinysa-screen: saving the recordings, waiting for the screen's labels, and putting the analyzer back. Press Control-C again to quit now.\n".utf8))
         Thread {
           let (files, onEnd) = close()
           beside.wait()
@@ -968,7 +968,7 @@ enum CommandLineTool {
         let localID = automation.openLocalSession(
           name: name, pid: getpid(), purpose: options.purpose, hold: options.hold == true)
         sessionID = localID
-        localEnd.set { automation.closeLocalSession(localID, quickly: interrupted.isSet) }  // the files and end commands
+        localEnd.set { automation.closeLocalSession(localID) }  // the files and end commands
         ownSession.set(session)
         automation.learnSetUpBeforeASession()  // its program's set-ups then never read in the middle of its work
         var line = automation.hello(session: "local")

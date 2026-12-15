@@ -208,8 +208,9 @@ Nothing is lost when the Mac is busy or slow. It may come later.
   word. A quit that doesn't wait leaves no files of an unsaved GIF behind.
 - At a quit, programs' recordings get their peaks' frequencies and levels, and every program's closing commands are
   sent, Quit Now or not.
-- Control-C on the command line's own session saves its recordings and puts the analyzer back however long that takes,
-  and a second Control-C quits at once.
+- Control-C on the command line's own session, or in its console, saves its recordings with their labels read and puts
+  the analyzer back, however long that takes, and says so. A second Control-C quits at once. Up to 1.7 the labels got
+  3 seconds, and the peaks came without frequencies or levels.
 - The Python module's `ask()`, and a session's `open()` and `close()`, wait as long as the work takes. Up to 1.7 they gave
   up after 120 seconds. `open()` and `close()` take a `timeout` if you want one, and `close()` never stops a helper
   that's still saving.
