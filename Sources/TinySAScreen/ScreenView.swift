@@ -321,6 +321,13 @@ final class ScreenView: NSView {
   func labelsGone() -> [NewLabels.Gone] { peaks.labelsGone() }
   var nextLabelGone: Date? { peaks.nextLabelGone }
   func labelShows(_ id: Int) -> Bool { peaks.shows(id) }
+  /// The labels pressed for room at the top of the graph, by their peaks' numbers (`PeakOverlay.labelsPressedAtTop`),
+  /// and a call as they change: a reference level a division higher would give them room.
+  var labelsPressedAtTop: Set<Int> { peaks.labelsPressedAtTop }
+  var pressedAtTopChanged: ((Set<Int>) -> Void)? {
+    get { peaks.pressedAtTopChanged }
+    set { peaks.pressedAtTopChanged = newValue }
+  }
   func labelOnGraph(_ id: Int) -> Bool { peaks.onGraph(id) }
 
   /// Label `id`, leaving, goes at once (`PeakOverlay.dropGhost`).

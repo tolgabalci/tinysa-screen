@@ -195,6 +195,17 @@ final class LabelFlight {
     movedFrom = movedFrom.filter { now.timeIntervalSince($0.value.at) <= 5 }
   }
 
+  /// The labels pressed for room at the top changed (`PeakOverlay.labelsPressedAtTop`): which, by what they show.
+  func pressedAtTop(_ numbers: Set<Int>, in state: PeakHold.State?) {
+    let names = (state?.peaks ?? []).filter { numbers.contains($0.number) }.map { peak in
+      peak.frequency.map { String(format: "%.0f MHz", Double($0) / 1e6) } ?? "#\(peak.number)"
+    }
+    Self.say(
+      names.isEmpty
+        ? "no label pressed for room at the top"
+        : "pressed for room at the top, whole only with the graph's top line higher: " + names.joined(separator: ", "))
+  }
+
   private static func say(_ words: String) {
     log.notice("\(words, privacy: .public)")
     #if DEBUG

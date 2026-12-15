@@ -735,6 +735,7 @@ final class PeakOverlay {
       let out = Self.layOut(sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken)
       lastLayout = LabelFlight.Layout(
         fresh: out.fresh, far: out.far, left: out.left, why: out.why, seconds: CACurrentMediaTime() - asked)
+      if memory === labelMemory { notePressed(out.pressed) }
       layouts += 1
       laidOut[id] = (key, out.result)
       return out.result
@@ -762,6 +763,7 @@ final class PeakOverlay {
         MainActor.assumeIsolated {
           guard let self else { return }
           self.laying.remove(id)
+          if id == ObjectIdentifier(self.labelMemory) { self.notePressed(out.pressed) }
           self.layouts += 1
           self.laidOut[id] = (box.key, out.result)
           self.arrived[id] = LabelFlight.Layout(
@@ -824,7 +826,7 @@ final class PeakOverlay {
   #endif
   private typealias Laid = (
     result: (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>), fresh: Set<Int>,
-    far: [Int: String], left: [Int: String], why: String?
+    far: [Int: String], left: [Int: String], why: String?, pressed: Set<Int>
   )
   private final class KeyBox: @unchecked Sendable {
     let key: PlaceKey
@@ -833,6 +835,20 @@ final class PeakOverlay {
   private static let queue = DispatchQueue(label: "io.github.tolgabalci.tinysa-screen.labels", qos: .userInitiated)
   /// Laid out on the spot, as tests want them.
   static var inline = NSClassFromString("XCTestCase") != nil
+  /// The labels pressed for room at the top of the graph, by their peaks' numbers: each one whose whole label doesn't
+  /// fit right above its peak under the graph's top line, drawn smaller or away from its peak
+  /// (`PeakLabels.pressedAtTop`), as the last layout of the labels found them. A reference level a division higher
+  /// would give them room. Empty with tags, a box or no peaks.
+  private(set) var labelsPressedAtTop = Set<Int>()
+  /// Called on the main thread as `labelsPressedAtTop` changes.
+  var pressedAtTopChanged: ((Set<Int>) -> Void)?
+  private func notePressed(_ pressed: Set<Int>) {
+    guard pressed != labelsPressedAtTop else { return }
+    labelsPressedAtTop = pressed
+    flight.pressedAtTop(pressed, in: state)
+    pressedAtTopChanged?(pressed)
+  }
+
   /// Called as a layout off the main thread is ready: the peaks drawn again (`ScreenView`).
   var laidOutNow: (() -> Void)?
   /// The labels as each new layout drew them, in the screen's pixels: a GIF or the editor's preview of that moment
@@ -908,8 +924,16 @@ final class PeakOverlay {
     let inputs = LabelMemory.Inputs(
       since: state.since, numbers: state.peaks.map(\.number), tops: tops, sizes: sizes, forms: forms, bounds: graph,
       gap: CGFloat(gap) * scale, words: words, taken: taken)
+    // The labels pressed for room at the top, by their peaks' numbers (`PeakLabels.pressedAtTop`).
+    func pressed(_ placed: [(place: PeakLabels.Place, form: PeakLabels.Form)]) -> Set<Int> {
+      Set(
+        PeakLabels.pressedAtTop(
+          placed, wholes: sizes.map { $0.first ?? .zero }, tops: tops, within: graph, gap: CGFloat(gap) * scale,
+          whole: forms.first ?? .full
+        ).map { state.peaks[$0].number })
+    }
     if let again = memory.reused(inputs, others: others) {
-      return ((tops, again.map(\.place), again.map(\.form), []), [], [:], [:], nil)
+      return ((tops, again.map(\.place), again.map(\.form), []), [], [:], [:], nil, pressed(again))
     }
     let why = memory.miss(inputs, others: others)
     let fresh = Set(state.peaks.indices.filter { $0 >= previous.count || previous[$0] == nil }.map { state.peaks[$0].number })
@@ -977,7 +1001,7 @@ final class PeakOverlay {
     }
     memory.remember(places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
     memory.noteLayout(inputs, formed)
-    return ((tops, places, formed.map(\.form), gone), fresh, far, left, why)
+    return ((tops, places, formed.map(\.form), gone), fresh, far, left, why, pressed(formed))
   }
 
   /// A ring in the Mac's accent colour around a peak's top, for a row of the list (highlighted, or under the pointer).

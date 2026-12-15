@@ -266,7 +266,75 @@ public enum PeakLabels {
   /// where that's clean with the others where they went (`backWhereClean`). With `keepsLabels` (a comparison) they stay
   /// whatever it leaves smaller, and with `freesKeptLabels` the labels kept in the crowd of one left smaller are free to
   /// move for it, if that makes the labels bigger.
+  ///
+  /// Where that leaves labels smaller, the same again with an arrow let run under another label's corner a little
+  /// (`cutsCorners`), taken if it leaves fewer smaller: before any label is smaller (the owner's requirement, 4).
   public static func place(
+    forms sizes: [[CGSize]], _ forms: [Form], at tops: [CGPoint], order: [Int]? = nil, within bounds: CGRect,
+    gap: CGFloat, trace: [CGPoint?] = [], previous: [CGRect?] = [], previousForms: [Form?] = [],
+    others: [CGPoint] = [], words: [CGRect] = [], around taken: [Taken] = [],
+    givingWay: ((Set<Int>) -> Void)? = nil, settling: Bool = false
+  ) -> [(place: Place, form: Form)] {
+    func once(_ gone: inout Set<Int>) -> [(place: Place, form: Form)] {
+      var given = Set<Int>()
+      let placed = placeOnce(
+        forms: sizes, forms, at: tops, order: order, within: bounds, gap: gap, trace: trace, previous: previous,
+        previousForms: previousForms, others: others, words: words, around: taken, givingWay: { given = $0 },
+        settling: settling)
+      gone = given
+      return placed
+    }
+    func shortfall(_ placed: [(place: Place, form: Form)]) -> Int {
+      placed.reduce(0) { $0 + (forms.firstIndex(of: $1.form) ?? 0) + ($1.place.unclear ? forms.count : 0) }
+    }
+    var gone = Set<Int>()
+    var placed = once(&gone)
+    if cornersAllowed, !cutsCorners, forms.count > 1, shortfall(placed) > 0 {
+      var goneCut = Set<Int>()
+      let cut = $cutsCorners.withValue(true) { once(&goneCut) }
+      if shortfall(cut) < shortfall(placed) {
+        explain?(-1, "an arrow under a label's corner: \(shortfall(placed)) → \(shortfall(cut)) smaller")
+        (placed, gone) = (cut, goneCut)
+      }
+    }
+    if !gone.isEmpty { givingWay?(gone) }
+    return placed
+  }
+
+  /// Whether an arrow may run under another label's corner a little where that leaves fewer labels smaller
+  /// (`place(forms:)`): on only for a replay (LABELS_CORNERS) till it's steady. On a raw capture of an RFID inventory
+  /// it left fewer labels smaller, but labels went out and back as corners were let through in one layout and not the
+  /// next, and each layout with a label smaller was laid out twice.
+  nonisolated(unsafe) static var cornersAllowed = ProcessInfo.processInfo.environment["LABELS_CORNERS"] != nil
+  /// Laid out with arrows let run under another label's corner (`throughCorner`).
+  @TaskLocal static var cutsCorners = false
+  /// How much of a label's corner an arrow may run under, at most: a share of its smaller side, the arrow's run under
+  /// it no longer than that and all of it that near one of the label's corners.
+  static let cornerShare: CGFloat = 0.3
+
+  /// Whether the line from `a` to `b` runs under `rect` only through one of its corners, a little (`cornerShare`).
+  public static func throughCorner(_ a: CGPoint, _ b: CGPoint, _ rect: CGRect) -> Bool {
+    guard let (low, high) = clipped(a, b, rect) else { return false }
+    let limit = cornerShare * min(rect.width, rect.height)
+    let p = CGPoint(x: a.x + (b.x - a.x) * low, y: a.y + (b.y - a.y) * low)
+    let q = CGPoint(x: a.x + (b.x - a.x) * high, y: a.y + (b.y - a.y) * high)
+    guard hypot(q.x - p.x, q.y - p.y) <= limit else { return false }
+    let corners = [
+      CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY), CGPoint(x: rect.minX, y: rect.maxY),
+      CGPoint(x: rect.maxX, y: rect.maxY),
+    ]
+    return corners.contains { c in hypot(p.x - c.x, p.y - c.y) <= limit && hypot(q.x - c.x, q.y - c.y) <= limit }
+  }
+
+  /// Whether an arrow from `a` to `b` runs under `rect` as the layout counts it: under a corner a little is let
+  /// through while `cutsCorners`.
+  static func runsUnder(_ a: CGPoint, _ b: CGPoint, _ rect: CGRect) -> Bool {
+    guard crosses(a, b, rect) else { return false }
+    return !(cutsCorners && throughCorner(a, b, rect))
+  }
+
+  /// `place(forms:)` laid out once.
+  static func placeOnce(
     forms sizes: [[CGSize]], _ forms: [Form], at tops: [CGPoint], order: [Int]? = nil, within bounds: CGRect,
     gap: CGFloat, trace: [CGPoint?] = [], previous: [CGRect?] = [], previousForms: [Form?] = [],
     others: [CGPoint] = [], words: [CGRect] = [], around taken: [Taken] = [],
@@ -279,18 +347,30 @@ public enum PeakLabels {
         previousForms: previousForms, others: others, words: words, around: taken, givingWay: givingWay,
         settling: settling, pinned: pinned)
     }
-    let pins = Self.pins(
-      sizes, forms, tops: tops, order: order ?? Array(0..<count), within: bounds, gap: gap, trace: trace, words: words,
-      previous: previous, previousForms: previousForms, others: others, around: taken)
+    // A label whose arrow ran under another's corner stays so while that's all it does (`cutsCorners`): judged by the
+    // stricter rule, it was laid out again and went back and forth as corners were let through or not.
+    let pins = $cutsCorners.withValue(cornersAllowed || cutsCorners) {
+      Self.pins(
+        sizes, forms, tops: tops, order: order ?? Array(0..<count), within: bounds, gap: gap, trace: trace,
+        words: words, previous: previous, previousForms: previousForms, others: others, around: taken)
+    }
     // How much smaller the labels are, in all: the fewer the better.
     func shortfall(_ placed: [(place: Place, form: Form)]) -> Int {
       placed.reduce(0) { $0 + (forms.firstIndex(of: $1.form) ?? 0) + ($1.place.unclear ? forms.count : 0) }
     }
     func staying(_ placed: [(place: Place, form: Form)]) -> [(place: Place, form: Form)] {
-      guard staysPut else { return placed }
-      return backWhereClean(
-        placed, at: tops, order: order ?? Array(0..<count), within: bounds, gap: gap, trace: trace, words: words,
-        previous: previous, others: others, around: taken)
+      let kept =
+        staysPut
+        ? $cutsCorners.withValue(cornersAllowed || cutsCorners) {
+          backWhereClean(
+            placed, at: tops, order: order ?? Array(0..<count), within: bounds, gap: gap, trace: trace, words: words,
+            previous: previous, others: others, around: taken)
+        }
+        : placed
+      guard bringsNear else { return kept }
+      return nearWhereFree(
+        kept, at: tops, order: order ?? Array(0..<count), within: bounds, gap: gap, trace: trace, words: words,
+        others: others, around: taken, wholes: sizes.map { $0.first ?? .zero }, forms: forms)
     }
     guard !pins.isEmpty else { return staying(arrange([:], givingWay: givingWay)) }
     // A label whose spot is still clean stays put unless a label needs its room: the labels laid out around those,
@@ -440,6 +520,99 @@ public enum PeakLabels {
       }
     }
     return out
+  }
+
+  /// How near its peak a label must come where it can: within two of its heights. One further, with a clean spot that
+  /// near free, goes there (`nearWhereFree`).
+  static let nearHeights: CGFloat = 2
+  /// Whether labels far from their peaks come near where it's free (`nearWhereFree`): off only for a replay's
+  /// comparison (LABELS_NOT_NEAR).
+  nonisolated(unsafe) static var bringsNear = ProcessInfo.processInfo.environment["LABELS_NOT_NEAR"] == nil
+
+  /// Each label further than `nearHeights` of its heights from its peak goes to the cheapest clean spot within them,
+  /// where there's one with the others where they are, the oldest first: kept where it was, a label stayed far from its
+  /// peak with room by it plain to see (1.8.0, an RFID inventory: the owner's "where it was obvious they could get
+  /// close, get close").
+  static func nearWhereFree(
+    _ placed: [(place: Place, form: Form)], at tops: [CGPoint], order: [Int], within bounds: CGRect, gap: CGFloat,
+    trace: [CGPoint?], words: [CGRect], others: [CGPoint], around taken: [Taken], wholes: [CGSize] = [],
+    forms: [Form] = []
+  ) -> [(place: Place, form: Form)] {
+    var out = placed
+    let count = min(out.count, tops.count)
+    let line = Line(trace, within: bounds, words: words)
+    // The room right around the peak of each label drawn smaller, which it needs to grow whole: no label comes near
+    // its own peak there (labels went smaller for it on an RFID inventory).
+    func rooms() -> [CGRect] {
+      (0..<count).compactMap { j in
+        guard j < wholes.count, out[j].form != (forms.first ?? .full) else { return nil }
+        let w = wholes[j]
+        return CGRect(x: tops[j].x - w.width, y: tops[j].y - 2 * w.height, width: 2 * w.width, height: 3 * w.height)
+      }
+    }
+    for i in order where i >= 0 && i < count && out[i].place.rect != .zero {
+      let rect = out[i].place.rect
+      guard reach(rect, to: tops[i]) > nearHeights * rect.height else { continue }
+      guard
+        let spot = nearestClean(
+          i, size: rect.size, tops: tops, places: out.map(\.place), within: bounds, gap: gap, line: line, others: others,
+          around: taken, avoiding: rooms())
+      else { continue }
+      explain?(i, "near its peak: a clean spot there")
+      out[i].place = Place(rect: spot.rect, arrowStart: spot.start)
+    }
+    return out
+  }
+
+  /// The cheapest spot for label `i` at `size` within `nearHeights` of its heights from its peak that's clean by every
+  /// rule with the other labels at `places` and those leaving (`taken`): the spots a step of an eighth of its size
+  /// apart around its peak. Nil where none is.
+  static func nearestClean(
+    _ i: Int, size: CGSize, tops: [CGPoint], places: [Place], within bounds: CGRect, gap: CGFloat, line: Line,
+    others: [CGPoint], around taken: [Taken], avoiding: [CGRect] = []
+  ) -> Spot? {
+    let top = tops[i]
+    let near = nearHeights * size.height
+    let margin = max(1, gap / 2)
+    let (stepX, stepY) = (max(2, size.width / 8), max(2, size.height / 8))
+    var best: Spot?
+    var y = max(bounds.minY, top.y - near - size.height)
+    while y <= min(bounds.maxY - size.height, top.y + near) + 1e-6 {
+      var x = max(bounds.minX, top.x - near - size.width)
+      while x <= min(bounds.maxX - size.width, top.x + near) + 1e-6 {
+        defer { x += stepX }
+        let rect = CGRect(x: x, y: y, width: size.width, height: size.height)
+        guard reach(rect, to: top) <= near, !avoiding.contains(where: { $0.intersects(rect) }),
+          let spot = Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others),
+          spot.cost < best?.cost ?? .infinity
+        else { continue }
+        let clear = places.indices.allSatisfy { j in
+          guard j != i, places[j].rect != .zero else { return true }
+          let other = places[j]
+          return !rect.insetBy(dx: -margin, dy: -margin).intersects(other.rect)
+            && Layout.apart(spot, top, Spot(rect: other.rect, start: other.arrowStart, cost: 0), tops[j], margin: margin)
+        }
+        guard clear, taken.allSatisfy({ $0.clear(of: rect, start: spot.start, top: top, margin: margin) }) else { continue }
+        best = spot
+      }
+      y += stepY
+    }
+    return best
+  }
+
+  /// The labels pressed for room at the top of the graph, by their places in `placed`: each whose whole label doesn't
+  /// fit right above its peak under the graph's top line, drawn smaller or further than `nearHeights` of its heights
+  /// from its peak. The reference level a division higher would give them room (the owner's requirement, 5).
+  public static func pressedAtTop(
+    _ placed: [(place: Place, form: Form)], wholes: [CGSize], tops: [CGPoint], within bounds: CGRect, gap: CGFloat,
+    whole: Form = .full
+  ) -> [Int] {
+    placed.indices.filter { i in
+      guard i < wholes.count, i < tops.count, placed[i].place.rect != .zero else { return false }
+      guard tops[i].y - gap - wholes[i].height < bounds.minY else { return false }
+      let place = placed[i].place.rect
+      return placed[i].form != whole || reach(place, to: tops[i]) > nearHeights * place.height
+    }
   }
 
   /// How far a label at `rect` is from its peak's `top`: from the box's nearest point.
@@ -917,9 +1090,9 @@ public enum PeakLabels {
     /// Two spots that can both be taken: the labels apart, neither on the other's arrow, the arrows not crossing.
     static func apart(_ a: Spot, _ aTop: CGPoint, _ b: Spot, _ bTop: CGPoint, margin: CGFloat) -> Bool {
       if a.rect.insetBy(dx: -margin, dy: -margin).intersects(b.rect) { return false }
-      if let start = b.start, crosses(start, bTop, a.rect.insetBy(dx: -margin / 2, dy: -margin / 2)) { return false }
+      if let start = b.start, runsUnder(start, bTop, a.rect.insetBy(dx: -margin / 2, dy: -margin / 2)) { return false }
       if let start = a.start {
-        if crosses(start, aTop, b.rect.insetBy(dx: -margin / 2, dy: -margin / 2)) { return false }
+        if runsUnder(start, aTop, b.rect.insetBy(dx: -margin / 2, dy: -margin / 2)) { return false }
         if let other = b.start, intersects(start, aTop, other, bTop) { return false }
       }
       return true
@@ -1455,6 +1628,24 @@ public enum PeakLabels {
   }
 
   /// Whether the line from `a` to `b` passes through `rect` (a stretch of it inside, not a touch of an edge).
+  /// The share of the line from `a` to `b` where it enters `rect` and where it leaves it; nil where it misses it.
+  static func clipped(_ a: CGPoint, _ b: CGPoint, _ rect: CGRect) -> (CGFloat, CGFloat)? {
+    var low: CGFloat = 0
+    var high: CGFloat = 1
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    for (p, q) in [(-dx, a.x - rect.minX), (dx, rect.maxX - a.x), (-dy, a.y - rect.minY), (dy, rect.maxY - a.y)] {
+      if p == 0 {
+        if q <= 0 { return nil }
+        continue
+      }
+      let t = q / p
+      if p < 0 { low = max(low, t) } else { high = min(high, t) }
+      if low >= high { return nil }
+    }
+    return (low, high)
+  }
+
   static func crosses(_ a: CGPoint, _ b: CGPoint, _ rect: CGRect) -> Bool {
     var low: CGFloat = 0
     var high: CGFloat = 1

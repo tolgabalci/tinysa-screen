@@ -26,6 +26,8 @@ final class LabelReplayTests: XCTestCase {
     case behind = "an arrow behind a label"
     case farBelow = "a label far below its peak"
     case overLeaving = "a label over one leaving"
+    /// Not a fault: an arrow under another label's corner a little, which the layout allows before a label is smaller.
+    case corner = "an arrow under a label's corner"
   }
 
   /// One picture's faults, each by the peaks' numbers it's between. Labels not drawn (no words) count for none.
@@ -45,7 +47,8 @@ final class LabelReplayTests: XCTestCase {
           found[.crossing, default: []].insert([numbers[i], numbers[j]])
         }
         if let s = a.arrowStart, PeakLabels.crosses(s, tops[i], b.rect) {
-          found[.behind, default: []].insert([numbers[i], numbers[j]])
+          let kind: Fault = PeakLabels.throughCorner(s, tops[i], b.rect) ? .corner : .behind
+          found[kind, default: []].insert([numbers[i], numbers[j]])
         }
       }
     }
@@ -71,6 +74,10 @@ final class LabelReplayTests: XCTestCase {
     var deepest = 0.0
     var pastTwo = 0
     var pastFour = 0
+    /// Layouts with a label over 4 of its heights from its peak, any way, and those of them with a clean spot within 2
+    /// heights of its peak free (`PeakLabels.nearestClean`): the owner's "where they could get close".
+    var farAway = 0
+    var farWithNear = 0
     /// Labels below their peaks, by how deep in half heights (the last bucket all past 6 heights), and the layouts by
     /// their deepest label.
     var labelDepths = [Int](repeating: 0, count: 13)
@@ -138,6 +145,8 @@ final class LabelReplayTests: XCTestCase {
       deepest = max(deepest, other.deepest)
       pastTwo += other.pastTwo
       pastFour += other.pastFour
+      farAway += other.farAway
+      farWithNear += other.farWithNear
       for k in 0..<13 {
         labelDepths[k] += other.labelDepths[k]
         layoutDepths[k] += other.layoutDepths[k]
@@ -165,7 +174,7 @@ final class LabelReplayTests: XCTestCase {
       }
     }
 
-    var faults: Int { onsets.values.reduce(0, +) }
+    var faults: Int { onsets.filter { $0.key != .corner }.values.reduce(0, +) }
 
     var line: String {
       let hours = max(seconds / 3600, 1e-9)
@@ -182,6 +191,7 @@ final class LabelReplayTests: XCTestCase {
         format: "%.0f s, %d pictures, %d layouts (%.1f ms each, slowest %.0f ms), unclear %d; deepest label %.1f heights under its peak, layouts past 2 heights %d, past 4 %d; forms %@, %d changes of form; today's clean layouts %d, laid out otherwise %d; ",
         seconds, pictures, layouts, 1000 * spent / Double(max(layouts, 1)), 1000 * slowest, unclear, deepest, pastTwo,
         pastFour, formText, formChanges, cleanToday, changedFromClean)
+        + String(format: "layouts with a label over 4 heights from its peak %d, with a clean spot within 2 heights free %d; ", farAway, farWithNear)
         + String(format: "labels on one signal %d (%.0f/h); tips joined by span %@; ", pairs, Double(pairs) / hours, joins.description)
         + String(format: "held line under the live trace in %d pictures (%d columns); ", underLive, underColumns)
         + String(format: "held labels gone at once in %d pictures, held peaks lost in %d; ", vanished, lost)
@@ -826,6 +836,25 @@ final class LabelReplayTests: XCTestCase {
       tally.deepest = max(tally.deepest, depth)
       if depth > 2 { tally.pastTwo += 1 }
       if depth > 4 { tally.pastFour += 1 }
+      do {
+        let around = picture.labelSurroundings(state)
+        let line = PeakLabels.Line(around.trace, within: around.bounds, words: around.words)
+        let far = places.indices.filter {
+          places[$0].rect != .zero && PeakLabels.reach(places[$0].rect, to: tops[$0]) > 4 * places[$0].rect.height
+        }
+        if !far.isEmpty { tally.farAway += 1 }
+        let near = far.filter { i in
+          PeakLabels.nearestClean(
+            i, size: places[i].rect.size, tops: tops, places: places, within: around.bounds,
+            gap: CGFloat(PeakLabels.labelGap * picture.scale), line: line, others: around.others, around: taken) != nil
+        }
+        if !near.isEmpty {
+          tally.farWithNear += 1
+          if jumpsShown {
+            SignalsReplay.report(String(format: "  FAR WITH NEAR %@ %@ %d peaks at %.1f s: %@", variant, name, count, at, near.map { wholes[$0].joined(separator: " ") }.joined(separator: "; ")))
+          }
+        }
+      }
       func bucket(_ d: Double) -> Int { min(12, Int(d * 2)) }
       for i in places.indices where drawn[i] && places[i].rect.minY >= tops[i].y {
         tally.labelDepths[bucket(depths[i])] += 1

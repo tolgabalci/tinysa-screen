@@ -240,6 +240,23 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertEqual(Self.faults(busy.map(\.place), tops, within: bounds), [])
   }
 
+  /// The labels pressed for room at the top: those whose whole label doesn't fit above their peaks under the graph's
+  /// top line, drawn smaller or far from their peaks. A label whole right by its peak, or one with room above, isn't.
+  func testLabelsPressedForRoomAtTheTop() {
+    let bounds = CGRect(x: 0, y: 0, width: 480, height: 320)
+    let whole = CGSize(width: 60, height: 40)
+    let tops = [CGPoint(x: 100, y: 20), CGPoint(x: 200, y: 20), CGPoint(x: 300, y: 20), CGPoint(x: 400, y: 120)]
+    let placed: [(place: PeakLabels.Place, form: PeakLabels.Form)] = [
+      (PeakLabels.Place(rect: CGRect(x: 70, y: 2, width: 60, height: 14)), .compact),  // smaller, under the top line
+      (PeakLabels.Place(rect: CGRect(x: 170, y: 220, width: 60, height: 40), arrowStart: CGPoint(x: 200, y: 220)), .full),  // far
+      (PeakLabels.Place(rect: CGRect(x: 304, y: 24, width: 60, height: 40)), .full),  // whole, right beside its peak
+      (PeakLabels.Place(rect: CGRect(x: 370, y: 2, width: 60, height: 14)), .compact),  // smaller, but room above
+    ]
+    let pressed = PeakLabels.pressedAtTop(
+      placed, wholes: Array(repeating: whole, count: 4), tops: tops, within: bounds, gap: 4)
+    XCTAssertEqual(pressed, [0, 1])
+  }
+
   /// A crowd with no room right above its peaks goes in tiers close under them, found by a search for that crowd, and
   /// never in one far row while tiers fit (1.8.0 build 894: six labels in a row at the graph's bottom, room near).
   func testACrowdGoesInTiersNearItsPeaksBeforeAFarRow() throws {
