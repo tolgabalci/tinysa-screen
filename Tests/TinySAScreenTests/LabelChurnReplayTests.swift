@@ -107,8 +107,12 @@ final class LabelChurnReplayTests: XCTestCase {
     // free (any, and one in no other peak's near zone), and each layout's CPU time; no assertions.
     let scoring = env["CHURN_SCORE"] != nil
     var (seen, below, overLine, far, farFree, farFreeZoned) = (0, 0, 0, 0, 0, 0)
+    // A window's layout calls the layout more than once (with the room the next step would give, `LabelRoom.wants`):
+    // its CPU time is theirs together, counted as its probe comes.
     var cpu: [Double] = []
-    PeakLabels.measured = { cpu.append($0) }
+    var sceneRows: [String] = []
+    var pending = 0.0
+    PeakLabels.measured = { pending += $0 }
     defer { PeakLabels.measured = nil }
     // Faults (labels over each other, arrows crossing, an arrow behind a label not by its corner), layouts with a label
     // over 4 of its heights from its peak, and with one above the picture.
@@ -191,6 +195,15 @@ final class LabelChurnReplayTests: XCTestCase {
         awayCounts[shown.filter { p.places[$0].arrowStart != nil }.count, default: 0] += 1
         if scoring {
           let line = PeakLabels.Line(p.trace, within: p.bounds, words: p.words)
+          let before = (below, overLine, far, farFree)
+          defer {
+            // CHURN_SCENES: a row for each layout, to pick scenes where two layouts differ.
+            let smallerNow = shown.filter { $0 < p.forms.count && p.forms[$0] != .full }.count
+            sceneRows.append(
+              String(
+                format: "%.2f %d %d %d %d %d %d", now, shown.count, smallerNow, below - before.0, overLine - before.1,
+                far - before.2, farFree - before.3))
+          }
           for i in shown {
             let (rect, top) = (p.places[i].rect, p.tops[i])
             seen += 1
@@ -437,10 +450,8 @@ final class LabelChurnReplayTests: XCTestCase {
       print("CHURN labels below and far, by 10 s: " + farTimes.keys.sorted().map { "\($0): \(farTimes[$0]!)" }.joined(separator: ", "))
       farTimes = [:]
       print("CHURN layouts by labels away from their peaks: " + awayCounts.keys.sorted().map { "\($0): \(awayCounts[$0]!)" }.joined(separator: ", "))
-      (shownLabels, belowLabels, traceLabels, farLabels) = (0, 0, 0, 0)
       (aboveLabels, belowNear, belowFar, onTrace) = (0, 0, 0, 0)
       awayCounts = [:]
-      (faults, farLayouts, aboveLayouts, probed, cornerLayouts) = (0, 0, 0, 0, 0)
       let swaps = said.filter { $0.contains(" hides and ") }.count
       let hides = said.filter { $0.contains(" hides: ") }.count
       let reusedWrong = said.filter { $0.contains("unlabelled top by") }.count
@@ -466,14 +477,21 @@ final class LabelChurnReplayTests: XCTestCase {
         let backClean = back.filter { clean.contains($0) && !said[$0].contains("came right by its peak") }.count
         print(
           "CHURN SCORE engine=\(PeakLabels.engine.rawValue) file=\(url.lastPathComponent) width=\(width)"
-            + " height=\(env["CHURN_HEIGHT"] ?? "-") layouts=\(probed) labels=\(seen) faults=\(faults)"
+            + " height=\(env["CHURN_HEIGHT"] ?? "-") room=\(PeakOverlay.roomAbove ? "on" : "off") layouts=\(probed) labels=\(seen) faults=\(faults)"
             + " below=\(below) overLine=\(overLine) far=\(far) farNearFree=\(farFree) farNearFreeZoned=\(farFreeZoned)"
             + " pictureLabels=\(labelled) smaller=\(smaller) moves=\(moves.count) quiet=\(quiet.count) back=\(back.count)"
-            + " backClean=\(backClean) offClean=\(clean.count) rescales=\(view.labelRoomChanges) maxStep=\(maxLevel)"
+            + " backClean=\(backClean) offClean=\(clean.count) rescales=\(view.labelRoomChanges) rescaled=\(rescales) slid=\(slides) maxStep=\(maxLevel)"
             + " corners=\(cornerLayouts) drawnOver=\(overlaps.count) cpuLayouts=\(cpu.count)"
             + String(
               format: " cpuMedian=%.2f cpuP95=%.2f cpuMax=%.1f cpuTotal=%.0f wallMean=%.2f", at(0.5), at(0.95),
               sorted.last ?? 0, cpu.reduce(0, +), layoutTime / Double(max(1, layouts)) * 1000))
+      }
+      (shownLabels, belowLabels, traceLabels, farLabels) = (0, 0, 0, 0)
+      (faults, farLayouts, aboveLayouts, probed, cornerLayouts) = (0, 0, 0, 0, 0)
+      if let out = env["CHURN_SCENES"] {
+        try (["time labels smaller below overLine far farNearFree"] + sceneRows).joined(separator: "\n")
+          .write(toFile: out, atomically: true, encoding: .utf8)
+        sceneRows = []
       }
       if let out = env["CHURN_LAYOUTS"] {
         try dump.joined(separator: "\n").write(toFile: out, atomically: true, encoding: .utf8)

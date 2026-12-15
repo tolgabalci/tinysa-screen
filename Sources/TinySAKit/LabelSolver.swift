@@ -127,6 +127,8 @@ final class LabelSolver: @unchecked Sendable {
   private func layout(_ input: Input, forms: [PeakLabels.Form]) -> (
     [(place: PeakLabels.Place, form: PeakLabels.Form)], Set<Int>
   ) {
+    // A test's slow Mac (`PeakLabels.eachTry`): a layout as slow as it may be gives the same labels.
+    PeakLabels.eachTry?()
     failed = []
     tiersTried = []
     let field = Field(input)
@@ -317,7 +319,46 @@ final class LabelSolver: @unchecked Sendable {
       }
       if !moved { break }
     }
+    if Self.staysPut { stayPut(&s) }
     nearWhereFree(&s)
+  }
+
+  /// Whether labels the layout moved go back where they were where that's still clean (`stayPut`): off only for a
+  /// replay's comparison (LABELS_M10_MOVES).
+  nonisolated(unsafe) static var staysPut = ProcessInfo.processInfo.environment["LABELS_M10_MOVES"] == nil
+
+  /// A label whose spot of last time is still clean stays put (the owner's requirement, 7), as `PeakLabels.backWhereClean`
+  /// has it: each label the layout moved goes back to its spot of last time, in the form the layout gave it, where that's
+  /// clean by every rule with the others where the layout put them; one in the way of a label the layout moved or placed
+  /// goes where the layout put it, and of two put back in each other's way the newer does. One the layout brought right
+  /// by its peak, with no arrow, keeps that.
+  private func stayPut(_ s: inout State) {
+    let field = s.field
+    var back: [Int: Cand] = [:]
+    for i in field.order {
+      guard let c = s.placed[i], let k = field.kept(i, c.form), k.box != c.box else { continue }
+      if !c.arrow && k.arrow { continue }
+      back[i] = k
+    }
+    guard !back.isEmpty else { return }
+    let margin = field.ground.margin
+    let corners = PeakLabels.cornersAllowed
+    var staying = Set(back.keys)
+    while true {
+      var leaves: Int?
+      search: for i in staying.sorted(by: { field.rank[$0] > field.rank[$1] }) {
+        for j in 0..<field.n where j != i {
+          guard let other = staying.contains(j) ? back[j] : s.placed[j] else { continue }
+          if !Field.apart(back[i]!, other, margin, corners: corners) {
+            leaves = staying.contains(j) && field.rank[j] > field.rank[i] ? j : i
+            break search
+          }
+        }
+      }
+      guard let leaving = leaves else { break }
+      staying.remove(leaving)
+    }
+    for i in staying { s.placed[i] = back[i] }
   }
 
   /// A label further than 2 of its heights from its peak goes to the nearest spot within 2 heights where it fits, in its
