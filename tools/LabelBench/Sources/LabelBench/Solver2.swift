@@ -23,6 +23,7 @@ final class Solver2: LayoutMethod {
   var farOnlyFocus = false
   /// Labels further than 2 heights come to the nearest clean spot within 2 heights (`nearWhereFree`).
   var bringsNear = false
+  var nearZoned = false
   var nearAlways = ProcessInfo.processInfo.environment["M9_NEAR_ALWAYS"] != nil
   /// Whether labels came, went or began leaving since the last layout (`layout`).
   var roomChanged = true
@@ -490,10 +491,18 @@ final class Solver2: LayoutMethod {
       s.placed[i] = nil
       let staying = s
       let boxes = (0..<field.n).compactMap { staying.placed[$0]?.box.grown(g.margin) }
+      // With `nearZoned`, as the reviewer's 4f5f84e2: not into another peak's near zone, the room its own whole label
+      // needs near it.
+      let zones: [Box] = nearZoned ? (0..<field.n).filter { $0 != i }.map { j in
+        let whole = field.size(j, 0)
+        let (ww, wh) = (Double(whole.width), Double(whole.height))
+        return Box(x0: g.tx[j] - 2 * wh - ww, y0: g.ty[j] - 3 * wh, x1: g.tx[j] + 2 * wh + ww, y1: g.ty[j] + 3 * wh)
+      } : []
       var found: Field.Cand?
       for p in places {
         let b = Box(x: p.x, y: p.y, w: w, h: h)
         if boxes.contains(where: { $0.meets(b) }) { continue }
+        if zones.contains(where: { $0.meets(b) }) { continue }
         guard let n = field.cand(i, c.form, b), staying.fits(n, i) else { continue }
         found = n
         break

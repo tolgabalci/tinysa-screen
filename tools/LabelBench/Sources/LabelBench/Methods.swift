@@ -24,6 +24,13 @@ enum Methods {
       m.useRows = true
       m.bringsNear = true
       return m
+    case "M10":
+      let m = Solver2(name: name)
+      m.movePenalty = Double(ProcessInfo.processInfo.environment["M7_MOVE"] ?? "") ?? 0.3
+      m.useRows = true
+      m.bringsNear = true
+      m.nearZoned = true
+      return m
     case "M6":
       let m = Solver2(name: name, engine: .local)
       m.global = true

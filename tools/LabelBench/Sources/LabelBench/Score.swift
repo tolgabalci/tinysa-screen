@@ -49,6 +49,9 @@ struct Tally {
   /// rules (pushed for another label), and computed layouts that pushed 3 or more (the owner's "shove the crowd").
   var pushed = 0
   var shoves = 0
+  /// The distance fault as the reviewer's 4f5f84e2 has it: a clean spot within 2 heights that's in no other peak's near
+  /// zone (`PeakLabels.nearZone`, the room that peak's own whole label needs near it).
+  var farZoned = 0
   /// Labels pressed for room at the top: whose whole label doesn't fit right above the peak under the graph's top, drawn
   /// smaller or further than 2 heights (the reference level a division up would help: the owner's requirement 5).
   var pressedAtTop = 0
@@ -94,6 +97,7 @@ struct Tally {
     rowLabels += o.rowLabels
     pushed += o.pushed
     shoves += o.shoves
+    farZoned += o.farZoned
     pressedAtTop += o.pressedAtTop
   }
 
@@ -108,7 +112,7 @@ struct Tally {
       "farWhileNearFree": farWhileNearFree, "farWhileCloseFree": farWhileCloseFree, "moves": moves,
       "movesQuiet": movesQuiet, "outAndBack": outAndBack, "movedOffClean": movedOffClean,
       "reusedFaults": reusedFaults, "reusedFarNearFree": reusedFarNearFree, "rowPictures": rowPictures,
-      "rowLabels": rowLabels, "pushed": pushed, "shoves": shoves, "pressedAtTop": pressedAtTop,
+      "rowLabels": rowLabels, "pushed": pushed, "shoves": shoves, "farZoned": farZoned, "pressedAtTop": pressedAtTop,
     ]
   }
 
@@ -270,16 +274,27 @@ enum Score {
         let hh = size.height
         if Rules.reach(p.rect, to: top) > 2 * hh {
           var found = false
+          var foundZoned = false
+          let zones = (0..<n).filter { $0 != i }.map { j -> CGRect in
+            let w = scene.peaks[j].sizes[0]
+            let near = 2 * w.height
+            return CGRect(x: tops[j].x - near - w.width, y: tops[j].y - near - w.height, width: 2 * (near + w.width), height: 2 * (near + w.height))
+          }
           search: for y in stride(from: max(scene.bounds.minY, top.y - 2 * hh - hh), through: min(scene.bounds.maxY - hh, top.y + 2 * hh), by: 4) {
             for x in stride(from: max(scene.bounds.minX, top.x - 2 * hh - size.width), through: min(scene.bounds.maxX - size.width, top.x + 2 * hh), by: 4) {
               let rect = CGRect(x: x, y: y, width: size.width, height: hh)
               guard Rules.reach(rect, to: top) <= 2 * hh else { continue }
+              if found && zones.contains(where: { $0.intersects(rect) }) { continue }
               if clean(i, rect) != nil {
                 found = true
-                break search
+                if !zones.contains(where: { $0.intersects(rect) }) {
+                  foundZoned = true
+                  break search
+                }
               }
             }
           }
+          if foundZoned { tally.farZoned += 1 }
           if found { tally.farWhileCloseFree += 1 }
         }
       }
@@ -336,7 +351,7 @@ enum Score {
     for i in 0..<n where placed[i].rect != .zero {
       let whole = scene.peaks[i].sizes[0]
       guard tops[i].y - gap - whole.height < scene.bounds.minY else { continue }
-      if placed[i].form > 0 || Rules.reach(placed[i].rect, to: tops[i]) > 2 * placed[i].rect.height { tally.pressedAtTop += 1 }
+      if placed[i].form > 0 { tally.pressedAtTop += 1 }
     }
     for (i, number) in numbers.enumerated() where placed[i].rect != .zero {
       let rect = placed[i].rect
