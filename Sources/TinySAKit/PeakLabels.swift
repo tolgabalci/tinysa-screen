@@ -1263,8 +1263,11 @@ public enum PeakLabels {
         var best: (blocked: [Int], spot: Spot)?
         for spot in spots[i].prefix(600) where clearOfTaken(spot, for: i) {
           var blocked: [Int] = []
+          let reach = Reach(spot, tops[i], margin: margin)
           for j in chosen.indices where j != i {
-            guard let other = chosen[j], !Self.apart(spot, tops[i], other, tops[j], margin: margin) else { continue }
+            guard let other = chosen[j], let near = reaches[j], reach.meets(near),
+              !Self.apart(spot, tops[i], other, tops[j], margin: margin)
+            else { continue }
             blocked.append(j)
             if blocked.count >= (best?.blocked.count ?? .max) { break }
           }
@@ -1414,7 +1417,7 @@ public enum PeakLabels {
       }
       var best: (cost: CGFloat, spots: [Spot])?
       // A label's spot at a place, clean of the labels outside the crowd, is the same whatever the crowd's others do.
-      var made = [[Int64: Spot?]](repeating: [:], count: tops.count)
+      var made = [KeyTable<Spot?>](repeating: KeyTable(), count: tops.count)
       var blockers = [Int](repeating: -1, count: tops.count)
       func clean(_ i: Int, _ rect: CGRect) -> Spot? {
         let key = (Int64((rect.lowX * 4).rounded()) << 32) ^ (Int64((rect.lowY * 4).rounded()) & 0xFFFF_FFFF)
@@ -1422,7 +1425,7 @@ public enum PeakLabels {
         let spot = PeakLabels.spot(
           rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others, deepest: deepest
         ).flatMap { fits($0, for: i, blocker: &blockers[i]) ? $0 : nil }
-        made[i][key] = .some(spot)
+        _ = made[i].insert(key, spot)
         return spot
       }
       // Nearest first: once an arrangement is found, a couple further out at most (they only cost more, mostly).
@@ -1546,12 +1549,13 @@ public enum PeakLabels {
     let stepY = max(2, height / 8)
     var spots: [Spot] = []
     spots.reserveCapacity(1500)
-    var seen = Set<Int64>()
+    // A label's spots considered: a thousand or two.
+    var seen = KeyTable<Void>(capacity: 2048)
     func key(_ rect: CGRect) -> Int64 {
       (Int64((rect.minX * 4).rounded()) << 32) ^ (Int64((rect.minY * 4).rounded()) & 0xFFFF_FFFF)
     }
     func consider(_ rect: CGRect) {
-      guard seen.insert(key(rect)).inserted else { return }
+      guard seen.insert(key(rect), ()) else { return }
       if let spot = Self.spot(
         rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others, deepest: deepest,
         byPeak: byPeak)
@@ -1563,7 +1567,7 @@ public enum PeakLabels {
     var kept: Spot?
     if let was {
       let rect = CGRect(x: was.midX - width / 2, y: was.midY - height / 2, width: width, height: height)
-      seen.insert(key(rect))
+      _ = seen.insert(key(rect), ())
       if var spot = Self.spot(
         rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others, deepest: deepest,
         byPeak: byPeak)
@@ -2256,5 +2260,60 @@ extension CGRect {
     guard size.width > 0, size.height > 0 else { return contains(point) }
     return point.x >= origin.x && point.x < origin.x + size.width && point.y >= origin.y
       && point.y < origin.y + size.height
+  }
+}
+
+/// A table of values by keys of 64 bits, for the layout's caches of spots by where they are: a dictionary's lookups,
+/// with a hash that's a multiply instead of a seeded one, were a tenth of the layout's time. The same answers as a
+/// dictionary: a key is found where it was put.
+struct KeyTable<Value> {
+  private var keys: [Int64] = []
+  private var values: [Value?] = []
+  private var used: [Bool] = []
+  private(set) var count = 0
+
+  init() {}
+
+  /// Room for `capacity` keys before it grows.
+  init(capacity: Int) {
+    var size = 64
+    while size < capacity * 2 { size *= 2 }
+    keys = [Int64](repeating: 0, count: size)
+    values = [Value?](repeating: nil, count: size)
+    used = [Bool](repeating: false, count: size)
+  }
+
+  /// Where `key` is, or the empty slot where it would go.
+  private func slot(_ key: Int64) -> Int {
+    let mask = used.count - 1
+    var k = Int(truncatingIfNeeded: (UInt64(bitPattern: key) &* 0x9E37_79B9_7F4A_7C15) >> 32) & mask
+    while used[k], keys[k] != key { k = (k + 1) & mask }
+    return k
+  }
+
+  subscript(key: Int64) -> Value? {
+    guard !used.isEmpty else { return nil }
+    let k = slot(key)
+    return used[k] ? values[k] : nil
+  }
+
+  /// Puts `value` at `key` unless the key is there already: whether it was put.
+  mutating func insert(_ key: Int64, _ value: Value) -> Bool {
+    if (count + 1) * 2 > used.count { grow() }
+    let k = slot(key)
+    if used[k] { return false }
+    (keys[k], values[k], used[k]) = (key, value, true)
+    count += 1
+    return true
+  }
+
+  private mutating func grow() {
+    let (oldKeys, oldValues, oldUsed) = (keys, values, used)
+    let size = max(64, used.count * 2)
+    keys = [Int64](repeating: 0, count: size)
+    values = [Value?](repeating: nil, count: size)
+    used = [Bool](repeating: false, count: size)
+    count = 0
+    for k in oldUsed.indices where oldUsed[k] { _ = insert(oldKeys[k], oldValues[k]!) }
   }
 }
