@@ -368,9 +368,9 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 ## Diagnosing
 
 - The app logs to the subsystem `io.github.tolgabalci.tinysa-screen`, in the categories "live console", "clicks",
-  "peak hold", "reference hold", "attenuation hold", "input", "markers", "setup", "window", "replay", "typing" and
-  "mcp". In zsh, `log` is a builtin, so use
-  `/usr/bin/log`:
+  "peak hold", "labels", "reference hold", "attenuation hold", "input", "markers", "setup", "window", "replay",
+  "typing" and "mcp". "labels" says why a label moved further than its height, hid or showed again: what changed since
+  the drawing before. In zsh, `log` is a builtin, so use `/usr/bin/log`:
 
   ```bash
   /usr/bin/log show --style compact --info --last 10m \

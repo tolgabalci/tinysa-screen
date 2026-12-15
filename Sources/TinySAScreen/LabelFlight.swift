@@ -1,0 +1,195 @@
+import Foundation
+import OSLog
+import TinySAKit
+
+/// The labels' flight recorder: a line in the log's "labels" category, at its default level, which is kept on disk,
+/// whenever a label moves further than its own height, hides or shows again, with what changed since the drawing
+/// before, so a jump the person sees has its cause in the log. Debug builds also write every layout's inputs and
+/// outputs to the file TINYSA_SCREEN_LABEL_TRACE names.
+@MainActor
+final class LabelFlight {
+  static let log = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "labels")
+
+  /// How the layout of a drawing went.
+  struct Layout {
+    /// Taken as it was, with nothing changed (a wash or a fade going on).
+    var cached = false
+    /// The labels it had no place of before for, by their peaks' numbers: laid out afresh.
+    var fresh = Set<Int>()
+    /// A try after one that ran out of time, only growing labels, and which try it was.
+    var growOnly = false
+    var tries = 0
+    /// It ran out of time.
+    var cut = false
+    var seconds: Double = 0
+  }
+
+  private struct Label {
+    var rect: CGRect
+    var form: PeakLabels.Form
+    var column: Int
+    var row: Int
+    var words: String
+    var dim: Bool
+    var since: Date
+  }
+
+  private struct Inputs {
+    var scale: GraphScale?
+    var graph: (Int, Int, Int, Int)
+    var words: Set<PeakHold.Words>
+    var leaving: Int
+    var labels: [Int: Label]
+    var time: Date
+  }
+
+  private var last: Inputs?
+  /// A label's spot before its last big move, and when it moved: a move back to it soon after is said as such.
+  private var movedFrom: [Int: (rect: CGRect, at: Date)] = [:]
+  /// Labels gone from the drawing, and when, to say when they show again.
+  private var hidden: [Int: (words: String, at: Date)] = [:]
+  private var firstSeen: [Int: Date] = [:]
+  /// When what's held began: another start (Clear Peaks, another span) starts the record over.
+  private var since: Date?
+
+  #if DEBUG
+    private let trace: FileHandle? = {
+      guard let path = ProcessInfo.processInfo.environment["TINYSA_SCREEN_LABEL_TRACE"] else { return nil }
+      FileManager.default.createFile(atPath: path, contents: nil)
+      return FileHandle(forWritingAtPath: path)
+    }()
+  #endif
+
+  /// Clear Peaks, another span: what's drawn next isn't a move.
+  func startOver() {
+    last = nil
+    movedFrom = [:]
+    hidden = [:]
+    firstSeen = [:]
+  }
+
+  /// A drawing's labels: `places` and `forms` for `state`'s peaks, `dim` those waiting for their sounds, `leaving`
+  /// how many labels leaving the layout kept clear of.
+  func drew(
+    _ state: PeakHold.State, places: [PeakLabels.Place], forms: [PeakLabels.Form], words: [String], dim: Set<Int>,
+    leaving: Int, layout: Layout, now: Date = Date()
+  ) {
+    if since != state.since {
+      since = state.since
+      startOver()
+    }
+    var labels: [Int: Label] = [:]
+    for (k, peak) in state.peaks.enumerated() where k < places.count && k < forms.count {
+      if firstSeen[peak.number] == nil { firstSeen[peak.number] = now }
+      labels[peak.number] = Label(
+        rect: places[k].rect, form: forms[k], column: peak.column, row: peak.row,
+        words: words[k].replacingOccurrences(of: "\n", with: " "), dim: dim.contains(peak.number),
+        since: firstSeen[peak.number] ?? now)
+    }
+    let inputs = Inputs(
+      scale: state.scale, graph: (state.graph.left, state.graph.right, state.graph.top, state.graph.bottom),
+      words: Set(state.words), leaving: leaving, labels: labels, time: now)
+    #if DEBUG
+      if let trace {
+        let items = state.peaks.indices.compactMap { k -> String? in
+          guard let label = labels[state.peaks[k].number] else { return nil }
+          let r = label.rect
+          let box = "\(Int(r.minX)),\(Int(r.minY)),\(Int(r.width))x\(Int(r.height))"
+          return "\(state.peaks[k].number)@\(label.column),\(label.row)=\(box),\(label.form)\(label.dim ? ",dim" : "")"
+        }
+        let line =
+          String(
+            format: "%.3f levels=%@ words=%d leaving=%d cached=%d growOnly=%d try=%d cut=%d ms=%.1f ",
+            now.timeIntervalSinceReferenceDate, Self.levels(state.scale), state.words.count, leaving,
+            layout.cached ? 1 : 0, layout.growOnly ? 1 : 0, layout.tries, layout.cut ? 1 : 0, layout.seconds * 1000)
+          + items.joined(separator: " ") + "\n"
+        trace.write(Data(line.utf8))
+      }
+    #endif
+    defer { last = inputs }
+    guard let last, !layout.cached else { return }
+    let changed = Self.changes(from: last, to: inputs, layout: layout)
+    // A number goes to another peak when its peak goes and a new one comes: that's a label hiding and another
+    // showing, not a move (as `PeakHold` keeps a number on a peak within a fiftieth of the graph's width).
+    let near = max(3, (state.graph.right - state.graph.left) / 50)
+    for (number, label) in labels {
+      if let before = last.labels[number], abs(before.column - label.column) > near {
+        hidden[number] = nil
+        Self.say("\(before.words) hides and \(label.words) shows, a new peak taking its number: \(changed)")
+        continue
+      }
+      guard let before = last.labels[number] else {
+        if let gone = hidden.removeValue(forKey: number) {
+          let away = now.timeIntervalSince(gone.at)
+          Self.say(String(format: "%@ shows again after %.1f s: %@", label.words, away, changed))
+        }
+        continue
+      }
+      let distance = hypot(label.rect.midX - before.rect.midX, label.rect.midY - before.rect.midY)
+      guard distance > max(label.rect.height, before.rect.height) else { continue }
+      var why = changed
+      if before.column != label.column || before.row != label.row {
+        why += "; its peak moved (\(before.column),\(before.row) → \(label.column),\(label.row))"
+      }
+      if before.form != label.form { why += "; form \(before.form) → \(label.form)" }
+      if before.dim != label.dim { why += label.dim ? "; now waiting for its sound" : "; its sound played" }
+      if layout.fresh.contains(number) {
+        why += "; laid out afresh, no place of before (peak moved over 3 columns, or no clean spot)"
+      }
+      let age = now.timeIntervalSince(label.since)
+      let heights = distance / max(label.rect.height, 1)
+      var back = ""
+      if let out = movedFrom[number], now.timeIntervalSince(out.at) <= 5,
+        hypot(label.rect.midX - out.rect.midX, label.rect.midY - out.rect.midY) <= label.rect.height
+      {
+        back = String(format: " back to where it was %.1f s ago,", now.timeIntervalSince(out.at))
+        movedFrom[number] = nil
+      } else {
+        movedFrom[number] = (before.rect, now)
+      }
+      let path = "\(Int(before.rect.midX)),\(Int(before.rect.midY)) → \(Int(label.rect.midX)),\(Int(label.rect.midY))"
+      Self.say(
+        String(format: "%@ moved %.1f heights%@ (%@, shown %.1f s): %@", label.words, heights, back, path, age, why))
+    }
+    for (number, before) in last.labels where labels[number] == nil {
+      hidden[number] = (before.words, now)
+      Self.say("\(before.words) hides: \(changed)")
+    }
+    hidden = hidden.filter { now.timeIntervalSince($0.value.at) < 600 }
+    movedFrom = movedFrom.filter { now.timeIntervalSince($0.value.at) <= 5 }
+  }
+
+  private static func say(_ words: String) { log.notice("\(words, privacy: .public)") }
+
+  private static func levels(_ scale: GraphScale?) -> String {
+    guard let scale else { return "unread" }
+    return String(format: "%+.1f/%.3f", scale.level0, scale.perRow)
+  }
+
+  /// What changed between two drawings, in words.
+  private static func changes(from a: Inputs, to b: Inputs, layout: Layout) -> String {
+    var said: [String] = []
+    if a.scale != b.scale { said.append("levels \(levels(a.scale)) → \(levels(b.scale))") }
+    if a.graph != b.graph { said.append("graph \(a.graph) → \(b.graph)") }
+    let wordsIn = b.words.subtracting(a.words).count
+    let wordsOut = a.words.subtracting(b.words).count
+    if wordsIn + wordsOut > 0 { said.append("the analyzer's words +\(wordsIn) −\(wordsOut)") }
+    let new = b.labels.keys.filter { a.labels[$0] == nil }.compactMap { b.labels[$0]?.words }.sorted()
+    let gone = a.labels.keys.filter { b.labels[$0] == nil }.compactMap { a.labels[$0]?.words }.sorted()
+    if !new.isEmpty { said.append("new labels \(new.joined(separator: ", "))") }
+    if !gone.isEmpty { said.append("labels gone \(gone.joined(separator: ", "))") }
+    let peaksMoved = b.labels.filter { number, label in
+      a.labels[number].map { $0.column != label.column || $0.row != label.row } ?? false
+    }.count
+    if peaksMoved > 0 { said.append("\(peaksMoved) peaks moved") }
+    if a.leaving != b.leaving { said.append("labels leaving \(a.leaving) → \(b.leaving)") }
+    let waiting = b.labels.values.filter(\.dim).count
+    if waiting > 0 { said.append("\(waiting) waiting for sounds") }
+    var how = String(format: "layout %.0f ms", layout.seconds * 1000)
+    if layout.growOnly { how += ", grow-only try \(layout.tries)" }
+    if layout.cut { how += ", ran out of time" }
+    said.append(how)
+    if said.count == 1 { said.insert("nothing else changed", at: 0) }
+    return said.joined(separator: "; ")
+  }
+}

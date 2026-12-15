@@ -585,6 +585,9 @@ final class PeakOverlay {
       let words = state.peaks.indices.map { k in
         PeakLabels.lines(wholes[k], in: chosen[k]).joined(separator: "\n")
       }
+      flight.drew(
+        state, places: places, forms: chosen, words: words, dim: newLabels.waitingNumbers, leaving: taken.count,
+        layout: lastLayout)
       // Labels leaving, beneath the others, the layout not counting them (`Ghost`).
       drawGhosts(font: font, padding: padding, scale: scale, contentsScale: contentsScale)
       let before = drawn
@@ -711,13 +714,20 @@ final class PeakOverlay {
       state: state, sizes: sizes, forms: forms, scale: scale, gap: gap, flatLine: PeakHold.flatLine,
       taken: taken.map { PlaceKey.Spot(rect: $0.rect, from: $0.arrow?.from, to: $0.arrow?.to, line: $0.line) })
     let id = ObjectIdentifier(memory)
-    if let last = laidOut[id], last.key == key { return last.result }
+    if let last = laidOut[id], last.key == key {
+      lastLayout = LabelFlight.Layout(cached: true)
+      return last.result
+    }
     var outOfTime = false
     // Laid out again for the same things after running out of time: only growing, the labels where they are.
     let growOnly = retries?.key == key
+    let began = CACurrentMediaTime()
     let result = layOut(
       sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken, growOnly: growOnly,
       outOfTime: { outOfTime = true })
+    lastLayout = LabelFlight.Layout(
+      fresh: laidOutFresh, growOnly: growOnly, tries: growOnly ? retries?.count ?? 0 : 0, cut: outOfTime,
+      seconds: CACurrentMediaTime() - began)
     layouts += 1
     // Out of time with labels still smaller (`PeakLabels.windowBudget`): laid out again soon, from where these went, a few
     // times for what it goes by, so labels in a crowd grow back over the next moments.
@@ -748,6 +758,11 @@ final class PeakOverlay {
   }
   /// How many times labels were laid out (the tests).
   private(set) var layouts = 0
+  /// How the last layout went, and the labels' flight recorder, which says why a label moved far or hid.
+  private var lastLayout = LabelFlight.Layout()
+  /// The labels the last layout had no place of before for (new, or their peak moved, or no clean spot last time).
+  private var laidOutFresh = Set<Int>()
+  private let flight = LabelFlight()
   /// A layout ran out of time with labels still smaller: the peaks are drawn again soon (`nextPeakLetGo`).
   private var layOutAgain = false
   /// The times a layout ran out of time for the same things to go by, and those things.
@@ -789,9 +804,11 @@ final class PeakOverlay {
       CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale)
     }
     var gone = Set<Int>()
+    let previous = memory.previous(for: state)
+    laidOutFresh = Set(state.peaks.indices.filter { $0 >= previous.count || previous[$0] == nil }.map { state.peaks[$0].number })
     let formed = PeakLabels.place(
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
-      previous: memory.previous(for: state), previousForms: memory.previousForms(for: state), others: others,
+      previous: previous, previousForms: memory.previousForms(for: state), others: others,
       words: words, around: taken, givingWay: { gone = $0 }, outOfTime: outOfTime, budget: PeakLabels.windowBudget,
       growOnly: growOnly, wanted: memory.wantedMoves(for: state), wantedNow: { memory.rememberWanted($0, for: state) })
     let places = formed.map(\.place)
