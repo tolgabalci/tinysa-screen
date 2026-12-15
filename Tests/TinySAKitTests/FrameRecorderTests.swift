@@ -1,3 +1,4 @@
+import ImageIO
 import XCTest
 
 @testable import TinySAKit
@@ -24,6 +25,20 @@ final class FrameRecorderTests: XCTestCase {
     XCTAssertEqual(RecordedFrame(screen, at: zero).snapshot()?.levelsMayBeStale, true)
     screen.levelsMayBeStale = false
     XCTAssertEqual(RecordedFrame(screen, at: zero).snapshot()?.levelsMayBeStale, false)
+  }
+
+  /// A screen is packed by its few colours (`RecordedFrame.pack`): smaller than its pixels packed as they are, and
+  /// unpacked pixel for pixel. A frame of more than 256 colours is packed as its pixels are, and unpacked whole too.
+  func testAFrameIsPackedByItsColoursAndUnpackedExactly() throws {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/screen-915.png")
+    let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+    let screen = try XCTUnwrap(Snapshot(try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))))
+    let frame = RecordedFrame(screen, at: zero)
+    XCTAssertEqual(frame.snapshot()?.pixels, screen.pixels)
+    let plain = try (screen.pixels.withUnsafeBufferPointer { Data(buffer: $0) } as NSData).compressed(using: .lzfse)
+    XCTAssertLessThan(frame.size, plain.length, "smaller than its pixels packed as they are")
+    let many = (0..<(64 * 32)).map { UInt32($0 * 7) }
+    XCTAssertEqual(RecordedFrame(Snapshot(width: 64, height: 32, pixels: many), at: zero).snapshot()?.pixels, many)
   }
 
   func testUnpackingFramesInOneLoopHoldsNoneOfThem() throws {

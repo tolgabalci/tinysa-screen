@@ -1,6 +1,6 @@
 import Foundation
 
-/// A frame of a recording: the screen at a moment, packed (LZFSE) to a few tens of kilobytes; in memory, or for a
+/// A frame of a recording: the screen at a moment, packed (`pack`) to a few tens of kilobytes; in memory, or for a
 /// long recording, in a file of its own (`SpillFile`).
 public struct RecordedFrame: Sendable {
   public let time: Date
@@ -20,8 +20,86 @@ public struct RecordedFrame: Sendable {
     width = snapshot.width
     height = snapshot.height
     levelsMayBeStale = snapshot.levelsMayBeStale
-    let bytes = snapshot.pixels.withUnsafeBufferPointer { Data(buffer: $0) }
-    storage = .memory((try? (bytes as NSData).compressed(using: .lzfse) as Data) ?? bytes)
+    storage = .memory(Self.pack(snapshot.pixels))
+  }
+
+  /// A frame's pixels packed: its colours in a table, each pixel a byte saying which, and those bytes LZFSE. A screen
+  /// of the analyzer's has a few dozen colours (115 at most in an RFID inventory's). Packing the pixels themselves with
+  /// LZFSE took 3.0 ms and 47 KB a frame, about 1% of a core while Instant replay memory keeps frames; this takes
+  /// 2.0 ms and 29 KB (61 frames of an RFID inventory, 1.8.0). A frame of more colours is packed as before.
+  /// Laid out as `paletteMark`, the number of colours, the colours, then the packed bytes, each number 4 bytes.
+  static func pack(_ pixels: [UInt32]) -> Data {
+    let raw = pixels.withUnsafeBufferPointer { Data(buffer: $0) }
+    func plain() -> Data { (try? (raw as NSData).compressed(using: .lzfse) as Data) ?? raw }
+    guard !pixels.isEmpty else { return plain() }
+    // Each colour's place in the table, found by a hash of the colour, the next free slot where that's taken.
+    let slots = 1024
+    var keys = [UInt32](repeating: 0, count: slots)
+    var places = [UInt8](repeating: 0, count: slots)
+    var used = [Bool](repeating: false, count: slots)
+    var colours: [UInt32] = []
+    colours.reserveCapacity(256)
+    var indices = Data(count: pixels.count)
+    let fits = indices.withUnsafeMutableBytes { out -> Bool in
+      let out = out.bindMemory(to: UInt8.self)
+      var last = pixels[0] &+ 1
+      var place: UInt8 = 0
+      for (i, colour) in pixels.enumerated() {
+        if colour != last {
+          last = colour
+          var slot = Int((colour &* 2_654_435_761) >> 22) & (slots - 1)
+          while used[slot] && keys[slot] != colour { slot = (slot + 1) & (slots - 1) }
+          if !used[slot] {
+            guard colours.count < 256 else { return false }
+            used[slot] = true
+            keys[slot] = colour
+            places[slot] = UInt8(colours.count)
+            colours.append(colour)
+          }
+          place = places[slot]
+        }
+        out[i] = place
+      }
+      return true
+    }
+    guard fits, let packed = try? (indices as NSData).compressed(using: .lzfse) as Data else { return plain() }
+    var data = Data(capacity: 8 + 4 * colours.count + packed.count)
+    withUnsafeBytes(of: paletteMark) { data.append(contentsOf: $0) }
+    withUnsafeBytes(of: UInt32(colours.count)) { data.append(contentsOf: $0) }
+    colours.withUnsafeBufferPointer { data.append(UnsafeBufferPointer(start: $0.baseAddress, count: $0.count)) }
+    data.append(packed)
+    // Never the size of the pixels themselves, which `snapshot()` takes as unpacked.
+    return data.count == raw.count ? plain() : data
+  }
+
+  /// The start of a frame packed with its colours' table ("pal1").
+  static let paletteMark: UInt32 = 0x316C_6170
+
+  /// `bytes` as `pack` made them with a table of colours: the frame's `count` pixels. Nil for bytes of another kind.
+  static func unpackPalette(_ bytes: Data, count: Int) -> [UInt32]? {
+    guard bytes.count > 8 else { return nil }
+    let (mark, colours) = bytes.withUnsafeBytes {
+      ($0.loadUnaligned(as: UInt32.self), $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self))
+    }
+    guard mark == paletteMark, colours >= 1, colours <= 256, bytes.count > 8 + 4 * Int(colours) else { return nil }
+    let table: [UInt32] = bytes.withUnsafeBytes { raw in
+      (0..<Int(colours)).map { raw.loadUnaligned(fromByteOffset: 8 + 4 * $0, as: UInt32.self) }
+    }
+    let packed = bytes.subdata(in: (bytes.startIndex + 8 + 4 * Int(colours))..<bytes.endIndex)
+    guard
+      let indices = autoreleasepool(invoking: { try? (packed as NSData).decompressed(using: .lzfse) as Data }),
+      indices.count == count
+    else { return nil }
+    return indices.withUnsafeBytes { raw -> [UInt32]? in
+      let places = raw.bindMemory(to: UInt8.self)
+      var pixels = [UInt32](repeating: 0, count: count)
+      for i in 0..<count {
+        let place = Int(places[i])
+        guard place < table.count else { return nil }
+        pixels[i] = table[place]
+      }
+      return pixels
+    }
   }
 
   private init(_ frame: RecordedFrame, storage: Storage) {
@@ -40,6 +118,11 @@ public struct RecordedFrame: Sendable {
     case .disk(let file, let offset, let size):
       guard let packed = file.read(at: offset, count: size) else { return nil }
       bytes = packed
+    }
+    if bytes.count != count * 4, let pixels = Self.unpackPalette(bytes, count: count) {
+      var snapshot = Snapshot(width: width, height: height, pixels: pixels)
+      snapshot.levelsMayBeStale = levelsMayBeStale
+      return snapshot
     }
     if bytes.count != count * 4 {
       // In a pool of its own: Foundation's unpacked bytes are let go of here, not when the caller's pool drains. A
