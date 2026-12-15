@@ -86,8 +86,6 @@ public struct KeypadInput: Sendable {
   /// into a keypad that's closing: longer, as the click's tap may wait behind taps clicked before it (half a second
   /// each) to reach the tinySA. The keypad leaving the picture ends it sooner.
   public static let closingKeys: TimeInterval = 3
-  /// How long a click passed on with the keypad not read may take to show on the line.
-  public static let untracked: TimeInterval = 2
 
   public init() {}
 
@@ -114,7 +112,6 @@ public struct KeypadInput: Sendable {
   /// A new picture, `cover` read from it.
   public mutating func picture(_ screen: Snapshot?, cover: ScreenState, now: Date = Date()) -> Seen {
     if let erasedAt, now.timeIntervalSince(erasedAt) >= Self.eraseShown { erasedShown = true }
-    if let untrackedAt, now.timeIntervalSince(untrackedAt) >= Self.untracked { self.untrackedAt = nil }
     guard cover == .numberKeypad else {
       drop()
       return .gone
@@ -136,7 +133,11 @@ public struct KeypadInput: Sendable {
       return .keypad
     }
     if shows == seen { return .keypad }  // clicks still on their way, or one the tinySA missed
-    if untrackedAt != nil {  // a click passed on with the keypad not read yet
+    // A click passed on with the keypad not read yet: the next change shown is its, however late a busy Mac's
+    // pictures show it. Up to 1.7 one shown over 2 s later was taken for a touch on the tinySA, and the value typed was
+    // dropped.
+    if untrackedAt != nil {
+      untrackedAt = nil
       follow(shows)
       return .keypad
     }

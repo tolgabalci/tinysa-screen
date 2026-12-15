@@ -177,6 +177,16 @@ final class KeypadInputTests: XCTestCase {
     XCTAssertEqual(early.key(.character("7"), on: center, now: t0 + 0.3), .kept)
     XCTAssertEqual(early.picture(try Self.center("4"), cover: .numberKeypad, now: t0 + 0.6), .keypad)
     XCTAssertEqual(early.shown, "7")
+    // However late a busy Mac's pictures show it: the value typed stays. Up to 1.7, past 2 s it was dropped. Once shown,
+    // a change after it is the tinySA's own again.
+    var late = KeypadInput()
+    XCTAssertEqual(late.click(x: 60, y: 108, on: half, now: t0), .pass)
+    XCTAssertEqual(late.picture(center, cover: .numberKeypad, now: t0 + 0.2), .keypad)
+    XCTAssertEqual(late.key(.character("7"), on: center, now: t0 + 0.3), .kept)
+    XCTAssertEqual(late.picture(center, cover: .numberKeypad, now: t0 + 4), .keypad)
+    XCTAssertEqual(late.picture(try Self.center("4"), cover: .numberKeypad, now: t0 + 6), .keypad)
+    XCTAssertEqual(late.shown, "7")
+    XCTAssertEqual(late.picture(try Self.center("45"), cover: .numberKeypad, now: t0 + 7), .changed)
   }
 
   /// A click on the value line, or on a blank key: nothing on the tinySA, so a value typed stays, nothing sent. With
