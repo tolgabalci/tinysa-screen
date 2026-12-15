@@ -86,6 +86,8 @@ final class LabelChurnReplayTests: XCTestCase {
     // Faults (labels over each other, arrows crossing, an arrow behind a label not by its corner), layouts with a label
     // over 4 of its heights from its peak, and with one above the picture.
     var (faults, farLayouts, aboveLayouts, probed) = (0, 0, 0, 0)
+    // Labels in every layout: all shown, below their peak, over the held line, over 4 of their heights from their peak.
+    var (shownLabels, belowLabels, traceLabels, farLabels) = (0, 0, 0, 0)
     // CHURN_LAYOUTS: every layout's inputs and labels, a line each, to compare runs (another hash seed, say).
     var dump: [String] = []
     let dumping = env["CHURN_LAYOUTS"] != nil
@@ -102,6 +104,14 @@ final class LabelChurnReplayTests: XCTestCase {
           dump.append(String(format: "%.2f ", now) + labels + " | taken " + taken)
         }
         let shown = p.places.indices.filter { p.places[$0].rect != .zero }
+        let line = PeakLabels.Line(p.trace, within: p.bounds, words: p.words)
+        for i in shown {
+          let rect = p.places[i].rect
+          shownLabels += 1
+          if rect.minY >= p.tops[i].y + p.gap - 0.5 { belowLabels += 1 }
+          if line.covered(by: rect) > 0 { traceLabels += 1 }
+          if PeakLabels.reach(rect, to: p.tops[i]) > 4 * rect.height { farLabels += 1 }
+        }
         if shown.contains(where: { p.places[$0].rect.minY < 0 }) { aboveLayouts += 1 }
         if shown.contains(where: { PeakLabels.reach(p.places[$0].rect, to: p.tops[$0]) > 4 * p.places[$0].rect.height }) {
           farLayouts += 1
@@ -174,6 +184,9 @@ final class LabelChurnReplayTests: XCTestCase {
       var time = 0.0
       var stamps: [Double] = []
       var maxLevel = 0
+      // The picture's frame after each picture: how often it was scaled, and how often only moved.
+      var (frameWas, rescales, slides) = (view.pictureArea, 0, 0)
+      var frameChanges: [String] = []
       var (smaller, labelled, layoutTime, layouts) = (0, 0, 0.0, 0)
       // Labels that left, a copy fading where they were, while their peak's number went on: how many, how far it moved.
       var idsBefore: [Int: Int] = [:]
@@ -254,6 +267,10 @@ final class LabelChurnReplayTests: XCTestCase {
           }
         }
         maxLevel = max(maxLevel, view.labelRoomLevel)
+        let frame = view.pictureArea
+        if abs(frame.width - frameWas.width) > 0.5 { rescales += 1 } else if abs(frame.minY - frameWas.minY) > 0.5 { slides += 1 }
+        if frame != frameWas { frameChanges.append(String(format: "%.1f s step %d", time, view.labelRoomLevel)) }
+        frameWas = frame
         let (forms, took) = view.lastForms
         labelled += forms.count
         smaller += forms.filter { $0 != .full }.count
@@ -275,6 +292,10 @@ final class LabelChurnReplayTests: XCTestCase {
       print("CHURN drawings waiting for their layout: \(LabelFlight.waitingDrawings)")
       print("CHURN layouts with an arrow under a label's corner: \(cornerLayouts), labels \(cornered.sorted())")
       print("CHURN faults \(faults) in \(probed) layouts, layouts with a label over 4 heights from its peak \(farLayouts), with one above the picture \(aboveLayouts); the picture rescaled or moved for the labels' room \(view.labelRoomChanges) times, at most step \(maxLevel)")
+      print(String(format: "CHURN labels in layouts %d: below their peak %d, over the held line %d, over 4 heights from their peak %d; the picture rescaled %d times (%.2f a minute), only moved %d times, in %.0f s", shownLabels, belowLabels, traceLabels, farLabels, rescales, Double(rescales) / max(time, 1) * 60, slides, time))
+      print("CHURN the picture's changes: " + frameChanges.joined(separator: ", "))
+      (shownLabels, belowLabels, traceLabels, farLabels) = (0, 0, 0, 0)
+      (faults, farLayouts, aboveLayouts, probed, cornerLayouts) = (0, 0, 0, 0, 0)
       let swaps = said.filter { $0.contains(" hides and ") }.count
       let hides = said.filter { $0.contains(" hides: ") }.count
       let reusedWrong = said.filter { $0.contains("unlabelled top by") }.count

@@ -71,6 +71,7 @@ final class ScreenView: NSView {
     overlay.laidOutNow = { [weak self] in self?.peaksChanged() }
     overlay.labelsNoted = { [weak self] in self?.labelsNoted?($0) }
     overlay.roomAtTop = { [weak self] in self?.noteRoom(pressed: $0, used: $1) }
+    overlay.nextRoom = { [weak self] in self?.nextRoom }
     return overlay
   }()
   /// The labels as laid out each time they're drawn anew, in the screen's pixels (`PeakOverlay.labelsNoted`).
@@ -882,8 +883,8 @@ final class ScreenView: NSView {
     static let roomStepShown = ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE_LABEL_ROOM"].flatMap(Int.init)
   #endif
 
-  /// The labels' room above the picture: the window's empty space there first, then more a step at a time where a
-  /// label would be drawn smaller for want of it (`LabelRoom`), never the analyzer's range.
+  /// The labels' room above the picture: the window's empty space there first, then more a step at a time where the
+  /// labels want it (`LabelRoom.wants`), never the analyzer's range.
   private var labelRoom = LabelRoom()
   /// How many times the labels' room changed the picture's place or size (the tests).
   private(set) var labelRoomChanges = 0
@@ -892,7 +893,17 @@ final class ScreenView: NSView {
   var labelRoomLevel: Int { labelRoom.level }
   private var roomSince: Date?
 
-  /// After each layout of the labels (`PeakOverlay.roomAtTop`): more room at once for a label pressed for it, less
+  /// The room above the picture the next step of the labels' room would give, in the screen's pixels: nil at the last
+  /// step, or where the room is held for a picture.
+  private var nextRoom: CGFloat? {
+    #if DEBUG
+      if Self.roomStepShown != nil { return nil }
+    #endif
+    guard labelRoom.level < LabelRoom.steps else { return nil }
+    return LabelRoom.above(pictureSize, in: bounds.size, wanted: labelRoom.wanted + LabelRoom.step)
+  }
+
+  /// After each layout of the labels (`PeakOverlay.roomAtTop`): more room at once where the labels want it, less
   /// once a step's room has gone unused a while, on the peaks' clock.
   private func noteRoom(pressed: Bool, used: CGFloat) {
     labelsAbove = Int(used.rounded(.up))

@@ -56,4 +56,28 @@ final class LabelRoomTests: XCTestCase {
     room.reset()
     XCTAssertEqual(room.level, 0)
   }
+
+  func testALayoutWantsRoomWhereItWouldSpareALabelBelowItsPeak() {
+    // A peak at the graph's top: its label below it, over the line, without room; right above it with room.
+    let top = CGPoint(x: 100, y: 10)
+    let size = CGSize(width: 40, height: 20)
+    let trace: [CGPoint?] = (60...140).map { CGPoint(x: CGFloat($0), y: $0 == 100 ? 10 : 30) }
+    let bounds = CGRect(x: 0, y: 0, width: 400, height: 300)
+    let below = PeakLabels.Place(
+      rect: CGRect(x: 80, y: 40, width: size.width, height: size.height), arrowStart: CGPoint(x: 100, y: 40))
+    let above = PeakLabels.Place(rect: CGRect(x: 80, y: -14, width: size.width, height: size.height))
+    let now = LabelRoom.need([(below, .full)], tops: [top], whole: .full, gap: 4, trace: trace, within: bounds)
+    let more = LabelRoom.need([(above, .full)], tops: [top], whole: .full, gap: 4, trace: trace, within: bounds)
+    XCTAssertEqual(now, LabelRoom.Need(below: 1))
+    XCTAssertEqual(more, LabelRoom.Need())
+    XCTAssertTrue(LabelRoom.wants(now, more))
+    XCTAssertFalse(LabelRoom.wants(more, more), "none for room that spares nothing")
+    let smaller = LabelRoom.need([(above, .unit)], tops: [top], whole: .full, gap: 4, trace: trace, within: bounds)
+    XCTAssertEqual(smaller.smaller, 1)
+    // On the line across its width, and grazing it.
+    let on = PeakLabels.Place(rect: CGRect(x: 80, y: 20, width: size.width, height: size.height))
+    XCTAssertEqual(LabelRoom.need([(on, .full)], tops: [top], whole: .full, gap: 4, trace: trace, within: bounds).overLine, 1)
+    let grazing = PeakLabels.Place(rect: CGRect(x: 136, y: 20, width: size.width, height: size.height))
+    XCTAssertEqual(LabelRoom.need([(grazing, .full)], tops: [top], whole: .full, gap: 4, trace: trace, within: bounds).overLine, 0)
+  }
 }
