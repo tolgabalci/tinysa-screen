@@ -288,6 +288,13 @@ public enum PeakLabels {
       placed.reduce(0) { $0 + (forms.firstIndex(of: $1.form) ?? 0) + ($1.place.unclear ? forms.count : 0) }
     }
     var gone = Set<Int>()
+    // Laid out with corners let through last time, the same again: laid out strictly first, the labels went back and
+    // forth between the two arrangements, one layout to the next.
+    if cornersAllowed, !cutsCorners, forms.count > 1, cornered(previous, tops: tops, gap: gap) {
+      let placed = $cutsCorners.withValue(true) { once(&gone) }
+      if !gone.isEmpty { givingWay?(gone) }
+      return placed
+    }
     var placed = once(&gone)
     if cornersAllowed, !cutsCorners, forms.count > 1, shortfall(placed) > 0 {
       var goneCut = Set<Int>()
@@ -311,6 +318,26 @@ public enum PeakLabels {
   /// How much of a label's corner an arrow may run under, at most: a share of its smaller side, the arrow's run under
   /// it no longer than that and all of it that near one of the label's corners.
   static let cornerShare: CGFloat = 0.3
+
+  /// Whether labels at `previous` had an arrow under another's corner: each one's arrow as it leaves its box for its
+  /// peak's top.
+  static func cornered(_ previous: [CGRect?], tops: [CGPoint], gap: CGFloat) -> Bool {
+    let margin = max(1, gap / 2)
+    let count = min(previous.count, tops.count)
+    for i in 0..<count {
+      guard let rect = previous[i], rect != .zero else { continue }
+      let top = tops[i]
+      // Right above its peak, touching it, there's no arrow.
+      if rect.maxY <= top.y, rect.maxY >= top.y - gap * 3, rect.minX <= top.x, rect.maxX >= top.x { continue }
+      let start = leaving(rect, to: top)?.from ?? arrow(from: rect, to: top).from
+      for j in 0..<count where j != i {
+        guard let other = previous[j], other != .zero else { continue }
+        let box = other.insetBy(dx: -margin / 2, dy: -margin / 2)
+        if crosses(start, top, box), throughCorner(start, top, box) { return true }
+      }
+    }
+    return false
+  }
 
   /// Whether the line from `a` to `b` runs under `rect` only through one of its corners, a little (`cornerShare`).
   public static func throughCorner(_ a: CGPoint, _ b: CGPoint, _ rect: CGRect) -> Bool {
