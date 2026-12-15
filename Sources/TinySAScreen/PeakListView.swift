@@ -215,14 +215,21 @@ final class PeakList: ObservableObject {
 
   /// What the attenuation check found (Peaks › Check for tinySA Spurs), for the peaks' rows of those signals: a row
   /// made by the tinySA greyed, its frequency struck through. Nothing is hidden.
-  @Published var spurMarks: [SpurCheck.Mark] = []
+  @Published var spurFindings = SpurCheck.Findings()
   /// Minimum height: a row is a mark's signal within it of the mark's level.
   var minimumHeight = PeakRule.standard.minimumHeight
 
   /// What the check found of a row's signal, on the peaks' list only.
   func spurMark(_ entry: PeakLog.Entry) -> SpurCheck.Mark? {
     guard source == .peaks else { return nil }
-    return spurMarks.last { $0.matches(frequency: entry.frequency, level: entry.level, minimumHeight: minimumHeight) }
+    return spurFindings.mark(
+      frequency: entry.frequency, level: entry.level, came: entry.came, minimumHeight: minimumHeight)
+  }
+
+  /// How many of the signals the check found made by the tinySA have rows among `entries`, struck through: what its
+  /// note says.
+  func struckSignals(_ entries: [PeakLog.Entry]) -> Int {
+    Set(entries.compactMap { spurMark($0) }.filter { $0.origin.byTheTinySA }.map(\.frequency)).count
   }
 
   /// The rows as CSV, as the list shows them, with the Input warning and Origin columns (the peaks' list): the table
@@ -236,7 +243,11 @@ final class PeakList: ObservableObject {
       extra: [
         ("Occupancy (%)", { $0.occupancy.map { String(format: "%.0f", $0 * 100) } ?? "" }),
         ("Input warning", { warnings[$0.id]?.name ?? "" }),
-        ("Origin", { origins[$0.id] ?? (self.spurMarks.isEmpty ? "" : SpurCheck.Origin.notChecked.csv) }),
+        // Blank for a row no check saw (another span, or come once its span was left).
+        ("Origin", {
+          origins[$0.id]
+            ?? (self.spurFindings.covers(frequency: $0.frequency, came: $0.came) ? SpurCheck.Origin.notChecked.csv : "")
+        }),
       ])
   }
 

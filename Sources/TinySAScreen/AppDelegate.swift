@@ -1677,7 +1677,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // The check's findings are for the span it ran on.
     if let span = spurSpan, span != sweep.start...sweep.stop {
       spurSpan = nil
-      peakList.spurMarks = []
+      // Its findings stay with the rows that were there for it (`SpurCheck.Findings`).
+      peakList.spurFindings.leave(at: Date())
       inputFlags.clearRows()
     }
     let misread = inputFlags.implausible
@@ -1825,12 +1826,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     sendForCheck(step.commands)
     guard let report = step.report else { return }
     spurGate.set(nil)
-    Self.log.notice("tinySA spurs: \(report.summary, privacy: .public)")
-    view.flash(report.summary, for: 6)
-    guard report.failure == nil else { return }
+    guard report.failure == nil else {
+      Self.log.notice("tinySA spurs: \(report.summary, privacy: .public)")
+      view.flash(report.summary, for: 6)
+      return
+    }
     spurSpan = sweep.start...sweep.stop
     peakList.minimumHeight = Preferences.peakRule().minimumHeight
-    peakList.spurMarks = report.marks
+    peakList.spurFindings.add(report.marks, span: sweep.start...sweep.stop)
+    // The note says what the list shows: the rows struck through now.
+    let summary = report.summary(struck: peakList.struckSignals(peakList.log.entries))
+    Self.log.notice("tinySA spurs: \(summary, privacy: .public)")
+    for line in report.lines where line.origin != .notChecked {
+      let levels = { (l: [Double]) in l.map { String(format: "%.1f", $0) }.joined(separator: " ") }
+      Self.log.info(
+        "tinySA spurs: \(Double(line.frequency) / 1e6, format: .fixed(precision: 3), privacy: .public) MHz \(line.origin.csv, privacy: .public): before \(levels(line.before), privacy: .public), after \(levels(line.after), privacy: .public)"
+      )
+    }
+    view.flash(summary, for: 6)
     for mark in report.marks where mark.origin == .compressed {
       inputFlags.compressed(at: mark.frequency, near: mark.near, attenuation: mark.attenuation)
     }
@@ -4388,7 +4401,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     peakList.clear()
     inputFlags.clearRows()
     peakList.inputWarnings = [:]
-    peakList.spurMarks = []
+    peakList.spurFindings.clear()
     spurSpan = nil
     // With the analyzer's markers holding their peaks on its trace 2, that trace starts over, and markers the person
     // moved are the app's to place again.

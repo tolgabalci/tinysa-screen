@@ -97,11 +97,12 @@
       XCTAssertTrue(PeakListView.spoken(plain, list: list, new: false).hasSuffix("dBm, The tinySA is compressing"))
       let before = PeakListView.spokenState(plain, list: list)
       XCTAssertFalse(before.contains("air"))
-      list.spurMarks = [
-        SpurCheck.Mark(
-          frequency: plain.frequency, near: 100_000, level: plain.level, origin: .made,
-          at: Date(timeIntervalSince1970: 0), attenuation: 0)
-      ]
+      list.spurFindings.add(
+        [
+          SpurCheck.Mark(
+            frequency: plain.frequency, near: 100_000, level: plain.level, origin: .made,
+            at: Date(timeIntervalSince1970: 0), attenuation: 0)
+        ], span: 0...Int64.max)
       XCTAssertTrue(
         PeakListView.spokenState(plain, list: list).hasPrefix(before + ", Made by the tinySA, not on air (attenuation "),
         PeakListView.spokenState(plain, list: list))

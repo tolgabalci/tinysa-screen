@@ -116,6 +116,63 @@ public struct SpurCheck: Equatable, Sendable {
     public func matches(frequency other: Int64, level otherLevel: Double, minimumHeight: Double) -> Bool {
       abs(other - frequency) <= near && abs(otherLevel - level) <= minimumHeight
     }
+
+    /// The mark a row at `frequency` and `level` is: of those it matches, the nearest in frequency, then in level. In
+    /// a crowded band a row is near several, and the last of them hid the one that's its own.
+    public static func best(_ marks: [Mark], frequency: Int64, level: Double, minimumHeight: Double) -> Mark? {
+      marks.filter { $0.matches(frequency: frequency, level: level, minimumHeight: minimumHeight) }
+        .min { a, b in
+          let (fa, fb) = (abs(a.frequency - frequency), abs(b.frequency - frequency))
+          return fa != fb ? fa < fb : abs(a.level - level) < abs(b.level - level)
+        }
+    }
+  }
+
+  /// The checks' findings the side list's rows are matched to. A check's findings are for its span and for the rows
+  /// that came while the tinySA swept it: they stay with those rows after another span, and a new check of the span
+  /// replaces them. A row that came once the span was left, back on it later, is a new signal the check didn't see.
+  public struct Findings: Equatable, Sendable {
+    public struct Check: Equatable, Sendable {
+      public var span: ClosedRange<Int64>
+      public var marks: [Mark]
+      /// When the tinySA left its span: rows that came after weren't there for it.
+      public var left: Date?
+    }
+
+    public private(set) var checks: [Check] = []
+
+    public init() {}
+
+    public var isEmpty: Bool { checks.isEmpty }
+
+    /// A check's marks, for `span`: any earlier check over the same frequencies is replaced.
+    public mutating func add(_ marks: [Mark], span: ClosedRange<Int64>) {
+      checks.removeAll { $0.span.overlaps(span) }
+      checks.append(Check(span: span, marks: marks))
+    }
+
+    /// The tinySA sweeps another span: the checks of the one it left end at `time`.
+    public mutating func leave(at time: Date) {
+      for i in checks.indices where checks[i].left == nil { checks[i].left = time }
+    }
+
+    public mutating func clear() { checks = [] }
+
+    /// The check that saw a row that came at `came` at `frequency`, if any.
+    private func check(frequency: Int64, came: Date) -> Check? {
+      checks.last { $0.span.contains(frequency) && came < ($0.left ?? .distantFuture) }
+    }
+
+    /// The finding for a row: its own mark in the check that saw it.
+    public func mark(frequency: Int64, level: Double, came: Date, minimumHeight: Double) -> Mark? {
+      check(frequency: frequency, came: came).flatMap {
+        Mark.best($0.marks, frequency: frequency, level: level, minimumHeight: minimumHeight)
+      }
+    }
+
+    /// Whether a check saw the row's span while it was there: its row "not checked" when no mark is its own, else
+    /// nothing to say.
+    public func covers(frequency: Int64, came: Date) -> Bool { check(frequency: frequency, came: came) != nil }
   }
 
   /// What the check found, and what it says.
@@ -131,7 +188,11 @@ public struct SpurCheck: Equatable, Sendable {
     /// The window's note: what the check found, by what it could compare. A hopping signal isn't on the same channel
     /// in both halves of the check, so it can't be compared, and the note says how many came and went, rather than
     /// leaving them out (a reader's rows read as if it wasn't there). What to do, where there's anything to do.
-    public var summary: String {
+    public var summary: String { summary(struck: nil) }
+
+    /// The note, with how many of the signals made by the tinySA have a row in the side list now, struck through
+    /// (nil: each of them), so what it says and what the list shows agree.
+    public func summary(struck: Int?) -> String {
       if let failure { return failure }
       if lines.isEmpty { return "The attenuation check found no signals to compare." }
       let made = lines.filter { $0.origin.byTheTinySA }.count
@@ -150,9 +211,18 @@ public struct SpurCheck: Equatable, Sendable {
           onAir > 0
           ? "\(made) of \(made + onAir) signals compared \(made == 1 ? "is" : "are")"
           : made == 1 ? "The 1 signal compared is" : "All \(made) signals compared are"
-        sentences.append(
-          "\(which) made by the tinySA, and \(made == 1 ? "its row is" : "their rows are") struck through in the side "
-            + "list.")
+        let rows = min(struck ?? made, made)
+        if rows == made {
+          sentences.append(
+            "\(which) made by the tinySA, and \(made == 1 ? "its row is" : "their rows are") struck through in the "
+              + "side list.")
+        } else {
+          sentences.append("\(which) made by the tinySA.")
+          sentences.append(
+            rows == 0
+              ? (made == 1 ? "It has no row in the side list." : "None of them has a row in the side list.")
+              : "\(rows) of them \(rows == 1 ? "has a row" : "have rows") in the side list, struck through.")
+        }
       }
       if onAir > 0 {
         sentences.append("\(signals(onAir)) \(onAir == 1 ? "is" : "are") on air.")
@@ -457,8 +527,10 @@ public struct SpurCheck: Equatable, Sendable {
       // Caught in every sweep before and never after: it fell under the floor, as the tinySA's own product of a strong
       // signal does. A signal on air would still stand over the floor. One caught only now and then before (a hopping
       // reader's channel) may simply not have come back: it can't be compared.
+      // Only one that would still stand Minimum height over the raised floor tells: a weak signal on air sinks under
+      // it too (bench, 2026-12-15: a cellular band at 869–894 MHz, 10 to 20 dB over the floor, was called made).
       guard steadyBefore else { return .notChecked }
-      return l1 - step < f2 + minimumHeight ? .made : .unclear
+      return l1 >= f2 + minimumHeight && l1 - step < f2 + minimumHeight ? .made : .unclear
     }
     if after.max()! - after.min()! > steady { return .unclear }
     let delta = l2 - l1

@@ -36,6 +36,9 @@ final class SpurCheckTests: XCTestCase {
     // Gone after the step, never seen again: a product of the tinySA fell under the raised floor. A signal on air
     // strong enough to stand over the raised floor can't vanish.
     XCTAssertEqual(origin([-58], []), .made)
+    // A weak signal on air sinks under the raised floor (−70) too: gone tells nothing (bench, 2026-12-15).
+    XCTAssertEqual(origin([-66], []), .unclear, "a real one would stand only 4 dB over the raised floor")
+    XCTAssertEqual(origin([-72], []), .unclear, "under the raised floor")
     XCTAssertEqual(
       SpurCheck.origin(
         before: [-58], after: [], floorBefore: -80, floorAfter: -70, step: 10, minimumHeight: 6, steadyBefore: false),
@@ -290,9 +293,65 @@ final class SpurCheckTests: XCTestCase {
       report([.made], notRestored: true),
       "The 1 signal compared is made by the tinySA, and its row is struck through in the side list. Check the "
         + "attenuation on the tinySA (LEVEL › ATTENUATE).")
+    func struck(_ origins: [SpurCheck.Origin], _ rows: Int) -> String {
+      SpurCheck.Report(
+        lines: origins.enumerated().map {
+          var line = SpurCheck.Line(column: $0.offset, frequency: Int64($0.offset))
+          line.origin = $0.element
+          return line
+        }, marks: [], failure: nil, step: 10
+      ).summary(struck: rows)
+    }
+    XCTAssertEqual(
+      struck([.spur, .made], 0),
+      "All 2 signals compared are made by the tinySA. None of them has a row in the side list.",
+      "what it says and what the list shows agree")
+    XCTAssertEqual(
+      struck([.spur, .made, .real], 1),
+      "2 of 3 signals compared are made by the tinySA. 1 of them has a row in the side list, struck through. 1 signal "
+        + "is on air.")
+    XCTAssertEqual(struck([.made], 0), "The 1 signal compared is made by the tinySA. It has no row in the side list.")
+    XCTAssertEqual(struck([.made, .made], 2), report([.made, .made]))
     XCTAssertEqual(
       report([.spur, .made, .notChecked]),
       "All 2 signals compared are made by the tinySA, and their rows are struck through in the side list. 1 signal "
         + "came and went too fast to compare.")
+  }
+
+  /// A row near several of the check's signals takes its own, the nearest, not the last (bench, 2026-12-15: a made
+  /// signal's row showed another's "Not clear"); findings stay with the rows that were there for them.
+  func testEachRowTakesItsOwnFinding() {
+    func mark(_ mhz: Double, _ level: Double, _ origin: SpurCheck.Origin) -> SpurCheck.Mark {
+      SpurCheck.Mark(
+        frequency: Int64(mhz * 1e6), near: 700_000, level: level, origin: origin, at: Date(timeIntervalSince1970: 0),
+        attenuation: 0)
+    }
+    let marks = [mark(880.0, -60, .made), mark(880.4, -61, .unclear), mark(880.9, -60, .notChecked)]
+    XCTAssertEqual(SpurCheck.Mark.best(marks, frequency: 880_050_000, level: -60, minimumHeight: 6)?.origin, .made)
+    XCTAssertEqual(SpurCheck.Mark.best(marks, frequency: 880_450_000, level: -60, minimumHeight: 6)?.origin, .unclear)
+    XCTAssertNil(SpurCheck.Mark.best(marks, frequency: 882_000_000, level: -60, minimumHeight: 6))
+    XCTAssertNil(SpurCheck.Mark.best(marks, frequency: 880_000_000, level: -40, minimumHeight: 6), "20 dB off")
+
+    var findings = SpurCheck.Findings()
+    let t0 = Date(timeIntervalSince1970: 1000)
+    findings.add(marks, span: 800_000_000...900_000_000)
+    XCTAssertEqual(findings.mark(frequency: 880_000_000, level: -60, came: t0, minimumHeight: 6)?.origin, .made)
+    XCTAssertTrue(findings.covers(frequency: 850_000_000, came: t0))
+    XCTAssertFalse(findings.covers(frequency: 910_000_000, came: t0), "another span's row: no word on it")
+    findings.leave(at: t0.addingTimeInterval(60))
+    XCTAssertEqual(
+      findings.mark(frequency: 880_000_000, level: -60, came: t0, minimumHeight: 6)?.origin, .made,
+      "kept by the row that was there, after another span")
+    XCTAssertNil(
+      findings.mark(frequency: 880_000_000, level: -60, came: t0.addingTimeInterval(120), minimumHeight: 6),
+      "a row that came back later is a signal the check didn't see")
+    XCTAssertFalse(findings.covers(frequency: 850_000_000, came: t0.addingTimeInterval(120)))
+    findings.add([mark(910.0, -50, .real)], span: 902_000_000...928_000_000)
+    XCTAssertEqual(findings.checks.count, 2, "another span's check keeps the first")
+    findings.add([mark(870.0, -50, .real)], span: 860_000_000...890_000_000)
+    XCTAssertEqual(findings.checks.count, 2, "a check over the same frequencies replaces it")
+    XCTAssertNil(findings.mark(frequency: 880_000_000, level: -60, came: t0, minimumHeight: 6))
+    findings.clear()
+    XCTAssertTrue(findings.isEmpty)
   }
 }
