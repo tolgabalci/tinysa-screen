@@ -1632,10 +1632,18 @@ public final class PeakHold: @unchecked Sendable {
   public func labelsRead(by deadline: Date, cancelled: () -> Bool = { false }) -> (state: State?, stillReading: Bool) {
     var tries = 0
     var movedOn = false
+    // Past the deadline, the read under way then (its frame's number) is waited for, not reads begun after it: labels
+    // that change every sweep keep the background reading for ever.
+    var lastWaited: Int?
     while true {
       let (state, job, waiting) = lock.locked { () -> (State?, Frame?, Bool) in
         guard let current, current.scale == nil else { return (current, nil, false) }
-        let job = tries == 0 || Date() < deadline ? takeJob(orLatest: true) : nil
+        let past = Date() >= deadline
+        let job = tries == 0 || !past ? takeJob(orLatest: true) : nil
+        if past, job == nil, reading {
+          if lastWaited == nil { lastWaited = tried }
+          return (current, nil, tried == lastWaited)
+        }
         return (current, job, reading)
       }
       if let job {
@@ -1645,7 +1653,10 @@ public final class PeakHold: @unchecked Sendable {
         if let changed = lock.locked({ finishRead(job, scale) }) { onChange?(changed, nil) }
         continue
       }
-      guard waiting else { return (state, state?.scale == nil && movedOn) }
+      guard waiting else {
+        let unread = state?.scale == nil
+        return (state, unread && (movedOn || lastWaited != nil))
+      }
       if cancelled() { return (state, true) }
       Thread.sleep(forTimeInterval: 0.05)
     }
