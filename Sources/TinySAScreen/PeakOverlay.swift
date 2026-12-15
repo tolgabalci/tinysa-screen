@@ -456,7 +456,6 @@ final class PeakOverlay {
     guard let state, scale > 0, across != 0 else {
       line.path = nil
       faint.path = nil
-      labelRoom?(nil)
       return
     }
     // The labels leaving over the picture as it is now: the window may have changed size since they were drawn.
@@ -543,7 +542,6 @@ final class PeakOverlay {
     for peak in ringed { marks.addSublayer(ring(around: point(peak.column, peak.row), scale: scale)) }
     // From the picture's top-down points to the layer's.
     func inLayer(_ point: CGPoint) -> CGPoint { CGPoint(x: rect.minX + point.x, y: rect.maxY - point.y) }
-    if readouts != .labels { labelRoom?(nil) }
     guard readouts != .labels else {
       // By each peak (above it, where there's room): when, the megahertz and the level, centred, placed as a GIF
       // places them.
@@ -570,7 +568,6 @@ final class PeakOverlay {
       let (tops, places, chosen, gone) = place(
         sizes, forms, for: state, scale: scale, gap: PeakLabels.labelGap, memory: labelMemory, taken: taken)
       if !lastLayout.cached, let noted = labelMemory.places(scale: scale, at: Date()) { labelsNoted?(noted) }
-      labelRoom?(Self.labelRoom(state, sizes: sizes, forms: chosen, places: places, tops: tops, scale: scale))
       // A label leaving that left a new label no spot even at its smallest gives way, as one over a top does: it
       // fades out quickly, its peak gone from the line at once.
       if !gone.isEmpty {
@@ -849,8 +846,6 @@ final class PeakOverlay {
   /// The labels as each new layout drew them, in the screen's pixels: a GIF or the editor's preview of that moment
   /// starts from them (`FrameRecorder.noteLabels`).
   var labelsNoted: ((LabelPlaces) -> Void)?
-  /// The room the labels near the graph's top need, as each layout placed them (`labelRoom(_:sizes:forms:places:tops:scale:)`).
-  var labelRoom: ((ReferenceHold.LabelRoom?) -> Void)?
   private var laying = Set<ObjectIdentifier>()
   /// Whether a layout is under way or waiting its turn (the tests).
   var layingOut: Bool { !laying.isEmpty || !waiting.isEmpty }
