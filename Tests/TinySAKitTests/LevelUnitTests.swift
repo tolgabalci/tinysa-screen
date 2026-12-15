@@ -64,6 +64,17 @@ final class LevelUnitTests: XCTestCase {
     XCTAssertEqual(LevelUnit.print(on: arrow), LevelUnit.print(on: plain))
   }
 
+  func testOneMoreLineInThePanelIsntAnotherUnit() throws {
+    // A tinySA Ultra+ ZS406 on v1.4-345 (build 929): with the trigger armed (LEVEL › TRIGGER › NORMAL, "ARMED") or Trace
+    // 1 on TABLE→TRACE ("Calc: TABLE"), the panel's lines close up from 16 rows apart to 12, "dBm" from rows 16–22 to
+    // 12–18. Read at fixed rows the print changed, and the peaks started over as for another unit, as the trigger armed
+    // and again as it went back to AUTO.
+    let usual = try XCTUnwrap(LevelUnit.print(on: try Fixture.screen("screen-unit-usual.png")))
+    XCTAssertEqual(LevelUnit.print(on: try Fixture.screen("screen-unit-armed.png")), usual, "ARMED")
+    XCTAssertEqual(LevelUnit.print(on: try Fixture.screen("screen-unit-calc-table.png")), usual, "Calc: TABLE")
+    XCTAssertEqual(LevelUnit.print(on: try Fixture.screen("screen-915.png")), usual)
+  }
+
   /// A new print is a unit not known: the tinySA asked, and the unit it lists named with the print. The print seen
   /// again (back from another unit) is known at once.
   func testTheWatchKnowsTheUnit() throws {

@@ -39,28 +39,33 @@ public struct LevelUnit: Hashable, Sendable {
     }
   }
 
-  /// A print of the unit as the tinySA Ultra's screen writes it, under the reference level at the panel's top left
-  /// (rows 15 to 23, the first 28 columns: "dBm" in rows 16 to 22, "mVrms" the widest, to column 25), each pixel lit or
-  /// not, whatever its colour (green when the reference level is set by hand, white on AUTO). Another unit draws another
-  /// print, so a change shows on the next picture, without a word to the tinySA. Not the graph, from column 30: the
-  /// markers' readouts there (a marker's ▶) and the trace change from one picture to the next. Nil for another screen's
-  /// size, or with nothing drawn there.
+  /// A print of the unit as the tinySA Ultra's screen writes it, under the reference level at the panel's top left (the
+  /// first 28 columns: "mVrms" the widest, to column 25), each pixel lit or not, whatever its colour (green when the
+  /// reference level is set by hand, white on AUTO). Another unit draws another print, so a change shows on the next
+  /// picture, without a word to the tinySA. Not the graph, from column 30: the markers' readouts there (a marker's ▶)
+  /// and the trace change from one picture to the next. Nil for another screen's size, or with nothing drawn there.
+  /// The unit's line is found, not taken at fixed rows: the panel's lines are 16 rows apart ("dBm" in rows 16 to 22),
+  /// and closer with one more line in the panel (12 apart with the trigger's ARMED or CALC's "Calc: TABLE", "dBm" in
+  /// rows 12 to 18), which read at fixed rows looked like another unit, and the peaks started over (v1.4-345). The
+  /// print is the 9 rows from the one above the line's first lit row (rows 15 to 23 as the panel usually is), each
+  /// unit's name having a capital or a tall letter in its first row, and µ's tail in its last.
   public static func print(on screen: Snapshot) -> UInt64? {
     guard screen.width == 480, screen.height == 320 else { return nil }
-    var hash: UInt64 = 14_695_981_039_346_656_037
-    var lit = 0
-    for y in 15..<24 {
+    // The reference level's figures are rows 0 to 6: the unit's line is the next one lit.
+    func lit(_ y: Int) -> UInt32 {
       var bits: UInt32 = 0
       for x in 0..<28 {
         let (r, g, b) = screen.rgb(x: x, y: y)
-        if r > 150 || g > 150 || b > 150 {
-          bits |= 1 << UInt32(x)
-          lit += 1
-        }
+        if r > 150 || g > 150 || b > 150 { bits |= 1 << UInt32(x) }
       }
-      hash = (hash ^ UInt64(bits)) &* 1_099_511_628_211
+      return bits
     }
-    return lit > 0 ? hash : nil
+    guard let top = (8..<26).first(where: { lit($0) != 0 }) else { return nil }
+    var hash: UInt64 = 14_695_981_039_346_656_037
+    for y in (top - 1)..<(top + 8) {
+      hash = (hash ^ UInt64(lit(y))) &* 1_099_511_628_211
+    }
+    return hash
   }
 }
 

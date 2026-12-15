@@ -250,6 +250,8 @@ Nothing is lost when the Mac is busy or slow. It may come later.
 
 ### Fixes
 
+- The peaks no longer start over when the tinySA's trigger arms or goes back to AUTO, or Trace 1 is set to TABLE→TRACE.
+  The extra line in its panel moved the unit's word up, and the app took it for another unit.
 - tinySA Screen takes much less of the Mac's CPU while signals come and go. The side list draws again only what changed,
   the labels are laid out only when their peaks change, the picture comes in the display's colours, and nothing is drawn
   while the window can't be seen, the peak hold, sounds and recordings carrying on. While another program uses the
