@@ -244,16 +244,11 @@ final class PeakOverlay {
 
   /// When the drawn line next lets go of a leaving label's peak: as its fade ends, or it has waited its longest for
   /// its sound. The line is drawn again then, as nothing else may draw it.
-  /// Or, after a layout that ran out of time with labels still smaller, a moment later, for the next layout.
   var nextPeakLetGo: CFTimeInterval? {
     let now = clock()
-    let letGo = ghosts.filter { !gaveWay.contains($0.key) && $0.value.look.line != nil && !$0.value.over(at: now) }
+    return ghosts.filter { !gaveWay.contains($0.key) && $0.value.look.line != nil && !$0.value.over(at: now) }
       .values.map { $0.fade.map { $0.start + $0.shape.total } ?? $0.since + Self.waitsAtMost }.min()
-    // A layout that ran out of time goes on a moment later.
-    guard layOutAgain else { return letGo }
-    return min(letGo ?? .infinity, now + Self.layOutAgainAfter)
   }
-  nonisolated static let layOutAgainAfter: TimeInterval = 0.1
 
   /// The time washes and fades go by: Core Animation's (tests move their own on).
   var clock: () -> CFTimeInterval = CACurrentMediaTime
@@ -586,6 +581,7 @@ final class PeakOverlay {
       let words = state.peaks.indices.map { k in
         PeakLabels.lines(wholes[k], in: chosen[k]).joined(separator: "\n")
       }
+      labelsDrawn = Set(zip(state.peaks, places).filter { $0.1.rect != .zero }.map { $0.0.number })
       flight.drew(
         state, places: places, forms: chosen, words: words, dim: newLabels.waitingNumbers, leaving: taken.count,
         layout: lastLayout)
@@ -837,9 +833,9 @@ final class PeakOverlay {
   private(set) var layouts = 0
   /// How the last layout went, and the labels' flight recorder, which says why a label moved far or hid.
   private var lastLayout = LabelFlight.Layout()
-  private let flight = LabelFlight()
-  /// No layout is cut short any more: nothing to lay out again soon (`nextPeakLetGo`).
-  private let layOutAgain = false
+  let flight = LabelFlight()
+  /// The peaks, by their numbers, whose labels the last drawing drew (the tests).
+  private(set) var labelsDrawn = Set<Int>()
   private var laidOut: [ObjectIdentifier: (key: PlaceKey, result: (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>))] = [:]
 
   nonisolated private static func layOut(

@@ -491,8 +491,6 @@ final class LabelReplayTests: XCTestCase {
     let checking = ProcessInfo.processInfo.environment["LABELS_CHECK"] != nil
     // LABELS_SLOW: where a layout over 200 ms spent its time.
     let slowShown = ProcessInfo.processInfo.environment["LABELS_SLOW"] != nil
-    let budget = ProcessInfo.processInfo.environment["LABELS_BUDGET"].flatMap(Double.init).map { $0 / 1000 }
-    let windowed = ProcessInfo.processInfo.environment["LABELS_WINDOW"] != nil
     // LABELS_ALTERNATIVE: at the times LABELS_AT gives, also the layout with labels moved further to make room for
     // those drawn smaller, pictured beside, and how far each moved.
     let alternative = ProcessInfo.processInfo.environment["LABELS_ALTERNATIVE"] != nil
@@ -642,28 +640,12 @@ final class LabelReplayTests: XCTestCase {
       if dumping || checking || slowShown { PeakLabels.explain = { whys[$0, default: []].append($1) } }
       let memoryBefore = dumping && alternative ? memory.copy() : nil
       let started = Date()
-      // One leaving that leaves a new label no spot even at its smallest goes at once (`givingWay`). LABELS_BUDGET:
-      // the time a layout may take, in milliseconds (none by default, as a GIF saved); LABELS_WINDOW, with it, the
-      // window's layouts again 0.1 s apart while one runs out of time, as many as fit before the next picture.
-      var outOfTime = false
-      var (lines, tops, places, _) = picture.labelLayout(
+      // One leaving that leaves a new label no spot even at its smallest goes at once (`givingWay`). No time limit,
+      // in any path (1.8.0): the window lays out off the main thread and waits for it.
+      let (lines, tops, places, _) = picture.labelLayout(
         state, memory: memory, taken: taken,
-        givingWay: { gone in for k in gone { leaving[leavingNumbers[k]] = nil } }, budget: budget,
-        outOfTime: { outOfTime = true })
-      // Each layout timed on its own: the window's next tries come 0.1 s apart.
-      var took = Date().timeIntervalSince(started)
-      if windowed {
-        var again = 0
-        while outOfTime, again < min(5, Int(step / 0.1)) {
-          again += 1
-          outOfTime = false
-          let began = Date()
-          (lines, tops, places, _) = picture.labelLayout(
-            state, memory: memory, taken: leaving.values.map(\.taken), budget: budget, growOnly: true,
-            outOfTime: { outOfTime = true })
-          took = max(took, Date().timeIntervalSince(began))
-        }
-      }
+        givingWay: { gone in for k in gone { leaving[leavingNumbers[k]] = nil } })
+      let took = Date().timeIntervalSince(started)
       taken = leaving.values.map(\.taken)
       // Labels out and back: one that moves more than its height from a spot still clean, and is back within 2 s.
       do {
@@ -892,7 +874,7 @@ final class LabelReplayTests: XCTestCase {
           }
           if let folder = ProcessInfo.processInfo.environment["LABELS_PICTURES"], let before = memoryBefore {
             PeakLabels.othersMayMoveFurther = true
-            let alt = picture.labelLayout(state, memory: before, taken: taken, budget: budget)
+            let alt = picture.labelLayout(state, memory: before, taken: taken)
             PeakLabels.othersMayMoveFurther = false
             var moves: [String] = []
             for k in places.indices where alt.places[k].rect != places[k].rect || alt.lines[k] != lines[k] {

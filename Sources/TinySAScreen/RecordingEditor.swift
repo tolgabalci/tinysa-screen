@@ -1587,9 +1587,17 @@ final class StillCache: ObservableObject {
   private var labels = LabelMemory()
   private var shownBefore: Date?
   private var image: CGImage?
+  /// A picture being made, and the newest one asked for meanwhile, made next.
+  private var making = false
+  private var next: (() -> Void)?
+  private static let queue = DispatchQueue(label: "io.github.tolgabalci.tinysa-screen.still", qos: .userInitiated)
+  /// Made on the spot, as tests and the editor's showcase want them.
+  static var inline = PeakOverlay.inline || ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE_EDITOR"] != nil
 
-  /// `playing`: the labels take at most the window's time (`PeakLabels.windowBudget`); paused, the time they need, as
-  /// in the GIF saved. `dragging` (an end of the part kept): the window's time, as for labels that aren't new.
+  /// The picture, made off the main thread with its labels as the GIF saved lays them out, with no time limit: till
+  /// it's ready, the one before shows, and it's shown as it's ready (`objectWillChange`). A busy Mac shows the frames
+  /// later, never with smaller labels: a time limit while playing made them smaller with room to spare (1.8.0).
+  /// `dragging` (an end of the part kept): the labels start afresh, as for a scrub.
   func image(
     of frame: RecordedFrame?, caption: Caption, options: GIFOptions, peaks: PeakHold.State?, playing: Bool = false,
     dragging: Bool = false
@@ -1610,11 +1618,14 @@ final class StillCache: ObservableObject {
       #if DEBUG
         let began = Date()
       #endif
-      image = frame.snapshot().flatMap {
-        GIF.still(
-          $0, caption: caption, options: options, peaks: peaks, labels: labels,
-          budget: playing || dragging ? PeakLabels.windowBudget : nil, freshScaled: !dragging
-        ).image()
+      let labels = labels
+      let make: @Sendable () -> CGImage? = {
+        frame.snapshot().flatMap { GIF.still($0, caption: caption, options: options, peaks: peaks, labels: labels).image() }
+      }
+      if Self.inline {
+        image = make()
+      } else {
+        start(make)
       }
       #if DEBUG
         let second = words.clock.timeIntervalSinceReferenceDate
@@ -1622,6 +1633,29 @@ final class StillCache: ObservableObject {
       #endif
     }
     return image
+  }
+
+  private func start(_ make: @escaping @Sendable () -> CGImage?) {
+    guard !making else {
+      next = { [weak self] in self?.start(make) }
+      return
+    }
+    making = true
+    Self.queue.async {
+      let made = make()
+      DispatchQueue.main.async { [weak self] in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          self.making = false
+          self.image = made
+          self.objectWillChange.send()
+          if let next = self.next {
+            self.next = nil
+            next()
+          }
+        }
+      }
+    }
   }
 }
 

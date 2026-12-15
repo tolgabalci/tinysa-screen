@@ -50,6 +50,11 @@ final class LabelFlight {
   /// Labels gone from the drawing, and when, to say when they show again.
   private var hidden: [Int: (words: String, at: Date)] = [:]
   private var firstSeen: [Int: Date] = [:]
+  /// Peaks held with no label drawn yet, by their numbers: where and when each came, and when its wait was last said.
+  private var undrawn: [Int: (column: Int, at: Date, said: Date?)] = [:]
+  /// How late a label may come and go unsaid, and how long a label still undrawn waits between lines saying so.
+  static let lateAfter: TimeInterval = 0.25
+  static let stillWaitingEvery: TimeInterval = 5
   /// When what's held began: another start (Clear Peaks, another span) starts the record over.
   private var since: Date?
 
@@ -74,6 +79,7 @@ final class LabelFlight {
     movedFrom = [:]
     hidden = [:]
     firstSeen = [:]
+    undrawn = [:]
   }
 
   /// A drawing's labels: `places` and `forms` for `state`'s peaks, `dim` those waiting for their sounds, `leaving`
@@ -94,6 +100,7 @@ final class LabelFlight {
         words: words[k].replacingOccurrences(of: "\n", with: " "), dim: dim.contains(peak.number),
         since: firstSeen[peak.number] ?? now)
     }
+    noteWaits(state, drawn: labels, words: words, now: now)
     let inputs = Inputs(
       scale: state.scale, graph: (state.graph.left, state.graph.right, state.graph.top, state.graph.bottom),
       words: Set(state.words), leaving: leaving, labels: labels, time: now)
@@ -176,6 +183,36 @@ final class LabelFlight {
   }
 
   private static func say(_ words: String) { log.notice("\(words, privacy: .public)") }
+
+  /// A label may come late, never be missing: each one drawn after its peak came says how long it waited, and one
+  /// still undrawn says so every few seconds.
+  private func noteWaits(_ state: PeakHold.State, drawn labels: [Int: Label], words: [String], now: Date) {
+    let near = max(3, (state.graph.right - state.graph.left) / 50)
+    var still: [Int: (column: Int, at: Date, said: Date?)] = [:]
+    for (k, peak) in state.peaks.enumerated() {
+      let said = k < words.count ? words[k].replacingOccurrences(of: "\n", with: " ") : "#\(peak.number)"
+      // Its number gone to another peak: that one's wait starts now.
+      let was = undrawn[peak.number].flatMap { abs($0.column - peak.column) <= near ? $0 : nil }
+      if labels[peak.number] != nil {
+        if let was, now.timeIntervalSince(was.at) >= Self.lateAfter {
+          Self.say(String(format: "%@ came in late, %.1f s after its peak", said, now.timeIntervalSince(was.at)))
+        }
+        continue
+      }
+      var waiting = was ?? (peak.column, now, nil)
+      if now.timeIntervalSince(waiting.at) >= Self.stillWaitingEvery,
+        now.timeIntervalSince(waiting.said ?? waiting.at) >= Self.stillWaitingEvery
+      {
+        Self.say(String(format: "%@ waits for its layout, %.1f s after its peak", said, now.timeIntervalSince(waiting.at)))
+        waiting.said = now
+      }
+      still[peak.number] = waiting
+    }
+    undrawn = still
+  }
+
+  /// The peaks held with no label drawn yet, and how long each has waited (the tests).
+  func waiting(now: Date = Date()) -> [Int: TimeInterval] { undrawn.mapValues { now.timeIntervalSince($0.at) } }
 
   private static func levels(_ scale: GraphScale?) -> String {
     guard let scale else { return "unread" }
