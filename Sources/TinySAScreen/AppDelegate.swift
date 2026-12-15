@@ -5856,6 +5856,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       repeated: event.isARepeat)
     {
       Self.typingLog.notice("a key typed while clicks were on their way: held for the keypad (\(self.heldKeys.keys.count))")
+      lookAtHeldKeys()
       return true
     }
     guard liveCover == .numberKeypad else { return false }
@@ -5864,6 +5865,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// Keys typed while clicks were on their way to the tinySA (`keypadKey`), for the keypad they open.
   private var heldKeys = HeldKeys()
+  private var heldKeysTimer: Timer?
+
+  /// The held keys looked at again from the latest picture every fifth of a second while any are held, not only as a
+  /// picture comes: once a keypad is drawn the tinySA's screen stops changing and sends no picture, so keys held for it
+  /// waited on (bench, build 924, 2026-12-15).
+  private func lookAtHeldKeys() {
+    guard heldKeysTimer == nil else { return }
+    let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        if !self.heldKeys.keys.isEmpty, let latest = self.session.recorder.latestSnapshot()?.snapshot {
+          self.heldKeysPicture(latest, cover: ScreenState.of(latest))
+        }
+        if self.heldKeys.keys.isEmpty {
+          self.heldKeysTimer?.invalidate()
+          self.heldKeysTimer = nil
+        }
+      }
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    heldKeysTimer = timer
+  }
 
   /// A picture with keys held (`HeldKeys`): typed on the keypad once it shows with every click before them taken,
   /// said and dropped when the clicks went a while ago and no keypad came.
