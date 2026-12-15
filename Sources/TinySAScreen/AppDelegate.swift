@@ -5014,6 +5014,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Settings › Device's input pad chosen: the tinySA's own external gain set (LEVEL › EXT GAIN), −20 dB for a 20 dB
   /// pad, so its levels and everything read from them are at the antenna.
   func setExternalGain(_ gain: Double) {
+    // No pad is −0 dB of gain: sent and logged as 0 (`ext_gain 0.0`, "0 dB").
+    let gain = gain == 0 ? 0 : gain
     if let lock = programLock {
       view.flash(lock)
       return
@@ -5033,7 +5035,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
           return
         }
         self.setupKeeper.followed([command], ours: true)
-        Self.log.notice("external gain set to \(gain, privacy: .public) dB from Settings")
+        Self.log.notice("external gain set to \(String(format: "%g", gain), privacy: .public) dB from Settings")
       }
     }
   }
