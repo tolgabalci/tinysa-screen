@@ -274,11 +274,17 @@ private struct AboutLink: NSViewRepresentable {
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 
+    /// The button's own area for the pointer's underline. Only it is replaced: AppKit keeps the tooltip's area on the
+    /// same view, and removing every area took the tooltip away.
+    private var pointerArea: NSTrackingArea?
+
     override func updateTrackingAreas() {
       super.updateTrackingAreas()
-      trackingAreas.forEach(removeTrackingArea)
-      addTrackingArea(
-        NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+      if let pointerArea { removeTrackingArea(pointerArea) }
+      let area = NSTrackingArea(
+        rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+      addTrackingArea(area)
+      pointerArea = area
     }
 
     override func mouseEntered(with event: NSEvent) { hovering = true }

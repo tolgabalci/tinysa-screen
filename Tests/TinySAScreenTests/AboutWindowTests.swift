@@ -23,7 +23,8 @@ final class AboutWindowTests: XCTestCase {
   }
 
   /// Each link is a view of its own with its own tooltip, which stays put as the pointer's underline comes and goes,
-  /// so the tooltip follows the pointer from link to link (SwiftUI's `help` left the first one up, 1.8.0).
+  /// so the tooltip follows the pointer from link to link (SwiftUI's `help` left the first one up, 1.8.0), and AppKit's
+  /// own area for the tooltip stays as the link's areas are made again (removing them all left no tooltip, 1.8.0).
   func testEachLinkHasItsOwnTooltip() throws {
     let about = AboutWindow.shared
     let window = about.make(over: nil)
@@ -39,6 +40,12 @@ final class AboutWindowTests: XCTestCase {
     for (i, a) in frames.enumerated() {
       XCTAssertGreaterThan(a.width, 10)
       for b in frames[(i + 1)...] { XCTAssertFalse(a.intersects(b), "\(a) \(b)") }
+    }
+    for link in found {
+      link.updateTrackingAreas()
+      let owners = link.trackingAreas.map { $0.owner.map { "\(type(of: $0))" } ?? "" }
+      XCTAssertTrue(owners.contains("NSToolTipManager"), "\(link.title): the tooltip's own area stays, \(owners)")
+      XCTAssertEqual(link.trackingAreas.filter { $0.owner === link }.count, 1, "\(link.title): one area of its own")
     }
     let github = found[0]
     let tip = github.toolTip
