@@ -283,9 +283,9 @@ public struct PeakLog: Sendable {
     entries.removeAll(where: \.dismissed)
     // Then the sweep, after the labels, so a label's new row is seen in the sweep that brought it; then the labels
     // again, onto the rows the sweep opened for their signals.
-    // A sweep taken in changes the log whether or not a row changed: the wideband and hopping trackers (`signals`)
-    // followed it. The side list keeps the log only when it changed, and a hopping reader caught between rows, its
-    // channels' sightings dropped sweep after sweep, never became a system in the window.
+    // A sweep taken in changes the log whether or not a row changed: the wideband tracker (`signals`) followed it.
+    // The side list keeps the log only when it changed, so without this a block's sightings between its row's changes
+    // were dropped sweep after sweep.
     var took = false
     if let sweep = state.sweep, sweep != lastSweep {
       take(state, at: sweep, minimum: Double(state.minimumRows) * abs(scale.perRow), reading: reading)
