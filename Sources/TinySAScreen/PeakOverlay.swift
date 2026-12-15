@@ -424,6 +424,8 @@ final class PeakOverlay {
     // With Labels, a signal's tips are one label (`PeakHold.forLabels`).
     let state = readouts == .labels ? state.map(PeakHold.forLabels) : state
     self.state = state
+    let showing = CACurrentMediaTime()
+    defer { flight.shown(seconds: CACurrentMediaTime() - showing) }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     textsHanded = [:]
@@ -438,7 +440,6 @@ final class PeakOverlay {
     layer.frame = layer.superlayer?.bounds ?? rect
     marks.sublayers = nil
     keptLast = 0
-    layOutAgain = false
     boxes = []
     ringsDrawn = 0
     if let across {
@@ -592,7 +593,7 @@ final class PeakOverlay {
       drawGhosts(font: font, padding: padding, scale: scale, contentsScale: contentsScale)
       let before = drawn
       drawn = [:]
-      for (k, (peak, (place, top))) in zip(state.peaks, zip(places, tops)).enumerated() {
+      for (k, (peak, (place, top))) in zip(state.peaks, zip(places, tops)).enumerated() where place.rect != .zero {
         guard let id = ids[peak.number] else { continue }
         let r = place.rect
         drawn[id] = Ghost.Look(
@@ -604,14 +605,14 @@ final class PeakOverlay {
       }
       // A label new and waiting for its sound: its box solid, its edge, arrow and words faint till the sound.
       let dim = newLabels.waitingNumbers
-      for (peak, (place, top)) in zip(state.peaks, zip(places, tops)) {
+      for (peak, (place, top)) in zip(state.peaks, zip(places, tops)) where place.rect != .zero {
         if let start = place.arrowStart {
           let arrow = arrow(from: inLayer(start), to: inLayer(top), scale: scale)
           if dim.contains(peak.number) { arrow.opacity = Float(Self.waitingOpacity) }
           marks.addSublayer(arrow)
         }
       }
-      for (peak, (text, place)) in zip(state.peaks, zip(texts, places)) {
+      for (peak, (text, place)) in zip(state.peaks, zip(texts, places)) where place.rect != .zero {
         let r = place.rect
         let frame = CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height)
         let box =
@@ -645,7 +646,7 @@ final class PeakOverlay {
     drawGhosts(font: font, padding: 0, scale: scale, contentsScale: contentsScale)
     let before = drawn
     drawn = [:]
-    for (peak, (place, top)) in zip(state.peaks, zip(places, tops)) {
+    for (peak, (place, top)) in zip(state.peaks, zip(places, tops)) where place.rect != .zero {
       guard let id = ids[peak.number] else { continue }
       let r = place.rect
       drawn[id] = Ghost.Look(
@@ -653,10 +654,10 @@ final class PeakOverlay {
         words: "\(peak.number)", byHand: peak.byHand, arrow: place.arrowStart.map { (inLayer($0), inLayer(top)) },
         tag: true, line: state.kept(under: peak) ?? before[id]?.line, picture: rect, scale: scale)
     }
-    for (place, top) in zip(places, tops) {
+    for (place, top) in zip(places, tops) where place.rect != .zero {
       if let start = place.arrowStart { marks.addSublayer(arrow(from: inLayer(start), to: inLayer(top), scale: scale)) }
     }
-    for (peak, (tag, place)) in zip(state.peaks, zip(tags, places)) {
+    for (peak, (tag, place)) in zip(state.peaks, zip(tags, places)) where place.rect != .zero {
       let box = CALayer()
       box.backgroundColor = (peak.byHand ? labelColor : color).cgColor  // one added by hand in the labels' colour
       box.cornerRadius = 2 * scale
@@ -705,6 +706,12 @@ final class PeakOverlay {
   /// and the peaks' tops: as `PeakLabels` places labels, `gap` of the screen's pixels from their peaks, the oldest
   /// peak's first, inside the graph, off the held line and the other tops where they can, each where it was last frame
   /// unless it must move (`memory`).
+  ///
+  /// Laid out off the main thread with no time limit, so the labels are as good however busy the Mac is: a limit cut
+  /// layouts short on a busy Mac, labels took their smallest forms and stayed so with room to spare, and moved out and
+  /// back (1.8.0 builds 891 to 894, an RFID inventory at a load of 10). Till a layout's ready, each label is drawn where
+  /// it was (`memory`), its arrow to its peak's top as it is now, and one with no place yet waits, undrawn. A layout
+  /// that comes back for things since changed is where the next one starts from, and only the newest waits its turn.
   private func place(
     _ sizes: [[CGSize]], _ forms: [PeakLabels.Form], for state: PeakHold.State, scale: CGFloat, gap: Int,
     memory: LabelMemory, taken: [PeakLabels.Taken] = []
@@ -715,30 +722,100 @@ final class PeakOverlay {
       taken: taken.map { PlaceKey.Spot(rect: $0.rect, from: $0.arrow?.from, to: $0.arrow?.to, line: $0.line) })
     let id = ObjectIdentifier(memory)
     if let last = laidOut[id], last.key == key {
-      lastLayout = LabelFlight.Layout(cached: true)
+      lastLayout = arrived.removeValue(forKey: id) ?? LabelFlight.Layout(cached: true)
       return last.result
     }
-    var outOfTime = false
-    // Laid out again for the same things after running out of time: only growing, the labels where they are.
-    let growOnly = retries?.key == key
-    let began = CACurrentMediaTime()
-    let result = layOut(
-      sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken, growOnly: growOnly,
-      outOfTime: { outOfTime = true })
-    lastLayout = LabelFlight.Layout(
-      fresh: laidOutFresh, far: laidOutFar, growOnly: growOnly, tries: growOnly ? retries?.count ?? 0 : 0, cut: outOfTime,
-      seconds: CACurrentMediaTime() - began)
-    layouts += 1
-    // Out of time with labels still smaller (`PeakLabels.windowBudget`): laid out again soon, from where these went, a few
-    // times for what it goes by, so labels in a crowd grow back over the next moments.
-    if outOfTime, retriesLeft(for: key) {
-      laidOut[id] = nil
-      layOutAgain = true
-    } else {
-      laidOut[id] = (key, result)
+    let asked = CACurrentMediaTime()
+    if Self.inline {
+      let out = Self.layOut(sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken)
+      lastLayout = LabelFlight.Layout(fresh: out.fresh, far: out.far, seconds: CACurrentMediaTime() - asked)
+      layouts += 1
+      laidOut[id] = (key, out.result)
+      return out.result
     }
-    return result
+    lay(key, id: id, asked: asked) {
+      Self.layOut(sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken)
+    }
+    lastLayout = LabelFlight.Layout(cached: true, waiting: true)
+    return Self.asItWas(sizes, forms, for: state, scale: scale, gap: gap, memory: memory)
   }
+
+  /// Lays out on the labels' queue, unless one's under way for that memory: then this waits, the newest only.
+  private func lay(_ key: PlaceKey, id: ObjectIdentifier, asked: CFTimeInterval, _ work: @escaping @Sendable () -> Laid) {
+    guard !laying.contains(id) else {
+      waiting[id] = { [weak self] in self?.lay(key, id: id, asked: asked, work) }
+      return
+    }
+    laying.insert(id)
+    let box = KeyBox(key)
+    Self.queue.async {
+      let began = CACurrentMediaTime()
+      let out = work()
+      let took = CACurrentMediaTime() - began
+      DispatchQueue.main.async { [weak self] in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          self.laying.remove(id)
+          self.layouts += 1
+          self.laidOut[id] = (box.key, out.result)
+          self.arrived[id] = LabelFlight.Layout(
+            fresh: out.fresh, far: out.far, seconds: took, waited: CACurrentMediaTime() - asked)
+          if let next = self.waiting.removeValue(forKey: id) { next() }
+          self.laidOutNow?()
+        }
+      }
+    }
+  }
+
+  /// The labels as they were till the layout's ready: each where `memory` has it, in its form, its arrow to its peak's
+  /// top as it is now; those with no place yet at `.zero`, not drawn.
+  private static func asItWas(
+    _ sizes: [[CGSize]], _ forms: [PeakLabels.Form], for state: PeakHold.State, scale: CGFloat, gap: Int,
+    memory: LabelMemory
+  ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>) {
+    let tops = state.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
+    let previous = memory.previous(for: state)
+    let previousForms = memory.previousForms(for: state)
+    var places: [PeakLabels.Place] = []
+    var chosen: [PeakLabels.Form] = []
+    for k in state.peaks.indices {
+      let form = (k < previousForms.count ? previousForms[k] : nil) ?? forms[0]
+      guard k < previous.count, let was = previous[k], k < sizes.count,
+        let size = forms.firstIndex(of: form).flatMap({ $0 < sizes[k].count ? sizes[k][$0] : nil })
+      else {
+        places.append(PeakLabels.Place(rect: .zero))
+        chosen.append(forms[0])
+        continue
+      }
+      let rect = CGRect(x: was.midX - size.width / 2, y: was.midY - size.height / 2, width: size.width, height: size.height)
+      let top = tops[k]
+      // An arrow unless it's right over its top, as a layout would have it.
+      let touching = rect.maxY <= top.y && rect.maxY >= top.y - CGFloat(gap) * scale * 3 && rect.minX <= top.x
+        && rect.maxX >= top.x
+      places.append(PeakLabels.Place(rect: rect, arrowStart: touching ? nil : PeakLabels.arrow(from: rect, to: top).from))
+      chosen.append(form)
+    }
+    return (tops, places, chosen, [])
+  }
+
+  /// What a layout gave: its places, and for the flight recorder the labels it had no place of before for and what
+  /// refused the spots by their peaks.
+  private typealias Laid = (
+    result: (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>), fresh: Set<Int>,
+    far: [Int: String]
+  )
+  private final class KeyBox: @unchecked Sendable {
+    let key: PlaceKey
+    init(_ key: PlaceKey) { self.key = key }
+  }
+  private static let queue = DispatchQueue(label: "io.github.tolgabalci.tinysa-screen.labels", qos: .userInitiated)
+  /// Laid out on the spot, as tests want them.
+  static var inline = NSClassFromString("XCTestCase") != nil
+  /// Called as a layout off the main thread is ready: the peaks drawn again (`ScreenView`).
+  var laidOutNow: (() -> Void)?
+  private var laying = Set<ObjectIdentifier>()
+  private var waiting: [ObjectIdentifier: () -> Void] = [:]
+  private var arrived: [ObjectIdentifier: LabelFlight.Layout] = [:]
 
   /// What a layout went by: the same, the same layout.
   private struct PlaceKey: Equatable {
@@ -760,28 +837,15 @@ final class PeakOverlay {
   private(set) var layouts = 0
   /// How the last layout went, and the labels' flight recorder, which says why a label moved far or hid.
   private var lastLayout = LabelFlight.Layout()
-  /// The labels the last layout had no place of before for (new, or their peak moved, or no clean spot last time).
-  private var laidOutFresh = Set<Int>()
-  /// What refused the spots by their peaks, for the labels the last layout placed away from them.
-  private var laidOutFar: [Int: String] = [:]
   private let flight = LabelFlight()
-  /// A layout ran out of time with labels still smaller: the peaks are drawn again soon (`nextPeakLetGo`).
-  private var layOutAgain = false
-  /// The times a layout ran out of time for the same things to go by, and those things.
-  private var retries: (key: PlaceKey, count: Int)?
-  private static let retriesAtMost = 20
-
-  private func retriesLeft(for key: PlaceKey) -> Bool {
-    let count = retries.map { $0.key == key ? $0.count + 1 : 1 } ?? 1
-    retries = (key, count)
-    return count <= Self.retriesAtMost
-  }
+  /// No layout is cut short any more: nothing to lay out again soon (`nextPeakLetGo`).
+  private let layOutAgain = false
   private var laidOut: [ObjectIdentifier: (key: PlaceKey, result: (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>))] = [:]
 
-  private func layOut(
+  nonisolated private static func layOut(
     _ sizes: [[CGSize]], _ forms: [PeakLabels.Form], for state: PeakHold.State, scale: CGFloat, gap: Int,
-    memory: LabelMemory, taken: [PeakLabels.Taken], growOnly: Bool = false, outOfTime: (() -> Void)? = nil
-  ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>) {
+    memory: LabelMemory, taken: [PeakLabels.Taken]
+  ) -> Laid {
     let tops = state.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
     // Inside the graph, a few pixels clear of the left panel's words, whose lines run up to the graph.
     let inset = CGFloat(PeakLabels.panelClearance)
@@ -807,16 +871,15 @@ final class PeakOverlay {
     }
     var gone = Set<Int>()
     let previous = memory.previous(for: state)
-    laidOutFresh = Set(state.peaks.indices.filter { $0 >= previous.count || previous[$0] == nil }.map { state.peaks[$0].number })
+    let fresh = Set(state.peaks.indices.filter { $0 >= previous.count || previous[$0] == nil }.map { state.peaks[$0].number })
     let formed = PeakLabels.place(
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
       previous: previous, previousForms: memory.previousForms(for: state), others: others,
-      words: words, around: taken, givingWay: { gone = $0 }, outOfTime: outOfTime, budget: PeakLabels.windowBudget,
-      growOnly: growOnly, wanted: memory.wantedMoves(for: state), wantedNow: { memory.rememberWanted($0, for: state) })
+      words: words, around: taken, givingWay: { gone = $0 })
     let places = formed.map(\.place)
     // For the flight recorder: what refused the spots right by its peak, for each label placed away from it (with an
     // arrow) that's new there.
-    laidOutFar = [:]
+    var far: [Int: String] = [:]
     if forms.count > 1 {
       let names = state.peaks.map { peak in
         peak.frequency.map { String(format: "%.0f MHz", Double($0) / 1e6) } ?? "#\(peak.number)"
@@ -849,12 +912,12 @@ final class PeakOverlay {
           let why = found.isEmpty ? "free" : found.joined(separator: ", ")
           if let k = said.firstIndex(where: { $0.why == why }) { said[k].sides.append(side) } else { said.append(([side], why)) }
         }
-        laidOutFar[state.peaks[k].number] = said.map { $0.sides.joined(separator: ", ") + ": " + $0.why }
+        far[state.peaks[k].number] = said.map { $0.sides.joined(separator: ", ") + ": " + $0.why }
           .joined(separator: "; ")
       }
     }
     memory.remember(places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
-    return (tops, places, formed.map(\.form), gone)
+    return ((tops, places, formed.map(\.form), gone), fresh, far)
   }
 
   /// A ring in the Mac's accent colour around a peak's top, for a row of the list (highlighted, or under the pointer).

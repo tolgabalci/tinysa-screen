@@ -65,7 +65,12 @@ final class ScreenView: NSView {
   private var pictureSize = CGSize(width: 480, height: 320)
   private let pointer = CALayer()
   private let ink = CALayer()
-  private let peaks = PeakOverlay()
+  private lazy var peaks: PeakOverlay = {
+    let overlay = PeakOverlay()
+    // A layout off the main thread is ready: drawn now.
+    overlay.laidOutNow = { [weak self] in self?.peaksChanged() }
+    return overlay
+  }()
   /// The pen's strokes, in fractions of the picture (0 to 1 across and down from the top left), so they stay on what
   /// they mark when the window changes size.
   private var strokes: [(layer: CAShapeLayer, points: [CGPoint])] = []

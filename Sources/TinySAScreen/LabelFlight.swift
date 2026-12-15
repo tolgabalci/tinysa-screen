@@ -18,12 +18,11 @@ final class LabelFlight {
     var fresh = Set<Int>()
     /// For labels it placed away from their peaks, what refused the spots right by them, by their peaks' numbers.
     var far: [Int: String] = [:]
-    /// A try after one that ran out of time, only growing labels, and which try it was.
-    var growOnly = false
-    var tries = 0
-    /// It ran out of time.
-    var cut = false
+    /// Drawn as they were while a layout is under way, those with no place yet not drawn.
+    var waiting = false
+    /// How long it took, off the main thread, and how long from when it was asked for till it was drawn.
     var seconds: Double = 0
+    var waited: Double = 0
   }
 
   private struct Label {
@@ -62,6 +61,13 @@ final class LabelFlight {
     }()
   #endif
 
+  /// How long a drawing of the labels held the main thread (debug builds' trace, as a line of its own).
+  func shown(seconds: Double) {
+    #if DEBUG
+      trace?.write(Data(String(format: "SHOW %.1f\n", seconds * 1000).utf8))
+    #endif
+  }
+
   /// Clear Peaks, another span: what's drawn next isn't a move.
   func startOver() {
     last = nil
@@ -81,7 +87,7 @@ final class LabelFlight {
       startOver()
     }
     var labels: [Int: Label] = [:]
-    for (k, peak) in state.peaks.enumerated() where k < places.count && k < forms.count {
+    for (k, peak) in state.peaks.enumerated() where k < places.count && k < forms.count && places[k].rect != .zero {
       if firstSeen[peak.number] == nil { firstSeen[peak.number] = now }
       labels[peak.number] = Label(
         rect: places[k].rect, form: forms[k], column: peak.column, row: peak.row,
@@ -101,9 +107,9 @@ final class LabelFlight {
         }
         let line =
           String(
-            format: "%.3f levels=%@ words=%d leaving=%d cached=%d growOnly=%d try=%d cut=%d ms=%.1f ",
+            format: "%.3f levels=%@ words=%d leaving=%d cached=%d waiting=%d waited=%.1f cut=0 ms=%.1f ",
             now.timeIntervalSinceReferenceDate, Self.levels(state.scale), state.words.count, leaving,
-            layout.cached ? 1 : 0, layout.growOnly ? 1 : 0, layout.tries, layout.cut ? 1 : 0, layout.seconds * 1000)
+            layout.cached ? 1 : 0, layout.waiting ? 1 : 0, layout.waited * 1000, layout.seconds * 1000)
           + items.joined(separator: " ") + "\n"
         trace.write(Data(line.utf8))
       }
@@ -195,9 +201,7 @@ final class LabelFlight {
     if a.leaving != b.leaving { said.append("labels leaving \(a.leaving) → \(b.leaving)") }
     let waiting = b.labels.values.filter(\.dim).count
     if waiting > 0 { said.append("\(waiting) waiting for sounds") }
-    var how = String(format: "layout %.0f ms", layout.seconds * 1000)
-    if layout.growOnly { how += ", grow-only try \(layout.tries)" }
-    if layout.cut { how += ", ran out of time" }
+    let how = String(format: "layout %.0f ms, drawn %.0f ms after it was asked", layout.seconds * 1000, layout.waited * 1000)
     said.append(how)
     if said.count == 1 { said.insert("nothing else changed", at: 0) }
     return said.joined(separator: "; ")

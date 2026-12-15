@@ -302,6 +302,16 @@
       // Peak hold time 300 s, or TINYSA_SCREEN_SHOWCASE_HOLD's seconds (10: labels leave every few seconds).
       hold.window = environment["TINYSA_SCREEN_SHOWCASE_HOLD"].flatMap(Double.init) ?? 300
       hold.peakCount = count
+      // TINYSA_SCREEN_SHOWCASE_MAIN_WATCH: each time the main thread was held over 50 ms as the frames play, printed.
+      if environment["TINYSA_SCREEN_SHOWCASE_MAIN_WATCH"] != nil {
+        var last = CACurrentMediaTime()
+        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { _ in
+          let now = CACurrentMediaTime()
+          if now - last > 0.05 { print(String(format: "MAIN held %.0f ms", (now - last) * 1000)) }
+          last = now
+        }
+        RunLoop.main.add(timer, forMode: .common)
+      }
       func step(_ i: Int) {
         guard i < frames.count else { return typing() }
         let frame = frames[i]
