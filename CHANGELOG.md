@@ -260,6 +260,10 @@ Nothing is lost when the Mac is busy or slow. It may come later.
 - The reference level hold works again with the tinySA's level in dBµV or dBmV. Since 1.7.1 it did nothing there.
 - The title bar's symbols are sharp on a screen without Retina.
 - The tinySA's yellow readouts are no longer taken for signals or for the live trace.
+- Keys typed for the tinySA's keypad while the clicks that open it are still on their way wait for it, and go in
+  order. Up to 1.7 they were lost.
+- ⌫ with characters of the tinySA's own on a keypad's line taps its erase key once for each and once more to cancel.
+  Up to 1.7 it could tap once too often, on the graph after the keypad closed.
 - Two side list rows no longer show one signal at once.
 - A hopping reader's neighbouring channels are no longer read as one wide signal.
 - The tinySA's own signal at 0 Hz and its skirt make no peak, row or wide signal.
