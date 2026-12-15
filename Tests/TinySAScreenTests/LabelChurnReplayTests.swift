@@ -149,6 +149,28 @@ final class LabelChurnReplayTests: XCTestCase {
       hold.peakCount = env["CHURN_PEAKS"].flatMap(Int.init) ?? 20
       var queue = PeakSoundQueue()
       var (scale, graph): (GraphScale?, Graph?) = (nil, nil)
+      // CHURN_READS=1.5: the labels read again as they change (another span, other levels), as the app reads them,
+      // each read given to the hold that many seconds after its labels first showed: the levels unread meanwhile.
+      // Without it the first labels read stand for the whole capture.
+      let readDelay = env["CHURN_READS"].flatMap(Double.init)
+      var reads: [Int: (scale: GraphScale?, at: Double)] = [:]
+      // CHURN_READS_HELD=160.6-180.3: labels first seen in that stretch read only at its end, as the app held its
+      // reads while it checked for the tinySA's spurs.
+      let held = env["CHURN_READS_HELD"].map { $0.split(separator: "-").compactMap { Double($0) } } ?? []
+      // What's drawn: labels over each other, or over one leaving, in any drawing, a layout's or one waiting for it.
+      var overlaps: [String] = []
+      PeakOverlay.drewLabels = { labels, leaving, waiting in
+        let kind = waiting ? "waiting" : "laid out"
+        for i in labels.indices {
+          for j in labels.indices where j > i && labels[i].0.insetBy(dx: 1, dy: 1).intersects(labels[j].0) {
+            overlaps.append(String(format: "%.2f %@: %@ %@ over %@ %@", now, kind, labels[i].1, NSStringFromRect(labels[i].0), labels[j].1, NSStringFromRect(labels[j].0)))
+          }
+          for l in leaving where l.2 > 0.05 && labels[i].0.insetBy(dx: 1, dy: 1).intersects(l.0) {
+            overlaps.append(String(format: "%.2f %@: %@ %@ over leaving %@ %@ (%.2f)", now, kind, labels[i].1, NSStringFromRect(labels[i].0), l.1, NSStringFromRect(l.0), l.2))
+          }
+        }
+      }
+      defer { PeakOverlay.drewLabels = nil }
       var time = 0.0
       var stamps: [Double] = []
       var maxLevel = 0
@@ -172,10 +194,21 @@ final class LabelChurnReplayTests: XCTestCase {
         guard let image = CGImageSourceCreateImageAtIndex(source, k, nil), let snapshot = Snapshot(image) else { continue }
         if graph == nil { graph = Graph.find(on: snapshot) }
         if scale == nil, let graph { scale = GraphScale.read(graph, on: snapshot) }
-        guard let scale else { continue }
+        guard var scale else { continue }
+        var known: GraphScale? = scale
+        if let readDelay, let graph = Graph.find(on: snapshot) {
+          let print = graph.labelPrint(on: snapshot)
+          if reads[print] == nil || (reads[print]?.scale == nil && time - reads[print]!.at > 1) {
+            var first = reads[print]?.at ?? time
+            if held.count == 2, first >= held[0], first < held[1] { first = held[1] - (readDelay ?? 0) }
+            reads[print] = (GraphScale.read(graph, on: snapshot), first)
+          }
+          known = reads[print].flatMap { time >= $0.at + readDelay ? $0.scale : nil }
+          if let known { scale = known }
+        }
         play(until: time)
         now = time
-        hold.add(snapshot, at: start.addingTimeInterval(time), labels: scale)
+        hold.add(snapshot, at: start.addingTimeInterval(time), labels: known)
         // CHURN_AT: at that many seconds in, the peaks labelled and the line's tops without a label, with their levels.
         if let at = env["CHURN_AT"].flatMap(Double.init), time >= at, time < at + 0.6, let held = hold.state {
           let labelled = PeakHold.forLabels(held)
@@ -212,6 +245,14 @@ final class LabelChurnReplayTests: XCTestCase {
           _ = view.keptPeaks
         }
         stamps += Array(repeating: time, count: said.count - before)
+        // CHURN_PICTURES=folder@100-106: a picture of the window after each picture of that stretch.
+        if let asked = env["CHURN_PICTURES"], let at = asked.lastIndex(of: "@") {
+          let span = asked[asked.index(after: at)...].split(separator: "-").compactMap { Double($0) }
+          if span.count == 2, time >= span[0], time <= span[1] {
+            let url = URL(fileURLWithPath: String(asked[..<at])).appendingPathComponent(String(format: "%07.2f.png", time))
+            Showcase.save(Showcase.picture(of: window), url)
+          }
+        }
         maxLevel = max(maxLevel, view.labelRoomLevel)
         let (forms, took) = view.lastForms
         labelled += forms.count
@@ -242,6 +283,8 @@ final class LabelChurnReplayTests: XCTestCase {
       print(
         "CHURN \(url.lastPathComponent): \(moves.count) moves, \(quiet.count) with nothing else changed, \(back.count) out and back, \(clean.count) off a clean spot; \(smaller) of \(labelled) labels drawn smaller; \(layouts) layouts, \(String(format: "%.0f", layoutTime / Double(max(1, layouts)) * 1000)) ms each")
       for (why, n) in reasons.sorted(by: { $0.value > $1.value }) { print("  \(n) laid out again for \(why)") }
+      print("CHURN drawings with labels over each other or over one leaving: \(overlaps.count)")
+      for line in overlaps.prefix(40) { print("  " + line.replacingOccurrences(of: "\n", with: " ")) }
       if let out = env["CHURN_LAYOUTS"] {
         try dump.joined(separator: "\n").write(toFile: out, atomically: true, encoding: .utf8)
         dump = []

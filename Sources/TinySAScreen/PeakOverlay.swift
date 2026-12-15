@@ -329,8 +329,11 @@ final class PeakOverlay {
   private func drawGhosts(font: NSFont, padding: CGFloat, scale: CGFloat, contentsScale: CGFloat) {
     let now = clock()
     marksLeaving = []
+    #if DEBUG
+      leavingBoxes = []
+    #endif
     let onFill = PeakColor.words(on: labelColor)
-    for (_, ghost) in ghosts.sorted(by: { $0.key < $1.key }) where !ghost.over(at: now) {
+    for (id, ghost) in ghosts.sorted(by: { $0.key < $1.key }) where !ghost.over(at: now) {
       let group = CALayer()
       group.frame = layer.bounds
       if let (from, to) = ghost.look.arrow {
@@ -362,6 +365,9 @@ final class PeakOverlay {
       group.addSublayer(box)
       group.opacity = Float(ghost.shown(at: now))
       marksLeaving.append(group.opacity)
+      #if DEBUG
+        leavingBoxes.append((ghost.look.frame, ghost.look.words + (gaveWay.contains(id) ? " (gave way)" : "") + (ghost.fade == nil ? " (waiting)" : ""), group.opacity))
+      #endif
       if let fade = ghost.fade {
         // Run by Core Animation from its fade's start, as a wash is.
         let total = fade.shape.total
@@ -663,6 +669,13 @@ final class PeakOverlay {
         marks.addSublayer(box)
         boxes.append((box.frame, peak.column, peak.row))
       }
+      #if DEBUG
+        Self.drewLabels?(
+          zip(places, words).filter { $0.0.rect != .zero }.map { place, words in
+            let r = place.rect
+            return (CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height), words)
+          }, leavingBoxes, lastLayout.waiting)
+      #endif
       return
     }
 
@@ -857,6 +870,10 @@ final class PeakOverlay {
       var gap: CGFloat
     }
     nonisolated(unsafe) static var probe: ((Probe) -> Void)?
+    /// Each drawing of the labels, for a replay to check what's on the screen: the labels' boxes and words, those
+    /// leaving with their opacities, in the layer's points, and whether it waits for its layout (`asItWas`).
+    nonisolated(unsafe) static var drewLabels: (([(CGRect, String)], [(CGRect, String, Float)], Bool) -> Void)?
+    private var leavingBoxes: [(CGRect, String, Float)] = []
   #endif
   private typealias Laid = (
     result: (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>), fresh: Set<Int>,
