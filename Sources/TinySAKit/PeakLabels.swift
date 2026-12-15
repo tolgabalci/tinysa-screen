@@ -297,12 +297,27 @@ public enum PeakLabels {
   /// `tips`: each peak's real tip where its signal's tips are joined, nil for a single top. A label whose arrow can't
   /// point at its tip from where it went is laid out again to the tip (`toTips`), so the arrows `aimed` gives point at a
   /// tip, never at the valley between a signal's humps.
+  ///
+  /// `numbers`, the peaks' numbers, and `memory`, what the window or a GIF keeps of its labels: the second layout
+  /// (`LabelSolver`, LABELS_ENGINE=m10) goes by them to know labels that came or went.
   public static func place(
     forms sizes: [[CGSize]], _ forms: [Form], at tops: [CGPoint], order: [Int]? = nil, within bounds: CGRect,
     gap: CGFloat, trace: [CGPoint?] = [], previous: [CGRect?] = [], previousForms: [Form?] = [],
     others: [CGPoint] = [], words: [CGRect] = [], around taken: [Taken] = [],
-    givingWay: ((Set<Int>) -> Void)? = nil, settling: Bool = false, tips: [CGPoint?] = []
+    givingWay: ((Set<Int>) -> Void)? = nil, settling: Bool = false, tips: [CGPoint?] = [], numbers: [Int] = [],
+    memory: LabelMemory? = nil
   ) -> [(place: Place, form: Form)] {
+    if engine == .m10 {
+      let outermost = measured != nil && measuring == 0
+      let began = outermost ? clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) : 0
+      defer {
+        if outermost, let measured { measured(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6) }
+      }
+      return LabelSolver.place(
+        forms: sizes, forms, at: tops, order: order, within: bounds, gap: gap, trace: trace, previous: previous,
+        previousForms: previousForms, others: others, words: words, around: taken, numbers: numbers,
+        solver: memory?.solver, givingWay: givingWay)
+    }
     let (placed, gone) = toTips(
       tops, tips, within: bounds, gap: gap, trace: trace, words: words, others: others, around: taken
     ) { at in
@@ -488,6 +503,13 @@ public enum PeakLabels {
     /// How many arrows `aimed` left at the middle, a real tip's not clean (a replay's count).
     nonisolated(unsafe) public static var aimsRefused = 0
   #endif
+  /// Which layout places the labels: this one, or the second (`LabelSolver`, LABELS_ENGINE=m10), for comparing the two
+  /// in one build.
+  public enum Engine: String, Sendable {
+    case current, m10
+  }
+  nonisolated(unsafe) public static var engine: Engine =
+    Engine(rawValue: ProcessInfo.processInfo.environment["LABELS_ENGINE"] ?? "") ?? .current
   /// Called after each `place(forms:)` with the thread's CPU time it took, in milliseconds (a replay's measure).
   /// Only while `measured` is set, on the one thread a replay lays out on.
   nonisolated(unsafe) public static var measured: ((Double) -> Void)?
@@ -2646,8 +2668,8 @@ public enum PeakLabels {
   /// columns a label would cover.
   struct Line {
     let left: Int
-    private var low: [CGFloat]
-    private var high: [CGFloat]
+    private(set) var low: [CGFloat]
+    private(set) var high: [CGFloat]
     /// The tinySA's own words on the graph (a measurement's readouts, the levels at its right edge), which no label
     /// covers.
     var words: [CGRect] = []
@@ -2766,6 +2788,8 @@ public final class LabelMemory: @unchecked Sendable {
   private var lastInputs: Inputs?
   private var lastPlaced: [(place: PeakLabels.Place, form: PeakLabels.Form)] = []
   private var lastStanding: [Int8] = []
+  /// What the second layout (`LabelSolver`) keeps between layouts.
+  let solver = LabelSolver()
 
   public init() {}
 
@@ -2885,6 +2909,7 @@ public final class LabelMemory: @unchecked Sendable {
       lastPlaced = []
       lastStanding = []
     }
+    solver.reset()
   }
 
   /// Another memory holding what this one holds, for a layout tried on the side.
@@ -2899,6 +2924,7 @@ public final class LabelMemory: @unchecked Sendable {
       other.lastPlaced = lastPlaced
       other.lastStanding = lastStanding
     }
+    other.solver.take(solver)
     return other
   }
 
@@ -2992,6 +3018,7 @@ public final class LabelMemory: @unchecked Sendable {
       lastInputs = nil
       lastPlaced = []
       lastStanding = []
+      solver.reset()
       for (number, box) in labels.boxes {
         guard let column = labels.columns[number] else { continue }
         // Whole: a GIF's labels take their whole forms where there's room, whatever the window's were.

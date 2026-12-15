@@ -102,6 +102,14 @@ final class LabelChurnReplayTests: XCTestCase {
     // spot (not CHURN_ASYNC) when CHURN_PROBE isn't asked.
     var cornerLayouts = 0
     var cornered = Set<String>()
+    // CHURN_SCORE: the counts that compare the two layouts (`PeakLabels.engine`), for each label each layout drew:
+    // below its peak, over the held line, further than two of its heights from its peak with a clean spot within them
+    // free (any, and one in no other peak's near zone), and each layout's CPU time; no assertions.
+    let scoring = env["CHURN_SCORE"] != nil
+    var (seen, below, overLine, far, farFree, farFreeZoned) = (0, 0, 0, 0, 0, 0)
+    var cpu: [Double] = []
+    PeakLabels.measured = { cpu.append($0) }
+    defer { PeakLabels.measured = nil }
     // Faults (labels over each other, arrows crossing, an arrow behind a label not by its corner), layouts with a label
     // over 4 of its heights from its peak, and with one above the picture.
     var (faults, farLayouts, aboveLayouts, probed) = (0, 0, 0, 0)
@@ -181,6 +189,31 @@ final class LabelChurnReplayTests: XCTestCase {
           }
         }
         awayCounts[shown.filter { p.places[$0].arrowStart != nil }.count, default: 0] += 1
+        if scoring {
+          let line = PeakLabels.Line(p.trace, within: p.bounds, words: p.words)
+          for i in shown {
+            let (rect, top) = (p.places[i].rect, p.tops[i])
+            seen += 1
+            if rect.minY >= top.y + p.gap - 0.5 { below += 1 }
+            if line.covered(by: rect) > 0 { overLine += 1 }
+            guard PeakLabels.reach(rect, to: top) > PeakLabels.nearHeights * rect.height else { continue }
+            far += 1
+            let clean = PeakLabels.nearestClean(
+              i, size: rect.size, tops: p.tops, places: p.places, within: p.bounds, gap: p.gap, line: line,
+              others: p.others, around: p.taken)
+            guard clean != nil else { continue }
+            farFree += 1
+            let zones = p.tops.indices.compactMap { j in
+              j != i && j < p.wholes.count ? PeakLabels.nearZone(top: p.tops[j], whole: p.wholes[j]) : nil
+            }
+            if PeakLabels.nearestClean(
+              i, size: rect.size, tops: p.tops, places: p.places, within: p.bounds, gap: p.gap, line: line,
+              others: p.others, around: p.taken, avoiding: zones) != nil
+            {
+              farFreeZoned += 1
+            }
+          }
+        }
         if shown.contains(where: { p.places[$0].rect.minY < 0 }) { aboveLayouts += 1 }
         if roomLevel() > 0, !shown.contains(where: { p.places[$0].rect.minY < 0 }) { emptyBand += 1 }
         if shown.contains(where: { PeakLabels.reach(p.places[$0].rect, to: p.tops[$0]) > 4 * p.places[$0].rect.height }) {
@@ -215,6 +248,7 @@ final class LabelChurnReplayTests: XCTestCase {
     defer { PeakOverlay.probe = nil }
     for url in urls {
       said = []
+      (seen, below, overLine, far, farFree, farFreeZoned, faults, probed) = (0, 0, 0, 0, 0, 0, 0, 0)
       cpu = []
       pending = 0
       let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
@@ -423,6 +457,21 @@ final class LabelChurnReplayTests: XCTestCase {
           cpu.count, cpuAt(0.5), cpuAt(0.95), sortedCPU.last ?? 0, cpu.reduce(0, +)))
       print("CHURN drawings with labels over each other or over one leaving: \(overlaps.count)")
       for line in overlaps.prefix(40) { print("  " + line.replacingOccurrences(of: "\n", with: " ")) }
+      if scoring {
+        let sorted = cpu.sorted()
+        func at(_ q: Double) -> Double { sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, Int(Double(sorted.count) * q))] }
+        let backClean = back.filter { clean.contains($0) && !said[$0].contains("came right by its peak") }.count
+        print(
+          "CHURN SCORE engine=\(PeakLabels.engine.rawValue) file=\(url.lastPathComponent) width=\(width)"
+            + " height=\(env["CHURN_HEIGHT"] ?? "-") layouts=\(probed) labels=\(seen) faults=\(faults)"
+            + " below=\(below) overLine=\(overLine) far=\(far) farNearFree=\(farFree) farNearFreeZoned=\(farFreeZoned)"
+            + " pictureLabels=\(labelled) smaller=\(smaller) moves=\(moves.count) quiet=\(quiet.count) back=\(back.count)"
+            + " backClean=\(backClean) offClean=\(clean.count) rescales=\(view.labelRoomChanges) maxStep=\(maxLevel)"
+            + " corners=\(cornerLayouts) drawnOver=\(overlaps.count) cpuLayouts=\(cpu.count)"
+            + String(
+              format: " cpuMedian=%.2f cpuP95=%.2f cpuMax=%.1f cpuTotal=%.0f wallMean=%.2f", at(0.5), at(0.95),
+              sorted.last ?? 0, cpu.reduce(0, +), layoutTime / Double(max(1, layouts)) * 1000))
+      }
       if let out = env["CHURN_LAYOUTS"] {
         try dump.joined(separator: "\n").write(toFile: out, atomically: true, encoding: .utf8)
         dump = []
@@ -431,6 +480,7 @@ final class LabelChurnReplayTests: XCTestCase {
         let lines = said.indices.map { String(format: "%7.2f %@", stamps[$0], said[$0]) }
         try lines.joined(separator: "\n").write(toFile: out, atomically: true, encoding: .utf8)
       }
+      if scoring { continue }
       XCTAssertEqual(quiet.count, 0, "\(url.lastPathComponent): moves with nothing new")
       // Back where it was a few seconds ago from a spot still clean: a label went to make room, and needn't have.
       XCTAssertEqual(
