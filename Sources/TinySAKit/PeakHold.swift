@@ -1797,17 +1797,31 @@ public final class PeakHold: @unchecked Sendable {
     return noiseRow(in: state, minimum: minimum).map { max($0 - minimum, state.graph.top) }
   }
 
-  /// The floor a peak must stand its Minimum height over: the held line's (`floorRow`), its held noise, but never over
-  /// the middle of the graph's range, halfway from the reference level at its top to its bottom line (−40 dBm at
-  /// +10 dBm and 10 dB a division; the levels go evenly down the rows, so it's the middle row, labels read or not).
-  /// Where the hold has filled most of the span, as an RFID reader's inventory does hopping over every channel of its
-  /// band, the held line's middle was the signals' own level, no top stood over it, and every peak went while the
-  /// held line still showed them (1.8.0 build 893: 0 of 20 peaks from 108 s into an inventory, at a 300 s hold).
-  /// `minimum`: the rule's Minimum height in rows, for `whyLeft`.
+  /// The floor a peak must stand its Minimum height over: the held line's (`floorRow`), its held noise. Where the hold
+  /// has filled most of the span, as an RFID reader's inventory does hopping over every channel of its band, the held
+  /// line's middle was the signals' own level, no top stood over it, and every peak went while the held line still
+  /// showed them (1.8.0 build 893: 0 of 20 peaks from 108 s into an inventory, at a 300 s hold). So once the floor has
+  /// risen, its middle `floorRisen` dB or more over the live trace's (the floor the hold started from), it goes no
+  /// higher than halfway, in dB, from the graph's bottom line to the held line's highest level: a band filled at any
+  /// level keeps its peaks, and a quiet band's held noise, a few dB over the live, keeps its floor, so noise gets no
+  /// labels. A state with no live trace (one made elsewhere) goes no higher than the graph's middle, as up to 1.8.0
+  /// build 896. `minimum`: the rule's Minimum height in rows, for `whyLeft`.
   static func noiseRow(in state: State, minimum: Int = 0) -> Int? {
     guard let held = floorRow(in: state) else { return nil }
-    return max(held, (state.graph.top + state.graph.bottom) / 2)
+    let live = state.liveRows.compactMap { $0 }.sorted()
+    guard !live.isEmpty else { return max(held, (state.graph.top + state.graph.bottom) / 2) }
+    // Decibels a row: the labels' scale, else 10 a division of the graph's 10.
+    let perRow = state.scale.map { abs($0.perRow) } ?? 100 / Double(max(1, state.graph.bottom - state.graph.top))
+    guard Double(live[live.count / 2] - held) * perRow >= floorRisen,
+      let highest = state.rows.compactMap({ $0 }).min()
+    else { return held }
+    return max(held, (highest + state.graph.bottom) / 2)
   }
+
+  /// How far, in dB, the held line's middle stands over the live trace's once the floor has risen (`noiseRow`). Held
+  /// noise stands 4 to 6 dB over the live, and a band an RFID reader's inventory fills 70 dB and more, on a tinySA
+  /// Ultra+ at 300 kHz RBW.
+  static let floorRisen: Double = 15
 
   /// Why each of the peaks `before` isn't among those `now` (one within a few columns of it), in words: no top there
   /// any more, under the floor, valleys too shallow, under the bar the strong ones set, past the Number of peaks, or

@@ -101,20 +101,32 @@ final class LevelHoldTests: XCTestCase {
   }
 
   /// Levels held over an RFID reader's inventory fill its band, as the owner's 300 s hold on a tinySA Ultra+ did: their
-  /// median is the signals' own level, so with no cap no top stands over it. With the floor no higher than the middle
-  /// of the screen's range (−40 dBm at +10 dBm and 10 dB a division), as the window's hold has it, every channel
-  /// standing over its valleys is a peak again (1.8.0: the window had 0 of 20 peaks from 108 s in, `peaks` would too).
-  func testLevelsFillingTheBandKeepTheirPeaksUnderTheScreensMiddle() {
-    // 50 channels 9 points apart, their tops at +4 dBm, their valleys 8 dB down, and the band's edges at the noise.
-    let levels = (0..<450).map { i -> Double in
-      guard (10..<440).contains(i) else { return -80 }
-      return 4 - 2 * Double(abs((i - 10) % 9 - 4))
+  /// median is the signals' own level, so with no cap no top stands over it. Once the floor has risen well over the
+  /// live sweep's, it goes no higher than halfway from the screen's bottom line (−90 dBm at +10 dBm and 10 dB a
+  /// division) to the highest level held, as the window's hold has it: every channel standing over its valleys is a
+  /// peak again, at +4 dBm and at −50 dBm. Held noise over a quiet sweep hasn't risen, and keeps its floor.
+  func testLevelsFillingTheBandKeepTheirPeaksOnceTheFloorHasRisen() {
+    // 50 channels 9 points apart, their tops at `top`, their valleys 8 dB down, and the band's edges at the noise.
+    func band(_ top: Double) -> [Double] {
+      (0..<450).map { i -> Double in
+        guard (10..<440).contains(i) else { return -80 }
+        return top - 2 * Double(abs((i - 10) % 9 - 4))
+      }
     }
-    XCTAssertEqual(LevelHold.peaks(in: levels, count: 20).count, 0, "the median is the signals' level")
-    XCTAssertEqual(LevelHold.peaks(in: levels, count: 20, floorAtMost: -40).count, 20)
+    let quiet = (0..<450).map { -80 + Double(($0 * 7) % 5) }
+    XCTAssertEqual(LevelHold.peaks(in: band(4), count: 20).count, 0, "the median is the signals' level")
+    XCTAssertEqual(LevelHold.peaks(in: band(4), count: 20, live: quiet, bottomLevel: -90).count, 20)
+    XCTAssertEqual(LevelHold.peaks(in: band(-50), count: 20, live: quiet, bottomLevel: -90).count, 20, "a band filled low")
+    // Noise held over a quiet sweep: a few dB over it, the floor as it was, and no peaks in it.
+    let heldNoise = (0..<450).map { -78 + Double(($0 * 7) % 5) }
+    XCTAssertEqual(
+      LevelHold.peaks(in: heldNoise, count: 20, live: quiet, bottomLevel: -90),
+      LevelHold.peaks(in: heldNoise, count: 20), "noise: the floor hasn't risen")
     var hold = LevelHold(window: 300)
-    hold.floorAtMost = -40
-    hold.add(levels, at: Date())
+    hold.bottomLevel = -90
+    hold.add(quiet, at: Date())
+    hold.add(band(4).map { $0 }, at: Date())
+    hold.add(quiet, at: Date())
     XCTAssertEqual(hold.peaks(count: 20).count, 20)
   }
 }

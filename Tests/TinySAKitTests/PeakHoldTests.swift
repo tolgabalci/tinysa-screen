@@ -110,10 +110,19 @@ final class PeakHoldTests: XCTestCase {
       let d = abs((i - 10) % 9 - 4)
       return 15 + 5 * d
     }
-    let state = PeakHold.State(graph: graph, rows: rows, scale: scale, peaks: [], since: Date(), window: 300)
+    var state = PeakHold.State(graph: graph, rows: rows, scale: scale, peaks: [], since: Date(), window: 300)
     let median = PeakHold.floorRow(in: state) ?? 0
     XCTAssertLessThan(median, 40, "the held line's middle is the signals' level")
+    XCTAssertEqual(PeakHold.peaks(in: state, count: 20).count, 20, "no live trace known: under the graph's middle")
+    // The live trace at the noise: the floor has risen, and goes no higher than halfway to the highest held.
+    state.liveRows = (0..<450).map { 200 + $0 % 3 }
     XCTAssertEqual(PeakHold.peaks(in: state, count: 20).count, 20)
+    // A band filled low, its tops at −50 dBm (row 144) under a +10 dBm reference: still a peak each.
+    state.rows = rows.map { $0.map { $0 == 200 ? 200 : $0 + 129 } }
+    XCTAssertEqual(PeakHold.peaks(in: state, count: 20).count, 20, "a band filled low")
+    // Held noise a few dB over the live: the floor hasn't risen, and the noise has no peaks.
+    state.rows = (0..<450).map { 195 + ($0 * 7) % 5 }
+    XCTAssertEqual(PeakHold.peaks(in: state, count: 20).count, 0, "noise")
   }
 
   /// The tinySA's words are letters, a few pixels wide: a trace's steep edge drawn white where traces cross, a pixel
