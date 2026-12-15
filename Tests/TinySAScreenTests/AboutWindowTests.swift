@@ -53,12 +53,14 @@ final class AboutWindowTests: XCTestCase {
       NSEvent.enterExitEvent(
         with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
         context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+    let title = github.attributedTitle
     github.mouseEntered(with: enter)
-    XCTAssertNotNil(
-      github.attributedTitle.attribute(.underlineStyle, at: 0, effectiveRange: nil), "underlined under the pointer")
+    XCTAssertEqual(github.value(forKey: "underlined") as? Bool, true, "underlined under the pointer")
+    XCTAssertEqual(github.attributedTitle, title, "the pointer changes only the drawing, never the title or the layout")
     XCTAssertEqual(github.toolTip, tip)
     github.mouseExited(with: enter)
-    XCTAssertNil(github.attributedTitle.attribute(.underlineStyle, at: 0, effectiveRange: nil))
+    XCTAssertEqual(github.value(forKey: "underlined") as? Bool, false)
+    XCTAssertEqual(github.attributedTitle, title)
   }
 
   func testCentredOnTheScreen() {

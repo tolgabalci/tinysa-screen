@@ -216,9 +216,15 @@ private struct AboutLink: NSViewRepresentable {
     var followed: () -> Void = {}
     private var words = ""
     private var size: CGFloat = 12
+    /// Under the pointer. It changes only the drawing, never the title or the layout, so nothing about the link's
+    /// areas changes as the pointer comes and goes: restyling the title on each enter and exit made a quick move from
+    /// one link to the next miss an enter or leave a tooltip up.
     private var hovering = false {
-      didSet { if hovering != oldValue { restyle() } }
+      didSet { if hovering != oldValue { needsDisplay = true } }
     }
+
+    /// Whether the link draws its underline: under the pointer.
+    @objc var underlined: Bool { hovering }
 
     init() {
       super.init(frame: .zero)
@@ -248,7 +254,6 @@ private struct AboutLink: NSViewRepresentable {
           .font: NSFont.systemFont(ofSize: size),
           .foregroundColor: RecordingPreviewController.LinkButton.ink.withAlphaComponent(dimmed ? 0.55 : 1),
         ]
-        if hovering { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
         return NSAttributedString(string: words, attributes: attributes)
       }
       attributedTitle = styled(dimmed: false)
@@ -263,9 +268,13 @@ private struct AboutLink: NSViewRepresentable {
       return NSSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
     }
 
-    /// The words, dimmed while pressed.
+    /// The words, dimmed while pressed and underlined under the pointer.
     override func draw(_ dirtyRect: NSRect) {
-      let words = isHighlighted ? attributedAlternateTitle : attributedTitle
+      let words = NSMutableAttributedString(attributedString: isHighlighted ? attributedAlternateTitle : attributedTitle)
+      if hovering {
+        words.addAttribute(
+          .underlineStyle, value: NSUnderlineStyle.single.rawValue, range: NSRange(location: 0, length: words.length))
+      }
       words.draw(at: NSPoint(x: 0, y: (bounds.height - words.size().height) / 2))
     }
 
