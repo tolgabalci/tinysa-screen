@@ -35,7 +35,7 @@ public struct LabelRoom: Equatable, Sendable {
       unusedSince = nil
       return true
     }
-    guard level > 0, !pressed, used <= lower + 0.5 else {
+    guard level > 0, !pressed, Double(used) <= Double(lower) + 0.5 else {
       unusedSince = nil
       return false
     }
