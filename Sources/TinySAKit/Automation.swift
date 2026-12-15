@@ -119,8 +119,10 @@ public final class Automation: @unchecked Sendable {
   /// Whether a command may put another screen up on the tinySA: a menu's buttons pressed (a form, the file browser, the
   /// Version screen), another mode, a keypad's value set, a preset loaded. The firmware draws such a screen once and
   /// sends no sweep drawing after it, so the live screen brings nothing new: on a tinySA Ultra+ (v1.4-345) the window
-  /// kept the graph for 35 s after `menu 11 2` opened the signal generator's form.
+  /// kept the graph for 35 s after `menu 11 2` opened the signal generator's form. PAUSE (`menu 1`) isn't one: the
+  /// graph stays, and as it resumes the analyzer, a capture taken the paused way would cut the first sweep after it.
   public static func changesScreen(_ line: String) -> Bool {
+    if AnalyzerConsole.pressesPause(line) { return false }
     let words = line.split(separator: " ").map { $0.lowercased() }
     switch words.first {
     case "menu", "mode", "text", "load", "recall": return words.count > 1

@@ -545,6 +545,9 @@ final class ControlTests: XCTestCase {
     }
     XCTAssertTrue(AnalyzerConsole.pressesPause("menu 1") && AnalyzerConsole.pressesPause("menu 6 1"))
     XCTAssertFalse(AnalyzerConsole.pressesPause("menu 1 2") || AnalyzerConsole.pressesPause("pause"))
+    // PAUSE leaves the graph up: no picture taken the paused way after it, which would cut the sweep it resumes.
+    XCTAssertFalse(Automation.changesScreen("menu 1") || Automation.changesScreen("menu 6 1"))
+    XCTAssertTrue(Automation.changesScreen("menu 11 2") && Automation.changesScreen("menu 1 2"))
     // What a sweep's measuring takes is kept through a recorder's quiet bracket, learned afresh after a setting
     // that may change it.
     for keeps in ["calc 2 off", "calc 2 maxh", "waitscan 1", "data 2", "status", "menu 1", "marker 1 off", "trace dBm",
