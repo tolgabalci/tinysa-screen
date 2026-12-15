@@ -683,7 +683,7 @@ final class SessionsTests: XCTestCase {
     // The app quitting.
     let told = EventBox()
     let third = try open("c.py", told)
-    automation.endSessions(within: 3)
+    automation.endSessions()
     XCTAssertTrue(told.wait(for: "session.closed", timeout: 3))
     XCTAssertEqual(told.all.last?.reason, "app-quit")
     deadline = Date().addingTimeInterval(3)
@@ -869,8 +869,8 @@ final class SessionsTests: XCTestCase {
     XCTAssertTrue(automation.handle(onEnd).ok)
     XCTAssertTrue(session.keepsAnalyzer)
     let began = Date()
-    automation.endSessions(within: 1)
-    XCTAssertLessThan(Date().timeIntervalSince(began), 3, "within its time, the analyzer away")
+    automation.endSessions(endCommandsTimeout: 1)
+    XCTAssertLessThan(Date().timeIntervalSince(began), 3, "its own sessions not waited for, the analyzer away")
     XCTAssertTrue(automation.sessions.all.isEmpty)
     XCTAssertFalse(session.keepsAnalyzer)
   }

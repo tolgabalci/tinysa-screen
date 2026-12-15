@@ -912,12 +912,15 @@ public final class Automation: @unchecked Sendable {
 
   private var recordsUnderWay: [ObjectIdentifier: RecordUnderWay] = [:]
 
-  /// The `record`s under way that `mine` picks, waited for (`seconds` at most in all): the GIFs they saved.
-  private func recordsSaved(where mine: (RecordUnderWay) -> Bool, within seconds: TimeInterval) -> [String] {
+  /// The `record`s under way that `mine` picks, waited for until each has saved its GIF, however long that takes, or
+  /// until `stop` (the app quitting without waiting any more): the GIFs they saved.
+  private func recordsSaved(where mine: (RecordUnderWay) -> Bool, until stop: () -> Bool = { false }) -> [String] {
     let waited = lock.locked { recordsUnderWay.values.filter(mine) }
-    let deadline = DispatchTime.now() + seconds
     var files: [String] = []
-    for record in waited where record.over.wait(timeout: deadline) == .success {
+    for record in waited {
+      while record.over.wait(timeout: .now() + 0.1) == .timedOut {
+        if stop() { return files }
+      }
       if let file = lock.locked({ record.file }) { files.append(file) }
     }
     return files
@@ -1121,7 +1124,8 @@ public final class Automation: @unchecked Sendable {
     _ = sessions.update(id) { entry in if entry.closing == nil { entry.closing = "gone" } }
     let asked = sessions.entry(id)
     let reason = asked?.closing ?? "gone"
-    let (files, onEnd) = closeSession(id, quickly: reason == "app-quit")
+    // The app quitting waits for its recordings, labels and all, as long as they take (its window says so).
+    let (files, onEnd) = closeSession(id, quickly: false)
     // The window its program's --show opened, or that it asked to close, closed as it ends (as close would, so not
     // one the person turned to, nor while another program uses it).
     if request.closeAtEnd == true || asked?.closeAtEnd == true, reason != "app-quit", sessions.all.isEmpty,
@@ -1182,8 +1186,8 @@ public final class Automation: @unchecked Sendable {
     thread.start()
   }
 
-  /// How a session ends, however it ends: its recordings saved (`quickly`: without waiting long for the screen's
-  /// labels), the peaks it follows let go of, its end commands sent while it still holds the analyzer (no other program
+  /// How a session ends, however it ends: its recordings saved (`quickly`, a Control-C on the command line: without
+  /// waiting long for the screen's labels; an app quitting waits for them), the peaks it follows let go of, its end commands sent while it still holds the analyzer (no other program
   /// comes between), a pause it left on the analyzer resumed, then it leaves the list. The files saved and the end
   /// commands sent.
   @discardableResult
@@ -1199,9 +1203,9 @@ public final class Automation: @unchecked Sendable {
       let reply = finish(recording, labelsWait: quickly ? 3 : Self.labelsWait)
       if reply.ok, let file = reply.file { files.append(file) }
     }
-    // A `record` of its still under way stops as its session ends and is saved too: waited for, its GIF among the
-    // files, before the end commands go.
-    files += recordsSaved(where: { $0.session == id }, within: quickly ? 15 : 600)
+    // A `record` of its still under way stops as its session ends and is saved too: waited for, however long its GIF
+    // takes, its GIF among the files, before the end commands go.
+    files += recordsSaved(where: { $0.session == id })
     stopFollowing(id)
     lock.locked { tracing.removeValue(forKey: id)?.stopped = true }
     let entry = sessions.entry(id)
@@ -1846,9 +1850,8 @@ public final class Automation: @unchecked Sendable {
     let reply: ControlReply
     if askerGone {
       // Nobody waits for the reply, so `cancelled` doesn't cut the wait for the screen's labels short: as long as a
-      // session's end gives a recording from `record-start`, and only a moment while the app quits.
-      let quitting = lock.locked { underWay.stopAsked } || scope.flatMap(sessions.entry)?.closing == "app-quit"
-      reply = finish(recording, at: end, notes: notes, labelsWait: quitting ? 3 : Self.labelsWait)
+      // session's end gives a recording from `record-start`, the app quitting too (its window says it's saving).
+      reply = finish(recording, at: end, notes: notes)
     } else {
       reply = finish(recording, at: end, notes: notes, cancelled: cancelled)
     }
@@ -2119,32 +2122,46 @@ public final class Automation: @unchecked Sendable {
     return finish(recording, cancelled: cancelled)
   }
 
-  /// Every program's session ended as the app quits: the commands each left for its end sent (as its own end would
-  /// send them), `within` seconds in all at most, so a program's analyzer is put back as it asked.
-  public func endSessions(within seconds: TimeInterval, reason: String = "app-quit") {
-    let deadline = Date().addingTimeInterval(seconds)
+  /// Whether a quit has programs' work to wait for: a session, a recording or a `record` under way.
+  public var busyAtQuit: Bool {
+    !sessions.all.isEmpty || lock.locked { !programRecordings.isEmpty || !recordsUnderWay.isEmpty }
+  }
+
+  /// Every program's session ended as the app quits: its recordings saved and the commands it left for its end sent
+  /// (as its own end would send them), so a program's analyzer is put back as it asked. Waited for however long the
+  /// GIFs take, until `stop` says the quit can't wait any more (Quit Now): the end commands of the sessions still
+  /// listed are sent then, their GIFs lost.
+  public func endSessions(
+    reason: String = "app-quit", until stop: () -> Bool = { false }, endCommandsTimeout: TimeInterval = 5
+  ) {
     // Each told to end: its connection ends it (recordings saved, end commands sent) and says session.closed.
     for entry in sessions.all { _ = sessions.update(entry.id) { $0.closing = $0.closing ?? reason } }
-    while !sessions.all.isEmpty, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
-    // Any still there (no connection: the command line's own, or stuck): taken out, their end commands sent.
+    // A session of this process's own has no connection to end it: its end commands go with the rest.
+    let ending = { self.sessions.all.contains { entry in !self.lock.locked { self.localSessions.contains(entry.id) } } }
+    while ending(), !stop() { Thread.sleep(forTimeInterval: 0.05) }
+    sendEndCommandsLeft(timeout: endCommandsTimeout)
+  }
+
+  /// Any session still listed (stuck, or the quit not waiting for it any more) taken out, its end commands sent at
+  /// once, so the analyzer is put back as its program asked even when its GIF is lost.
+  public func sendEndCommandsLeft(timeout: TimeInterval = 5) {
     for lines in sessions.removeAll() where !lines.isEmpty {
-      let left = deadline.timeIntervalSinceNow
-      guard left > 0.5, lines.allSatisfy({ AnalyzerConsole.problem(with: $0) == nil }) else { continue }
-      _ = session.console(lines, timeout: left)
+      guard lines.allSatisfy({ AnalyzerConsole.problem(with: $0) == nil }) else { continue }
+      _ = session.console(lines, timeout: timeout)
     }
     syncHold()
   }
 
   /// Every program's recording stopped and saved: as the app quits. A `record` still under way stops there and is
-  /// saved with what it recorded (15 s at most for them all).
-  public func finishRecordings() {
+  /// saved with what it recorded. Waited for however long the GIFs take, until `stop`.
+  public func finishRecordings(until stop: () -> Bool = { false }) {
     let running = lock.locked { () -> [ProgramRecording] in
       defer { programRecordings.removeAll() }
       for record in recordsUnderWay.values { record.stopAsked = true }
       return Array(programRecordings.values)
     }
-    for recording in running { _ = finish(recording) }
-    _ = recordsSaved(where: { _ in true }, within: 15)
+    for recording in running where !stop() { _ = finish(recording, cancelled: stop) }
+    _ = recordsSaved(where: { _ in true }, until: stop)
   }
 
   /// With the window closed and the analyzer on USB here: the screen's scale from what it says of itself (its span,

@@ -322,7 +322,9 @@ def ask(command: str, **fields) -> dict | None:
         except (FileNotFoundError, ConnectionRefusedError):
             return None
         connection.sendall((json.dumps(request) + '\n').encode())
-        connection.settimeout(float(fields.get('seconds') or 0) + 120)
+        # No time limit: a long GIF takes a while on a busy Mac, and its reply comes late rather than not at all. The
+        # app quitting closes the connection, which ends the wait.
+        connection.settimeout(None)
         reply = b''
         while not reply.endswith(b'\n'):
             chunk = connection.recv(65536)
@@ -499,8 +501,10 @@ class Session:
     def __exit__(self, *_) -> None:
         self.close()
 
-    def open(self) -> dict:
-        """Starts the session: its hello (what it talks to), or the failure that kept it from starting."""
+    def open(self, timeout: float | None = None) -> dict:
+        """Starts the session: its hello (what it talks to), or the failure that kept it from starting. Waits as long as
+        the helper takes to start (a busy Mac, the app opening), or `timeout` seconds when given: then the helper is
+        stopped and Unanswered raised."""
         if self.stand_in is not None:
             self._write_line, lines = self.stand_in.connect(self)
         else:
@@ -520,32 +524,42 @@ class Session:
             lines = self._process.stdout
             self._write_line = self._write_to_process
         threading.Thread(target=self._read, args=(lines,), name='tinySA Screen session', daemon=True).start()
-        first = self._first.get(timeout=(self.wait or 0) + 120)
+        try:
+            first = self._first.get(timeout=timeout)  # None once the helper's output ends: it has gone
+        except queue.Empty:
+            self._ended.set()
+            if self._process is not None:
+                self._process.terminate()
+            raise Unanswered({'code': 'unanswered',
+                              'error': f"tinySA Screen didn't begin the session within {timeout:g} seconds"})
         if first is None or first.get('type') != 'hello':
             self._ended.set()
             raise error_for(first or {'code': 'unanswered', 'error': 'tinySA Screen ended before the session began'})
         self.hello = first
         return first
 
-    def close(self, timeout: float = 120) -> dict | None:
+    def close(self, timeout: float | None = None) -> dict | None:
         """Ends the session (end): its recordings saved, its end commands sent, then its session.closed (reason,
-        files, onEnd), which this returns."""
+        files, onEnd), which this returns. Waits as long as that takes (a long recording's GIF on a busy Mac), or
+        `timeout` seconds when given: None then, and the helper goes on saving by itself. A helper still saving is
+        never stopped."""
         if self.hello is None or self._ended.is_set():
             return self.closed
         try:
             self._send_line({'command': 'end', 'ref': f'end{next(self._refs)}'})
         except (BrokenPipeError, OSError, ValueError):
             pass
-        self._ended.wait(timeout)
+        self._ended.wait(timeout)  # set once session.closed comes, or the helper's output ends
         if self._process is not None:
             try:
                 self._process.stdin.close()
             except (BrokenPipeError, OSError, ValueError):
                 pass
-            try:
-                self._process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                self._process.kill()
+            if self._ended.is_set():  # its last line sent, nothing left to save: it's ending
+                try:
+                    self._process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    self._process.kill()
         return self.closed
 
     @property

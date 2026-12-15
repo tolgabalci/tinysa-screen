@@ -197,6 +197,21 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - The docs say when a clean start's recording begins and how a program reads every counted sweep
   ([Starting clean](docs/COMMAND-LINE.md#starting-clean)).
 
+### On a busy Mac
+
+Nothing is lost when the Mac is busy or slow. It may come later.
+
+- Quitting waits until the recording, the GIFs being made and programs' recordings are saved, however long that takes,
+  and the window says so, with **Quit Now**. Up to 1.7 the quit went on after 15 seconds and the GIF was lost without a
+  word. A quit that doesn't wait leaves no files of an unsaved GIF behind.
+- At a quit, programs' recordings get their peaks' frequencies and levels, and every program's closing commands are
+  sent, Quit Now or not.
+- Control-C on the command line's own session saves its recordings and puts the analyzer back however long that takes,
+  and a second Control-C quits at once.
+- The Python module's `ask()`, and a session's `open()` and `close()`, wait as long as the work takes. Up to 1.7 they gave
+  up after 120 seconds. `open()` and `close()` take a `timeout` if you want one, and `close()` never stops a helper
+  that's still saving.
+
 ### Fixes
 
 - tinySA Screen takes much less of the Mac's CPU while signals come and go. The side list draws again only what changed,

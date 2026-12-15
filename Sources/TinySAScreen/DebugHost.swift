@@ -42,9 +42,10 @@
       print("ready")
       fflush(stdout)
       while readLine() != nil {}
-      // Ended as the app quits: each program's session told (session.closed, "app-quit") and ended.
+      // Ended as the app quits: each program's session told (session.closed, "app-quit") and ended, however long
+      // its recordings take to save.
       server.stop()
-      automation.endSessions(within: 10, reason: "app-quit")
+      automation.endSessions(reason: "app-quit")
       automation.finishRecordings()
       session.stop()
       return 0

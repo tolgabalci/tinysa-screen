@@ -51,6 +51,31 @@ final class GIFTests: XCTestCase {
     XCTAssertNil(try GIF.write(clip, options: options, to: stopped, stop: { true }))
     XCTAssertFalse(FileManager.default.fileExists(atPath: stopped.path))
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["written.gif"])
+    XCTAssertFalse(GIFLeftovers.listed.contains { $0.path.hasPrefix(folder.path) }, "nothing left to remove")
+  }
+
+  /// A quit that can't wait for a GIF being written removes its files: the images beside it in the temporary folder
+  /// and the hidden partial GIF beside its output. Up to 1.7 they stayed on disk.
+  func testAQuitMidWayLeavesNoFilesOfAGIFBehind() throws {
+    var moments: [(TimeInterval, Snapshot)] = []
+    for k in 0..<10 { moments.append((Double(k) * 0.5, Self.screen(blockAt: 10 + k * 37))) }
+    let clip = Self.clip(moments, end: 6)
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("gif-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    var seen: [URL] = []
+    // Stopped by the quit as the images are being written: what the writing has then is what a quit would leave.
+    let output = folder.appendingPathComponent("cut.gif")
+    _ = try? GIF.write(clip, options: GIFOptions(speed: 4), to: output, progress: {
+      if seen.isEmpty, $0 > 0.3 {
+        seen = GIFLeftovers.listed.filter { $0.lastPathComponent.hasPrefix("tinySA Screen GIF") }
+        XCTAssertFalse(seen.isEmpty, "its images' file listed")
+        GIFLeftovers.removeAll()
+      }
+    })
+    XCTAssertFalse(seen.isEmpty)
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [], "no GIF, no partial GIF")
+    for file in seen { XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), file.path) }
   }
 
   /// A big GIF written to its file holds none of its bytes once it's written: each image's bytes, and each piece of

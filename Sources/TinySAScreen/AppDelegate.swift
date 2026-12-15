@@ -991,8 +991,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     analyzerFound(for: "the check at launch asked again")
   }
 
-  /// A recording in progress is stopped and saved (and the GIF the editor shows saved), and GIFs being made are
-  /// written, before the app quits (at most 15 seconds). While programs use the tinySA through it, asked first.
+  /// A recording in progress is stopped and saved (and the GIF the editor shows saved), GIFs being made are written,
+  /// and programs' sessions are closed (their recordings saved, their end commands sent) before the app quits, however
+  /// long that takes (`finishThenQuit`). While programs use the tinySA through it, asked first.
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     let programs = automation?.sessions.all.count ?? 0
     let sheet = window.attachedSheet == nil ? "no sheet" : "a sheet open"
@@ -1013,25 +1014,66 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return .terminateLater
     }
     quitAgreed = true
-    guard let gifs, gifs.isBusy else { return .terminateNow }
+    guard gifs?.isBusy == true || automation?.busyAtQuit == true else { return .terminateNow }
     finishThenQuit()
     return .terminateLater
   }
 
-  /// The window's recording saved (and GIFs being made written), 15 s at most, then the quitting goes on.
+  /// Quit Now was chosen while the quit waited for recordings: what wasn't saved is lost.
+  private let quitNowChosen = Flag()
+
+  /// The window's recording saved (and GIFs being made written), and programs' sessions closed (their recordings
+  /// saved, their end commands sent), then the quitting goes on. However long that takes: a busy Mac and a long
+  /// recording make it slow, and up to 1.7 a quit after 15 s lost the GIF. Past half a second the window says so, with
+  /// Quit Now.
   private func finishThenQuit() {
-    guard let gifs, gifs.isBusy else {
+    let recording = gifs?.isBusy == true
+    let programs = automation?.busyAtQuit == true
+    guard recording || programs else {
       NSApp.reply(toApplicationShouldTerminate: true)
       return
     }
+    let began = Date()
+    var left = 2
+    var wait: QuitWait?
     var answered = false
-    let answer = {
+    let answer = { [weak self] in
       guard !answered else { return }
       answered = true
+      wait?.close()
+      let chosen = self?.quitNowChosen.isSet == true ? "Quit Now chosen" : "everything saved"
+      Self.log.notice(
+        "the quit went on after \(Date().timeIntervalSince(began), format: .fixed(precision: 1), privacy: .public) s: \(chosen, privacy: .public)"
+      )
       NSApp.reply(toApplicationShouldTerminate: true)
     }
-    gifs.finish(then: answer)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 15) { MainActor.assumeIsolated { answer() } }
+    let done = {
+      left -= 1
+      if left == 0 { answer() }
+    }
+    if let gifs, recording { gifs.finish(then: done) } else { done() }
+    if let automation, programs {
+      let stop = quitNowChosen
+      Thread {
+        automation.endSessions(until: { stop.isSet })
+        automation.finishRecordings(until: { stop.isSet })
+        DispatchQueue.main.async { MainActor.assumeIsolated { done() } }
+      }.start()
+    } else {
+      done()
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self, !answered else { return }
+        let shown = QuitWait()
+        wait = shown
+        Self.log.notice("the quit waits for recordings to be saved: the window says so")
+        shown.show(on: self.window, recording: recording, programs: programs) { [weak self] in
+          self?.quitNowChosen.set()
+          answer()
+        }
+      }
+    }
   }
 
   func applicationWillTerminate(_ notification: Notification) {
@@ -1045,10 +1087,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       WindowPlace.save(window, frame: frame)
     }
     control?.stop()
-    // Each program's session told (session.closed, "app-quit") and ended by its connection: its recordings saved, its
-    // end commands sent, as its own end would (20 s at most, for long GIFs); then any recording left.
-    automation?.endSessions(within: 20, reason: "app-quit")
-    automation?.finishRecordings()
+    // Programs' sessions and recordings were waited for as the quit was asked (`finishThenQuit`). Quit Now chosen
+    // there, or a session stuck: the end commands of those still listed sent at once, so the analyzer is put back as
+    // each program asked, and the files of GIFs still being written removed, nothing left behind.
+    quitNowChosen.set()
+    automation?.sendEndCommandsLeft()
+    let removed = GIFLeftovers.removeAll()
+    if removed > 0 { Self.log.notice("quitting: \(removed, privacy: .public) files of GIFs not saved removed") }
     // Long enough for the session to let go as it should: AUTO back on, Trace 2's points put back, the markers
     // following the peaks themselves again, each command answered.
     session.stop(timeout: 6)

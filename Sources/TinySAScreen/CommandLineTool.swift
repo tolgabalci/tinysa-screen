@@ -866,41 +866,47 @@ enum CommandLineTool {
       line.note = note
       return numbering.next(line)
     }
+    let signalsCame = SignalCount()
+    let begunWhenStopped = Flag()
     let signals = [SIGINT, SIGTERM, SIGHUP].map { number -> DispatchSourceSignal in
       signal(number, SIG_IGN)
       let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
       source.setEventHandler {
+        guard signalsCame.next() == 1 else {
+          // A second signal: quit now. The recordings not saved yet are lost, and their files removed.
+          let removed = GIFLeftovers.removeAll()
+          FileHandle.standardError.write(
+            Data("tinysa-screen: quit without waiting\(removed > 0 ? ", recordings not saved" : "")\n".utf8))
+          if begunWhenStopped.isSet {
+            out.line(closing("interrupted", note: "Stopped by a second signal, without waiting for the recordings to be saved."))
+          }
+          ownSession.get()?.stop()
+          exit(128 + number)
+        }
         interrupted.set()
         ending.set()
         // Before the session's first line (its set-up still being read, or its hold waited for), no session began
         // that could be closed: a reply saying so is its only line then, as when a session can't start.
         let begun = out.interrupt(
           saying: .failure("Stopped by a signal before the session began.", code: .cancelled))
+        if begun { begunWhenStopped.set() }
         connection.get()?.end()  // the app ends the session (its recordings saved, its end commands sent)
-        // Here: its recordings saved (those being stopped too) and its end commands sent, 20 s at most, then the
-        // analyzer let go of properly.
-        var ended: (files: [String], onEnd: [String])?
-        if let close = localEnd.get() {
-          let done = DispatchSemaphore(value: 0)
-          let deadline = DispatchTime.now() + 20
-          let result = ClosedBox()
-          Thread {
-            let (files, onEnd) = close()
-            _ = beside.wait(timeout: deadline)
-            var line = ControlReply(ok: true)
-            line.files = files
-            line.onEnd = onEnd
-            result.set(line)
-            done.signal()
-          }.start()
-          _ = done.wait(timeout: deadline)
-          ended = result.get().map { ($0.files ?? [], $0.onEnd ?? []) }
+        // Here: its recordings saved (those being stopped too) and its end commands sent, however long the GIFs take on
+        // a busy Mac (up to 1.7, 20 s, then lost), then the analyzer let go of properly. A second signal quits at once.
+        guard let close = localEnd.get() else {
+          if begun { out.line(closing("interrupted", note: "Stopped by a signal.")) }
+          ownSession.get()?.stop()
+          exit(128 + number)
         }
-        if begun {
-          out.line(closing("interrupted", files: ended?.files, onEnd: ended?.onEnd, note: "Stopped by a signal."))
-        }
-        ownSession.get()?.stop()
-        exit(128 + number)
+        FileHandle.standardError.write(
+          Data("tinysa-screen: saving the recordings and putting the analyzer back. Press Control-C again to quit now.\n".utf8))
+        Thread {
+          let (files, onEnd) = close()
+          beside.wait()
+          if begun { out.line(closing("interrupted", files: files, onEnd: onEnd, note: "Stopped by a signal.")) }
+          ownSession.get()?.stop()
+          exit(128 + number)
+        }.start()
       }
       source.resume()
       return source
@@ -1837,6 +1843,19 @@ final class SessionBox: @unchecked Sendable {
   }
 }
 
+/// The signals that came, counted from any thread.
+final class SignalCount: @unchecked Sendable {
+  private let lock = NSLock()
+  private var count = 0
+  /// This signal's number among them, from 1.
+  func next() -> Int {
+    lock.lock()
+    defer { lock.unlock() }
+    count += 1
+    return count
+  }
+}
+
 /// A flag set from a signal handler and read from another thread.
 final class Flag: @unchecked Sendable {
   private let lock = NSLock()
@@ -1931,7 +1950,9 @@ final class RecordingSignals: @unchecked Sendable {
     switch step {
     case .stop: stopper.stop()
     case .saveNow: saveNow.set()
-    case .quit: exit(128 + number)
+    case .quit:
+      GIFLeftovers.removeAll()  // a GIF being written here is lost: nothing of it left behind
+      exit(128 + number)
     }
     if let words = Self.words(for: step, here: here, unsure: unsure) {
       FileHandle.standardError.write(Data("tinysa-screen: \(words)\n".utf8))

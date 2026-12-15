@@ -200,7 +200,11 @@ public enum GIF {
     guard FileManager.default.createFile(atPath: images.path, contents: nil) else {
       throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: images.path])
     }
-    defer { try? FileManager.default.removeItem(at: images) }
+    GIFLeftovers.add(images)
+    defer {
+      try? FileManager.default.removeItem(at: images)
+      GIFLeftovers.remove(images)
+    }
     let sink = try FileHandle(forWritingTo: images)
     var pending: Image?
     var count = 0
@@ -234,6 +238,8 @@ public enum GIF {
       contents: Data(header(palette: made.palette, width: made.width, height: made.height, loops: options.loops,
         comment: options.comment)))
     else { throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: partial.path]) }
+    GIFLeftovers.add(partial)
+    defer { GIFLeftovers.remove(partial) }
     do {
       let out = try FileHandle(forWritingTo: partial)
       try out.seekToEnd()
