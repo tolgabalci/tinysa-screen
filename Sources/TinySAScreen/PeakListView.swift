@@ -422,6 +422,45 @@ final class PeakList: ObservableObject {
     return shown
   }
 
+  /// What the rows' keys read of the list (`PeakListView.rowKey`), read once for every row in sight. A published value
+  /// read through Combine is cast afresh each time, and the keys read about twenty a row on every update: half of
+  /// the rows' own time by the end of a minute's RFID inventory (1.8.0). The same answers as the list's own.
+  struct RowsNow {
+    let rows: [PeakLog.Entry]
+    let places: [Int: Int]
+    let highlighted: Set<Int>
+    let flashing: Set<Int>
+    let source: Source
+    let marksShown: Bool
+    let phases: MarkPhases
+    let arrivals: [Int: Arrival]
+    let warnings: [Int: InputWarning]
+    let spurFindings: SpurCheck.Findings
+    let minimumHeight: Double
+
+    private func key(_ id: Int) -> Int { source == .markers ? -id - 1 : id }
+    func place(of id: Int) -> Int? { places[id] }
+    func lit(_ id: Int) -> Bool { highlighted.contains(id) || flashing.contains(id) }
+    func washing(_ id: Int) -> Bool { marksShown && phases.washing.contains(key(id)) }
+    func barred(_ id: Int) -> Bool { marksShown && phases.barred.contains(key(id)) }
+    func arrival(_ id: Int) -> Arrival? { marksShown ? arrivals[key(id)] : nil }
+    func inputWarning(_ entry: PeakLog.Entry) -> InputWarning? { source == .peaks ? warnings[entry.id] : nil }
+    func spurMark(_ entry: PeakLog.Entry) -> SpurCheck.Mark? {
+      guard source == .peaks else { return nil }
+      return spurFindings.mark(
+        frequency: entry.frequency, level: entry.level, came: entry.came, minimumHeight: minimumHeight)
+    }
+  }
+
+  /// The list as the rows' keys read it now.
+  func rowsNow() -> RowsNow {
+    let kept = kept()
+    return RowsNow(
+      rows: kept.rows, places: kept.places, highlighted: Set(highlighted), flashing: flashing, source: source,
+      marksShown: marksShown, phases: phases, arrivals: arrivals, warnings: inputWarnings, spurFindings: spurFindings,
+      minimumHeight: minimumHeight)
+  }
+
   /// Whether row `id`'s wash shows now, from its start to its end, as the list was last drawn (`phases`).
   func washing(_ id: Int) -> Bool { marksShown && phases.washing.contains(key(id)) }
   /// Whether row `id`'s bar shows now, steady or fading.
@@ -893,9 +932,11 @@ struct PeakListView: View {
   /// (`RowKey`). A sweep changes the log, and so the list, and it rebuilt every row in sight.
   var rowsInOrder: some View {
     let context = rowContext
+    let now = list.rowsNow()
+    let hovered = hovered
     return LazyVStack(alignment: .leading, spacing: 0) {
-      ForEach(list.rows) { entry in
-        PeakRowView(key: rowKey(entry, context)) { peakRow(entry) }.equatable().id(entry.id)
+      ForEach(now.rows) { entry in
+        PeakRowView(key: rowKey(entry, context, now, hovered: hovered)) { peakRow(entry) }.equatable().id(entry.id)
       }
     }
     .padding(.vertical, Self.rowsPadding * s)
@@ -921,20 +962,22 @@ struct PeakListView: View {
 
   /// Row `entry`'s key: the row itself, what the list has of it, and what its neighbours share with it (a highlight,
   /// a wash or a bar they join).
-  private func rowKey(_ entry: PeakLog.Entry, _ context: RowKey.Context) -> RowKey {
-    let rows = list.rows
+  private func rowKey(_ entry: PeakLog.Entry, _ context: RowKey.Context, _ now: PeakList.RowsNow, hovered: Int?)
+    -> RowKey
+  {
+    let rows = now.rows
     func neighbour(_ i: Int?) -> RowKey.Neighbour? {
       guard let i, rows.indices.contains(i) else { return nil }
       let id = rows[i].id
       return RowKey.Neighbour(
-        id: id, lit: lit(rows[i]), washing: list.washing(id), barred: list.barred(id), batch: list.arrival(id)?.batch)
+        id: id, lit: now.lit(id), washing: now.washing(id), barred: now.barred(id), batch: now.arrival(id)?.batch)
     }
-    let at = list.place(of: entry.id)
+    let at = now.place(of: entry.id)
     return RowKey(
-      entry: entry, context: context, warning: list.inputWarning(entry), spur: list.spurMark(entry),
-      highlighted: list.highlighted.contains(entry.id), flashing: list.flashing.contains(entry.id),
-      hovered: hovered == entry.id, washing: list.washing(entry.id), barred: list.barred(entry.id),
-      arrival: list.arrival(entry.id), above: neighbour(at.map { $0 - 1 }), below: neighbour(at.map { $0 + 1 }))
+      shown: RowKey.Shown(entry), context: context, warning: now.inputWarning(entry), spur: now.spurMark(entry),
+      highlighted: now.highlighted.contains(entry.id), flashing: now.flashing.contains(entry.id),
+      hovered: hovered == entry.id, washing: now.washing(entry.id), barred: now.barred(entry.id),
+      arrival: now.arrival(entry.id), above: neighbour(at.map { $0 - 1 }), below: neighbour(at.map { $0 + 1 }))
   }
 
   private static let rowsSpace = "side list rows content"
@@ -1786,7 +1829,47 @@ struct RowKey: Equatable {
     var batch: Int?
   }
 
-  var entry: PeakLog.Entry
+  /// What the row draws and says of its entry (`PeakListView.peakRow`, `rowBackground`, `newBar`, `spoken`,
+  /// `spokenState`), and nothing else. A row seen in a sweep changes in counts it never shows (its sweeps, its last
+  /// sighting, how many it missed), and keyed on the whole entry it was built again every sweep. Its tooltip is
+  /// worked out as the pointer comes (`rowTip`), so it isn't here. Anything a row comes to show of its entry goes
+  /// here too.
+  struct Shown: Equatable {
+    var id: Int
+    var number: Int
+    var time: Date
+    var lasted: String?
+    var frequency: Int64
+    var megahertz: String
+    var level: Double
+    /// When its signal came: with its frequency and level, what the spur check's finding of it goes by.
+    var came: Date
+    var dBm: String
+    var width: Int64?
+    var widthCut: Bool
+    var byHand: Bool
+    var held: Bool
+    var present: Bool
+
+    init(_ entry: PeakLog.Entry) {
+      id = entry.id
+      number = entry.number
+      time = entry.shownTime
+      lasted = PeakLog.lasted(entry)
+      frequency = entry.frequency
+      megahertz = entry.megahertz
+      level = entry.level
+      came = entry.came
+      dBm = entry.dBm
+      width = entry.width
+      widthCut = entry.widthCut
+      byHand = entry.byHand
+      held = entry.held
+      present = entry.present
+    }
+  }
+
+  var shown: Shown
   var context: Context
   var warning: InputWarning?
   var spur: SpurCheck.Mark?

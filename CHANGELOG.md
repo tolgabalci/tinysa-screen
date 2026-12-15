@@ -253,7 +253,8 @@ Nothing is lost when the Mac is busy or slow. It may come later.
 - tinySA Screen takes much less of the Mac's CPU while signals come and go. The side list draws again only what changed,
   the labels are laid out only when their peaks change, the picture comes in the display's colours, and nothing is drawn
   while the window can't be seen, the peak hold, sounds and recordings carrying on. While another program uses the
-  tinySA, checking when it lets go no longer takes a steady 9% of a core.
+  tinySA, checking when it lets go no longer takes a steady 9% of a core. A side list row is built again only when what
+  it shows changes, not with every sweep that sees its signal.
 - A drag by the title bar from one screen to another keeps the window under the pointer on macOS 27.
 - The window opens on the screen it was on after that screen's menu bar or Dock changed.
 - A label leaving stays in the picture when the window changes size, never over the toolbar.
