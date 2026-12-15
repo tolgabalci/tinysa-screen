@@ -725,7 +725,7 @@ final class PeakOverlay {
     let asked = CACurrentMediaTime()
     if Self.inline {
       let out = Self.layOut(sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken)
-      lastLayout = LabelFlight.Layout(fresh: out.fresh, far: out.far, seconds: CACurrentMediaTime() - asked)
+      lastLayout = LabelFlight.Layout(fresh: out.fresh, far: out.far, left: out.left, seconds: CACurrentMediaTime() - asked)
       layouts += 1
       laidOut[id] = (key, out.result)
       return out.result
@@ -756,7 +756,7 @@ final class PeakOverlay {
           self.layouts += 1
           self.laidOut[id] = (box.key, out.result)
           self.arrived[id] = LabelFlight.Layout(
-            fresh: out.fresh, far: out.far, seconds: took, waited: CACurrentMediaTime() - asked)
+            fresh: out.fresh, far: out.far, left: out.left, seconds: took, waited: CACurrentMediaTime() - asked)
           if let next = self.waiting.removeValue(forKey: id) { next() }
           self.laidOutNow?()
         }
@@ -799,7 +799,7 @@ final class PeakOverlay {
   /// refused the spots by their peaks.
   private typealias Laid = (
     result: (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>), fresh: Set<Int>,
-    far: [Int: String]
+    far: [Int: String], left: [Int: String]
   )
   private final class KeyBox: @unchecked Sendable {
     let key: PlaceKey
@@ -871,6 +871,13 @@ final class PeakOverlay {
     }
     var gone = Set<Int>()
     let previous = memory.previous(for: state)
+    // The same as the last layout went by (only the held line's levels changed): the same places, not worked out again.
+    let inputs = LabelMemory.Inputs(
+      since: state.since, numbers: state.peaks.map(\.number), tops: tops, sizes: sizes, forms: forms, bounds: graph,
+      gap: CGFloat(gap) * scale, words: words, taken: taken)
+    if let again = memory.reused(inputs, others: others) {
+      return ((tops, again.map(\.place), again.map(\.form), []), [], [:], [:])
+    }
     let fresh = Set(state.peaks.indices.filter { $0 >= previous.count || previous[$0] == nil }.map { state.peaks[$0].number })
     let formed = PeakLabels.place(
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
@@ -880,10 +887,22 @@ final class PeakOverlay {
     // For the flight recorder: what refused the spots right by its peak, for each label placed away from it (with an
     // arrow) that's new there.
     var far: [Int: String] = [:]
+    // For the flight recorder: for each label moved further than its height, whether the spot it left was still clean
+    // with the others where they are now, and if not, what broke it.
+    var left: [Int: String] = [:]
+    let names = state.peaks.map { peak in
+      peak.frequency.map { String(format: "%.0f MHz", Double($0) / 1e6) } ?? "#\(peak.number)"
+    }
+    for k in places.indices where k < previous.count {
+      guard let was = previous[k], was != .zero else { continue }
+      let now = places[k].rect
+      guard hypot(was.midX - now.midX, was.midY - now.midY) > max(was.height, now.height) else { continue }
+      let broken = PeakLabels.refusals(
+        k, rect: was, tops: tops, places: places, names: names, taken: taken, within: graph, words: words,
+        trace: trace, others: others, gap: CGFloat(gap) * scale)
+      left[state.peaks[k].number] = broken.isEmpty ? "clean" : broken.joined(separator: ", ")
+    }
     if forms.count > 1 {
-      let names = state.peaks.map { peak in
-        peak.frequency.map { String(format: "%.0f MHz", Double($0) / 1e6) } ?? "#\(peak.number)"
-      }
       let g = CGFloat(gap) * scale
       for k in places.indices where places[k].arrowStart != nil && k < sizes.count && !sizes[k].isEmpty {
         if k < previous.count, let was = previous[k],
@@ -917,7 +936,8 @@ final class PeakOverlay {
       }
     }
     memory.remember(places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
-    return ((tops, places, formed.map(\.form), gone), fresh, far)
+    memory.noteLayout(inputs, formed)
+    return ((tops, places, formed.map(\.form), gone), fresh, far, left)
   }
 
   /// A ring in the Mac's accent colour around a peak's top, for a row of the list (highlighted, or under the pointer).

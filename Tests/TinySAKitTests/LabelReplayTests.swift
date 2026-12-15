@@ -104,12 +104,27 @@ final class LabelReplayTests: XCTestCase {
     /// more labels side by side that formed and went within 2 s.
     var jumps = 0
     var rowsBriefly = 0
+    /// Labels that moved more than their height, or at all (2 pixels), when the same picture was laid out again from its
+    /// own layout (LABELS_AGAIN): a layout whose inputs didn't change moving labels.
+    var againFar = 0
+    var againAny = 0
+    /// Labels that moved more than their height from a spot still clean: all of them, and those with no label new or
+    /// gone in that picture (the owner's "draws it further out without any need").
+    var unforced = 0
+    var unforcedQuiet = 0
+    /// Of those, the ones that ended further from their peaks.
+    var unforcedOut = 0
     /// Labels drawn smaller, a picture each: within 2 s of a fresh start or a burst (3 or more new labels in a
     /// picture), and the rest, steady.
     var smallerSettling = 0
     var smallerSteady = 0
 
     mutating func add(_ other: Tally) {
+      againFar += other.againFar
+      againAny += other.againAny
+      unforced += other.unforced
+      unforcedQuiet += other.unforcedQuiet
+      unforcedOut += other.unforcedOut
       seconds += other.seconds
       pictures += other.pictures
       layouts += other.layouts
@@ -170,7 +185,7 @@ final class LabelReplayTests: XCTestCase {
         + String(format: "labels on one signal %d (%.0f/h); tips joined by span %@; ", pairs, Double(pairs) / hours, joins.description)
         + String(format: "held line under the live trace in %d pictures (%d columns); ", underLive, underColumns)
         + String(format: "held labels gone at once in %d pictures, held peaks lost in %d; ", vanished, lost)
-        + String(format: "jumps out and back %d, rows formed and gone within 2 s %d; smaller settling %d, steady %d; ", jumps, rowsBriefly, smallerSettling, smallerSteady)
+        + String(format: "jumps out and back %d, rows formed and gone within 2 s %d; laid out again, moved %d, far %d; moved off a clean spot %d, with no label new or gone %d, further out %d; smaller settling %d, steady %d; ", jumps, rowsBriefly, againAny, againFar, unforced, unforcedQuiet, unforcedOut, smallerSettling, smallerSteady)
         + String(format: "smaller labels %d a picture each, %d as they begin; checked %d, of those with a whole spot %d, a whole row %d; ", shortened, shortenedOnsets, checked, hadWholeSpot, hadWholeRow)
         + (causes.isEmpty ? "" : "smaller by cause (pictures, with a whole spot): " + causes.sorted { $0.value.0 > $1.value.0 }.map { "\($0.key) \($0.value.0) (\($0.value.1))" }.joined(separator: ", ") + "; ")
         + kinds.joined(separator: "; ")
@@ -212,7 +227,11 @@ final class LabelReplayTests: XCTestCase {
     let env = ProcessInfo.processInfo.environment
     // LABELS_PINS: labels with a clean spot kept there outright (`PeakLabels.pins`), a comparison only.
     PeakLabels.keepsLabels = env["LABELS_PINS"] != nil
-    defer { PeakLabels.keepsLabels = false }
+    PeakLabels.freesKeptLabels = env["LABELS_PINS_FREE"] != nil
+    defer {
+      PeakLabels.keepsLabels = false
+      PeakLabels.freesKeptLabels = false
+    }
     let counts = (env["LABELS_COUNTS"] ?? "10,15,20").split(separator: ",").compactMap { Int($0) }
     // The labels as they ship (B) unless asked; "today", every label whole with no smaller forms, is a comparison only.
     let variants = (env["LABELS_VARIANTS"] ?? "B").split(separator: ",").map(String.init)
@@ -649,6 +668,15 @@ final class LabelReplayTests: XCTestCase {
         state, memory: memory, taken: taken,
         givingWay: { gone in for k in gone { leaving[leavingNumbers[k]] = nil } })
       let took = Date().timeIntervalSince(started)
+      // LABELS_AGAIN: the same picture laid out again from this layout, nothing else changed: a label that moves is churn.
+      if ProcessInfo.processInfo.environment["LABELS_AGAIN"] != nil {
+        let again = picture.labelLayout(state, memory: memory.copy(), taken: leaving.values.map(\.taken)).places
+        for (was, now) in zip(places, again) where was.rect != .zero {
+          let d = hypot(was.rect.midX - now.rect.midX, was.rect.midY - now.rect.midY)
+          if d > 2 { tally.againAny += 1 }
+          if d > max(was.rect.height, now.rect.height) { tally.againFar += 1 }
+        }
+      }
       taken = leaving.values.map(\.taken)
       // Labels out and back: one that moves more than its height from a spot still clean, and is back within 2 s.
       do {
@@ -698,6 +726,12 @@ final class LabelReplayTests: XCTestCase {
             if clean {
               let came = Set(numbersNow).subtracting(numbersBefore).sorted()
               let went = numbersBefore.subtracting(numbersNow).sorted()
+              tally.unforced += 1
+              if came.isEmpty && went.isEmpty { tally.unforcedQuiet += 1 }
+              func away(_ r: CGRect) -> CGFloat {
+                hypot(max(r.minX - tops[k].x, 0, tops[k].x - r.maxX), max(r.minY - tops[k].y, 0, tops[k].y - r.maxY))
+              }
+              if away(rect) > away(was.rect) + 1 { tally.unforcedOut += 1 }
               // Why its new spot wasn't where it went the picture before.
               var before = "no picture before"
               if let b = pictureBefore, let j = b.numbers.firstIndex(of: number) {

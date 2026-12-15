@@ -320,7 +320,7 @@ public enum GIF {
     let drawnLabels = PeakPicture.DrawnLabels()
     var drawnByID: [Int: PeakPicture.Drawn] = [:]
     var ids: [Int: Int] = [:]
-    var leavingSince: [Int: (drawn: PeakPicture.Drawn, at: TimeInterval)] = [:]
+    var leavingSince: [Int: (drawn: PeakPicture.Drawn, at: TimeInterval, gone: NewLabels.Gone)] = [:]
     // The frame's state over the graph (a keypad, a menu): how far across the hold is drawn over it.
     var covered = (frame: -1, across: canvasWidth)
     var drawnPeaks: (drawing: Int, across: Int, pixels: [UInt32]?) = (0, canvasWidth, nil)
@@ -362,10 +362,16 @@ public enum GIF {
               now: event.caption.clock, clock: event.time, lasting: wash?.total ?? 0)
             washStarts = picture.washes
             for label in picture.leftLabels {
-              if let drawn = drawnByID[label.id] { leavingSince[label.id] = (drawn, event.time) }
+              if let drawn = drawnByID[label.id] { leavingSince[label.id] = (drawn, event.time, label) }
             }
             let shown = Set(picture.ids.values)
-            leavingSince = k > 0 ? leavingSince.filter { !shown.contains($0.key) } : [:]
+            // One whose signal shows again, at its row's time or its place, goes at once, as in the window: a fading
+            // copy beside the label shown again was one signal drawn twice (1.8.0 build 914).
+            let nearby = state.map { PeakLog.nearby($0.graph) } ?? 0
+            leavingSince =
+              k > 0
+              ? leavingSince.filter { !shown.contains($0.key) && !newLabels.showsAgain($0.value.gone, nearby: nearby) }
+              : [:]
             ids = picture.ids
           }
           if let wash {

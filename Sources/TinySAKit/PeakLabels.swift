@@ -231,6 +231,8 @@ public enum PeakLabels {
   /// replay's comparison only (LABELS_PINS). Replayed on RFID inventories it brought more labels out and back than the
   /// layout's own preference for a label's place of last time (`Price.staying`), so it's off.
   nonisolated(unsafe) static var keepsLabels = false
+  /// Whether labels kept are freed for a label in their crowd left smaller (a replay's comparison, LABELS_PINS_FREE).
+  nonisolated(unsafe) static var freesKeptLabels = false
   /// Called before each layout a call tries (a test's slow Mac): a layout as slow as it may be gives the same labels.
   nonisolated(unsafe) static var eachTry: (() -> Void)?
 
@@ -287,7 +289,7 @@ public enum PeakLabels {
     }
     var kept = pins
     let crowds = groups(Array(0..<count), tops: tops, sizes: sizes.map { $0[0] })
-    while true {
+    while Self.freesKeptLabels {
       let wanting = (0..<count).filter { kept[$0] == nil && (best[$0].form != forms[0] || best[$0].place.unclear) }
       let freed = crowds.filter { crowd in crowd.contains { wanting.contains($0) } }.flatMap { $0 }
         .filter { kept[$0] != nil }
@@ -460,8 +462,9 @@ public enum PeakLabels {
         explain?(i, "round \(rounds): smaller, to \(forms[level[i]])")
       }
       // One already at its smallest that still has no clean spot: the labels around its peak make room, the newest a
-      // form smaller (twenty bare figures fit across the graph, so room comes).
-      for i in result.bad where level[i] == last {
+      // form smaller (twenty bare figures fit across the graph, so room comes). In the order of the labels, not of the set
+      // (its order differs from one run of the program to the next).
+      for i in order where result.bad.contains(i) && level[i] == last {
         let full = sizes[i][0]
         let room = CGRect(
           x: tops[i].x - full.width, y: tops[i].y - 2 * full.height, width: 2 * full.width,
@@ -1459,8 +1462,63 @@ public final class LabelMemory: @unchecked Sendable {
   private var graph: Graph?
   private var places: [Int: (rect: CGRect, column: Int)] = [:]
   private var forms: [Int: (form: PeakLabels.Form, column: Int)] = [:]
+  private var lastInputs: Inputs?
+  private var lastPlaced: [(place: PeakLabels.Place, form: PeakLabels.Form)] = []
 
   public init() {}
+
+  /// What decides where labels go: the peaks' tops and numbers, the labels' sizes in each form, the graph, the
+  /// analyzer's words and the labels leaving. The held line under them only prices a spot, and moves a little at almost
+  /// every sweep as levels are held: a layout for that alone gave each crowd's cheapest arrangement of the moment, and
+  /// labels went out and back with nothing new (1.8.0 build 914, an RFID inventory), and the layouts took a core's 12%.
+  public struct Inputs: Equatable {
+    struct Leaving: Equatable {
+      var rect: CGRect
+      var from: CGPoint?
+      var to: CGPoint?
+      var line: [[CGPoint]]
+    }
+    var since: Date?
+    var numbers: [Int]
+    var tops: [CGPoint]
+    var sizes: [[CGSize]]
+    var forms: [PeakLabels.Form]
+    var bounds: CGRect
+    var gap: CGFloat
+    var words: [CGRect]
+    var leaving: [Leaving]
+
+    public init(
+      since: Date?, numbers: [Int], tops: [CGPoint], sizes: [[CGSize]], forms: [PeakLabels.Form], bounds: CGRect,
+      gap: CGFloat, words: [CGRect], taken: [PeakLabels.Taken]
+    ) {
+      (self.since, self.numbers, self.tops, self.sizes, self.forms, self.bounds, self.gap, self.words) =
+        (since, numbers, tops, sizes, forms, bounds, gap, words)
+      leaving = taken.map { Leaving(rect: $0.rect, from: $0.arrow?.from, to: $0.arrow?.to, line: $0.line) }
+    }
+  }
+
+  /// The last layout's places, where it went by the same `inputs` and none of its labels is over one of the line's
+  /// tops without a label (`others`), which a label must keep clear of: laid out again, it would give the same.
+  public func reused(_ inputs: Inputs, others: [CGPoint]) -> [(place: PeakLabels.Place, form: PeakLabels.Form)]? {
+    lock.locked {
+      guard inputs == lastInputs, lastPlaced.count == inputs.tops.count else { return nil }
+      let clearance = max(3, inputs.gap * 0.75)
+      for placed in lastPlaced where placed.place.rect != .zero {
+        let cleared = placed.place.rect.insetBy(dx: -clearance, dy: -clearance)
+        if others.contains(where: { cleared.contains($0) }) { return nil }
+      }
+      return lastPlaced
+    }
+  }
+
+  /// A layout's places, and what it went by (`reused`).
+  public func noteLayout(_ inputs: Inputs, _ placed: [(place: PeakLabels.Place, form: PeakLabels.Form)]) {
+    lock.locked {
+      lastInputs = inputs
+      lastPlaced = placed
+    }
+  }
 
   /// Another memory holding what this one holds, for a layout tried on the side.
   public func copy() -> LabelMemory {
@@ -1470,6 +1528,8 @@ public final class LabelMemory: @unchecked Sendable {
       other.graph = graph
       other.places = places
       other.forms = forms
+      other.lastInputs = lastInputs
+      other.lastPlaced = lastPlaced
     }
     return other
   }
@@ -1527,6 +1587,8 @@ public final class LabelMemory: @unchecked Sendable {
       graph = labels.graph
       forms = [:]
       places = [:]
+      lastInputs = nil
+      lastPlaced = []
       for (number, box) in labels.boxes {
         guard let column = labels.columns[number] else { continue }
         // Whole: a GIF's labels take their whole forms where there's room, whatever the window's were.

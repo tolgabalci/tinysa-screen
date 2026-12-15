@@ -18,6 +18,9 @@ final class LabelFlight {
     var fresh = Set<Int>()
     /// For labels it placed away from their peaks, what refused the spots right by them, by their peaks' numbers.
     var far: [Int: String] = [:]
+    /// For labels it moved further than their heights, whether the spot each left was still clean ("clean") or what
+    /// broke it, by their peaks' numbers.
+    var left: [Int: String] = [:]
     /// Drawn as they were while a layout is under way, those with no place yet not drawn.
     var waiting = false
     /// How long it took, off the main thread, and how long from when it was asked for till it was drawn.
@@ -154,6 +157,9 @@ final class LabelFlight {
       }
       if before.form != label.form { why += "; form \(before.form) → \(label.form)" }
       if before.dim != label.dim { why += label.dim ? "; now waiting for its sound" : "; its sound played" }
+      if let spot = layout.left[number] {
+        why += spot == "clean" ? "; the spot it left was still clean" : "; the spot it left: \(spot)"
+      }
       if let refused = layout.far[number] { why += "; by its peak, \(refused)" }
       if layout.fresh.contains(number) {
         why += "; laid out afresh, no place of before (new, or its peak moved further than its number keeps)"
@@ -235,6 +241,9 @@ final class LabelFlight {
       a.labels[number].map { $0.column != label.column || $0.row != label.row } ?? false
     }.count
     if peaksMoved > 0 { said.append("\(peaksMoved) peaks moved") }
+    // A label's words other (its level held higher, its time): another size, so laid out again.
+    let reworded = b.labels.filter { number, label in a.labels[number].map { $0.words != label.words } ?? false }.count
+    if reworded > 0 { said.append("\(reworded) labels' words changed") }
     if a.leaving != b.leaving { said.append("labels leaving \(a.leaving) → \(b.leaving)") }
     let waiting = b.labels.values.filter(\.dim).count
     if waiting > 0 { said.append("\(waiting) waiting for sounds") }

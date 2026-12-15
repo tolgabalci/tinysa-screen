@@ -595,12 +595,20 @@ struct PeakPicture {
       (state.peaks[$0].time ?? .distantPast, state.peaks[$0].number)
         < (state.peaks[$1].time ?? .distantPast, state.peaks[$1].number)
     }
+    // The same as the last layout went by (only the held line's levels changed): the same places, not worked out again.
+    let inputs = LabelMemory.Inputs(
+      since: state.since, numbers: state.peaks.map(\.number), tops: tops, sizes: sizes, forms: forms, bounds: graph,
+      gap: CGFloat(gap * scale), words: words, taken: taken)
+    if let memory, let again = memory.reused(inputs, others: others) {
+      return (tops, again.map(\.place), again.map(\.form))
+    }
     let formed = PeakLabels.place(
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap * scale), trace: trace,
       previous: memory?.previous(for: state) ?? [], previousForms: memory?.previousForms(for: state) ?? [],
       others: others, words: words, around: taken, givingWay: givingWay)
     let places = formed.map(\.place)
     memory?.remember(places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
+    memory?.noteLayout(inputs, formed)
     return (tops, places, formed.map(\.form))
   }
 
