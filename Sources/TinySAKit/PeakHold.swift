@@ -865,7 +865,9 @@ public final class PeakHold: @unchecked Sendable {
   /// The peaks the rule picks on `state`'s held line. While paused, as many as there can be, so that a new signal
   /// stronger than a peak held doesn't take its place among them: `number` keeps the ones held. Under the lock.
   private func picked(in state: State) -> [Peak] {
-    Self.peaks(in: state, count: pausedAt == nil ? count : max(count, Self.mostPeaks), rule: labelRule)
+    Self.peaks(
+      in: state, count: pausedAt == nil ? count : max(count, Self.mostPeaks), rule: labelRule,
+      keeping: pausedAt == nil && Self.keepsAtCount ? numbered.filter { !$0.byHand } : [])
   }
 
   /// Numbers for the peaks found (highest first), as an analyzer's markers stay on their peaks: a peak within 2 % of
@@ -1942,7 +1944,8 @@ public final class PeakHold: @unchecked Sendable {
     return last
   }
 
-  public static func peaks(in state: State, count: Int, rule: PeakRule = .standard) -> [Peak] {
+  /// `keeping`: the peaks held before, which stay at the count unless another is clearly stronger (`keptBy`).
+  public static func peaks(in state: State, count: Int, rule: PeakRule = .standard, keeping: [Peak] = []) -> [Peak] {
     let rows = state.rows
     guard count > 0, !rows.isEmpty else { return [] }
     let minimum = minimumRows(rule, in: state)
@@ -2001,8 +2004,30 @@ public final class PeakHold: @unchecked Sendable {
     // pixels as from the levels, and the same before the labels are read (when nothing is joined) as after.
     let bar = rule.bar(over: found.map { Double(noise - $0.row) }.sorted(by: >))
     let merged = together(found, in: state).sorted { $0.row < $1.row }
-    return Array(merged.filter { Double(noise - $0.row) >= bar }.prefix(count))
+    let eligible = merged.filter { Double(noise - $0.row) >= bar }
+    guard !keeping.isEmpty, eligible.count > count else { return Array(eligible.prefix(count)) }
+    // At the count, one held before stays unless another is stronger by `keptBy`: the same level, or a decibel more on
+    // a busy band, traded labels at every sweep (1.8.0 build 944: 23 swaps a minute on an RFID inventory).
+    let near = max(3, (state.graph.right - state.graph.left) / 50)
+    func held(_ peak: Peak) -> Bool { keeping.contains { abs($0.column - peak.column) <= near } }
+    func level(_ peak: Peak) -> Double {
+      peak.level ?? state.scale.map { $0.level(atRow: Double(peak.row)) } ?? -Double(peak.row)
+    }
+    var chosen = Array(eligible.prefix(count))
+    for kept in eligible.dropFirst(count) where held(kept) {
+      guard
+        let k = chosen.indices.filter({ !held(chosen[$0]) }).min(by: { level(chosen[$0]) < level(chosen[$1]) }),
+        level(chosen[k]) - level(kept) < keptBy
+      else { continue }
+      chosen[k] = kept
+    }
+    return chosen.sorted { $0.row < $1.row }
   }
+
+  /// Whether peaks held stay at the count (`keptBy`): off only for a replay's comparison (LABELS_NO_KEEP).
+  nonisolated(unsafe) static var keepsAtCount = ProcessInfo.processInfo.environment["LABELS_NO_KEEP"] == nil
+  /// How much stronger, in decibels, a peak must be to take the place of one held at the peak count (`peaks`).
+  static let keptBy = 1.0
 
   /// Peaks a label would show alike, at the same megahertz and decibels, as one: a signal's two tips, or a signal that
   /// went on, spiking or drifting a column or two. It's at their middle, at the highest one's level, and from when the

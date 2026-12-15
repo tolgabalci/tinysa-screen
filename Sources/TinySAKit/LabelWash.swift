@@ -277,6 +277,10 @@ public struct NewLabels: Sendable {
     }
     // Its row's time first: two labels a few columns apart can trade numbers.
     match { $0.time != nil && $0.time == $1.time && $0.number == $1.number && abs($0.column - $1.column) <= nearby }
+    // The hold kept its number, its top moved a few columns: itself, before another of the same sweep's time takes it.
+    // An RFID sweep gives many tops one time, and a neighbour took the label, which left as a copy that its own peak's
+    // label had to jump clear of and came back to as the copy faded (1.8.0: most out and back with a 10 s hold).
+    match { $0.number == $1.number && abs($0.column - $1.column) <= nearby }
     match { $0.time != nil && $0.time == $1.time && abs($0.column - $1.column) <= far }  // moved, renumbered
     match { abs($0.column - $1.column) <= nearby }  // its readouts changed, renumbered or not
     for i in last.indices where !taken.contains(i) {

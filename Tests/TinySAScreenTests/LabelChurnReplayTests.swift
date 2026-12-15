@@ -98,6 +98,9 @@ final class LabelChurnReplayTests: XCTestCase {
       var time = 0.0
       var stamps: [Double] = []
       var (smaller, labelled, layoutTime, layouts) = (0, 0, 0.0, 0)
+      // Labels that left, a copy fading where they were, while their peak's number went on: how many, how far it moved.
+      var idsBefore: [Int: Int] = [:]
+      var selfLeaving: [Int] = []
       func play(until t: TimeInterval) {
         while let due = queue.nextStart, due <= t + 0.001 {
           now = max(due, now)
@@ -123,6 +126,15 @@ final class LabelChurnReplayTests: XCTestCase {
         let changes = view.showPeaks(
           hold.state, at: start.addingTimeInterval(time), waits: true, leavesWait: PeakSounds.leavesSound)
         for label in changes.left { view.startFade(label.id) }
+        if let peaks = hold.state.map(PeakHold.forLabels)?.peaks {
+          for gone in changes.left {
+            guard let number = idsBefore.first(where: { $0.value == gone.id })?.key,
+              let peak = peaks.first(where: { $0.number == number })
+            else { continue }
+            selfLeaving.append(abs(peak.column - gone.column))
+          }
+        }
+        idsBefore = changes.ids
         queue.add(changes.entered.map { (ping, PeakSoundQueue.Event(label: $0, enter: true)) }, at: time)
         play(until: time)
         view.displayIfNeeded()
@@ -152,6 +164,11 @@ final class LabelChurnReplayTests: XCTestCase {
         reasons[why, default: 0] += 1
       }
       print("CHURN drawings waiting for their layout: \(LabelFlight.waitingDrawings)")
+      let swaps = said.filter { $0.contains(" hides and ") }.count
+      let hides = said.filter { $0.contains(" hides: ") }.count
+      let reusedWrong = said.filter { $0.contains("unlabelled top by") }.count
+      print("CHURN swaps at the count (hides and shows) \(swaps), hides \(hides), layouts for an unlabelled top by a label \(reusedWrong)")
+      print("CHURN labels leaving while their number went on: \(selfLeaving.count), moved \(selfLeaving.sorted()) columns")
       print(
         "CHURN \(url.lastPathComponent): \(moves.count) moves, \(quiet.count) with nothing else changed, \(back.count) out and back, \(clean.count) off a clean spot; \(smaller) of \(labelled) labels drawn smaller; \(layouts) layouts, \(String(format: "%.0f", layoutTime / Double(max(1, layouts)) * 1000)) ms each")
       for (why, n) in reasons.sorted(by: { $0.value > $1.value }) { print("  \(n) laid out again for \(why)") }

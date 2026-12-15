@@ -20,6 +20,25 @@ final class LabelWashTests: XCTestCase {
     return peak
   }
 
+  /// A peak that kept its number and moved a few columns keeps its label, though its time changed and another of the
+  /// sweep's time is nearer that label: taken by the other, its label left as a copy its own peak's label had to jump
+  /// clear of (1.8.0: most out and back with a 10 s hold on RFID inventories).
+  func testAPeakKeepsItsLabelBeforeAnotherOfTheSweepsTimeTakesIt() {
+    let t1 = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    func peak(_ number: Int, _ column: Int, _ time: Date) -> PeakHold.Peak {
+      var peak = PeakHold.Peak(column: column, row: 50, time: time)
+      peak.number = number
+      return peak
+    }
+    var labels = NewLabels()
+    let before = labels.next([peak(1, 100, t1), peak(2, 120, t1)], nearby: 9, continuing: false, now: t1)
+    let after = labels.next(
+      [peak(2, 104, t1), peak(1, 107, t1.addingTimeInterval(2))], nearby: 9, now: t1.addingTimeInterval(2))
+    XCTAssertEqual(after.ids[1], before.ids[1], "peak 1 keeps its label")
+    XCTAssertEqual(after.ids[2], before.ids[2], "peak 2 keeps its label")
+    XCTAssertEqual(after.leftLabels, [], "no label leaves")
+  }
+
   func testOnlyLabelsThatFirstShowOrComeBackAsNewRowsAreNew() {
     var labels = NewLabels()
     XCTAssertEqual(labels.new(in: [peak(1, column: 100, time: 0)], nearby: 9), [1], "the first label")

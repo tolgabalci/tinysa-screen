@@ -257,6 +257,25 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertEqual(pressed, [0])
   }
 
+  /// A layout taken again as it was only while each label stands as it did: a top without a label come right under one
+  /// beside its peak, touching it, makes it need an arrow, so it's laid out again (a bench of 54 replays: 49 to 60
+  /// pictures showed such a label as touching).
+  func testALayoutIsntTakenAgainWithATopComeByATouchingLabel() throws {
+    let bounds = CGRect(x: 0, y: 0, width: 480, height: 320)
+    let tops = [CGPoint(x: 100, y: 100)]
+    let rect = CGRect(x: 104, y: 90, width: 60, height: 20)  // beside its peak, level with it, touching
+    let line = PeakLabels.Line([], within: bounds, words: [])
+    XCTAssertNil(try XCTUnwrap(PeakLabels.spot(rect, for: 0, tops: tops, within: bounds, gap: 4, line: line)).start)
+    let inputs = LabelMemory.Inputs(
+      since: nil, numbers: [1], tops: tops, sizes: [[rect.size]], forms: [.full], bounds: bounds, gap: 4, words: [],
+      taken: [])
+    let memory = LabelMemory()
+    memory.noteLayout(inputs, [(PeakLabels.Place(rect: rect), .full)], others: [])
+    XCTAssertNotNil(memory.reused(inputs, others: []), "as it was")
+    // Right under it, clear of its box.
+    XCTAssertNil(memory.reused(inputs, others: [CGPoint(x: 130, y: 116)]), "a top come under it")
+  }
+
   /// A crowd with no room right above its peaks goes in tiers close under them, found by a search for that crowd, and
   /// never in one far row while tiers fit (1.8.0 build 894: six labels in a row at the graph's bottom, room near).
   func testACrowdGoesInTiersNearItsPeaksBeforeAFarRow() throws {

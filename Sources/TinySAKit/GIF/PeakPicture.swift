@@ -608,7 +608,7 @@ struct PeakPicture {
       others: others, words: words, around: taken, givingWay: givingWay)
     let places = formed.map(\.place)
     memory?.remember(places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
-    memory?.noteLayout(inputs, formed)
+    memory?.noteLayout(inputs, formed, others: others)
     return (tops, places, formed.map(\.form))
   }
 

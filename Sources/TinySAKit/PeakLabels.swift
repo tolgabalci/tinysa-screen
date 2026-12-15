@@ -1836,6 +1836,7 @@ public final class LabelMemory: @unchecked Sendable {
   private var forms: [Int: (form: PeakLabels.Form, column: Int)] = [:]
   private var lastInputs: Inputs?
   private var lastPlaced: [(place: PeakLabels.Place, form: PeakLabels.Form)] = []
+  private var lastStanding: [Int8] = []
 
   public init() {}
 
@@ -1874,13 +1875,29 @@ public final class LabelMemory: @unchecked Sendable {
   /// tops without a label (`others`), which a label must keep clear of: laid out again, it would give the same.
   public func reused(_ inputs: Inputs, others: [CGPoint]) -> [(place: PeakLabels.Place, form: PeakLabels.Form)]? {
     lock.locked {
-      guard inputs == lastInputs, lastPlaced.count == inputs.tops.count else { return nil }
-      let clearance = max(3, inputs.gap * 0.75)
-      for placed in lastPlaced where placed.place.rect != .zero {
-        let cleared = placed.place.rect.insetBy(dx: -clearance, dy: -clearance)
-        if others.contains(where: { cleared.contains($0) }) { return nil }
-      }
+      guard inputs == lastInputs, lastPlaced.count == inputs.tops.count,
+        Self.standing(lastPlaced, inputs, others: others) == lastStanding
+      else { return nil }
       return lastPlaced
+    }
+  }
+
+  /// How each label stands by its spot's own rules with the line's tops without a label (`others`) as they are: not
+  /// there, refused, right by its peak, or with an arrow. A top without a label come beside one touching its peak, not
+  /// only under it, makes it need an arrow: taken again as it was, it showed as touching (1.8.0, a bench of 54 replays:
+  /// 49 to 60 pictures).
+  static func standing(
+    _ placed: [(place: PeakLabels.Place, form: PeakLabels.Form)], _ inputs: Inputs, others: [CGPoint]
+  ) -> [Int8] {
+    let line = PeakLabels.Line([], within: inputs.bounds, words: inputs.words)
+    return placed.indices.map { i in
+      let rect = placed[i].place.rect
+      guard rect != .zero, i < inputs.tops.count else { return 0 }
+      guard
+        let spot = PeakLabels.spot(
+          rect, for: i, tops: inputs.tops, within: inputs.bounds, gap: inputs.gap, line: line, others: others)
+      else { return 1 }
+      return spot.start == nil ? 2 : 3
     }
   }
 
@@ -1909,22 +1926,22 @@ public final class LabelMemory: @unchecked Sendable {
       }
       if said.isEmpty, lastPlaced.count != inputs.tops.count { said.append("another count of places") }
       if said.isEmpty {
-        let clearance = max(3, inputs.gap * 0.75)
-        let under = lastPlaced.filter { placed in
-          placed.place.rect != .zero
-            && others.contains { placed.place.rect.insetBy(dx: -clearance, dy: -clearance).contains($0) }
-        }.count
-        if under > 0 { said.append("an unlabelled top under \(under) labels") }
+        let now = Self.standing(lastPlaced, inputs, others: others)
+        let changed = zip(now, lastStanding).filter { $0 != $1 }.count
+        if changed > 0 { said.append("an unlabelled top by \(changed) labels") }
       }
       return said.isEmpty ? nil : said.joined(separator: ", ")
     }
   }
 
   /// A layout's places, and what it went by (`reused`).
-  public func noteLayout(_ inputs: Inputs, _ placed: [(place: PeakLabels.Place, form: PeakLabels.Form)]) {
+  public func noteLayout(
+    _ inputs: Inputs, _ placed: [(place: PeakLabels.Place, form: PeakLabels.Form)], others: [CGPoint] = []
+  ) {
     lock.locked {
       lastInputs = inputs
       lastPlaced = placed
+      lastStanding = Self.standing(placed, inputs, others: others)
     }
   }
 
@@ -1938,6 +1955,7 @@ public final class LabelMemory: @unchecked Sendable {
       other.forms = forms
       other.lastInputs = lastInputs
       other.lastPlaced = lastPlaced
+      other.lastStanding = lastStanding
     }
     return other
   }
@@ -1997,6 +2015,7 @@ public final class LabelMemory: @unchecked Sendable {
       places = [:]
       lastInputs = nil
       lastPlaced = []
+      lastStanding = []
       for (number, box) in labels.boxes {
         guard let column = labels.columns[number] else { continue }
         // Whole: a GIF's labels take their whole forms where there's room, whatever the window's were.
