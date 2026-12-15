@@ -696,6 +696,9 @@ public struct AnalyzerStatus: Codable, Equatable, Sendable {
   /// Its trigger on NORMAL or SINGLE (LEVEL › TRIGGER, "ARMED" in its panel), as its screen was last read: it sweeps
   /// only when a signal crosses the trigger level. Nil while not known.
   public var armed: Bool? = nil
+  /// Trace 1 when it isn't live, as the tinySA names it: "off", its TRACE › CALC button ("MIN HOLD", "AVER 4"),
+  /// "SUBTRACT" or "FREEZE". Peaks read Trace 1, so the window holds none meanwhile. Nil while it's live or not known.
+  public var traceOne: String? = nil
 }
 
 /// The span as last known (status): where it came from ("sweep": the analyzer said so; "labels": read off its

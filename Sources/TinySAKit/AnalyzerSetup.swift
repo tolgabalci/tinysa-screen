@@ -187,6 +187,28 @@ public enum AnalyzerSetup {
 
     /// Zero span (CW): start and stop the same.
     public var zeroSpan: Bool? { span.map { $0.start == $0.stop } }
+
+    /// Trace 1 as the tinySA names it when it isn't live: "off", its CALC button ("MIN HOLD", "AVER 4"), "SUBTRACT" or
+    /// "FREEZE". Nil while it's live or not known. Peak hold reads Trace 1, so the window's peaks are off meanwhile.
+    public var traceOneNotLive: String? {
+      guard let trace = traces?[1] else { return nil }
+      if !trace.on { return "off" }
+      if let mode = trace.mode, mode != .live { return mode.analyzerName }
+      if panel?.subtract == true { return "SUBTRACT" }
+      if traceOneFrozen == true { return "FREEZE" }
+      return nil
+    }
+
+    /// What a program's reply says when Trace 1 isn't live (`traceOneNotLive`), and where to set it live on the tinySA.
+    public static func traceOneNote(_ notLive: String) -> String {
+      let needs = "and peaks need it live."
+      switch notLive {
+      case "off": return "Trace 1 is off on the tinySA, \(needs) Turn on TRACE › TRACE 1 › ENABLE."
+      case "SUBTRACT": return "Trace 1 shows SUBTRACT on the tinySA, \(needs) Turn off TRACE › SUBTRACT."
+      case "FREEZE": return "Trace 1 is frozen on the tinySA, \(needs) Turn off TRACE › FREEZE."
+      default: return "Trace 1 is in \(notLive) on the tinySA, \(needs) Set TRACE › CALC › OFF."
+      }
+    }
   }
 
   /// The console commands that read the set-up: the traces (`AnalyzerTraces.read`), `marker` (a line for each marker

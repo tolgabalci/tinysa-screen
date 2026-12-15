@@ -691,7 +691,9 @@ What tinySA Screen tells from the tinySA:
 TRACE › SUBTRACT on Trace 1 (Trace 1 shown less another trace) is told by the panel's "Norm." and counts as Trace 1
 not being live. So does TRACE › FREEZE on Trace 1: the console can't say so, but the window sees the yellow stay put to
 the pixel through four sweeps while the waterfall and the green go on, about 2 seconds after the menu closes. A
-reference level set by hand is drawn green in the panel (white on AUTO). Other settings tried on the tinySA, and what
+reference level set by hand is drawn green in the panel (white on AUTO). While Trace 1 isn't live, `status` names how it
+is (`traceOne`: "MIN HOLD", "AVER 4", "SUBTRACT", "FREEZE" or "off"), and a capture says so and holds no peaks of its
+own. Other settings tried on the tinySA, and what
 they do here:
 
 - Scale (1 or 2 dB a division), fewer sweep points, DISPLAY › DRAW LINE, EXT GAIN: the screen's labels and levels are

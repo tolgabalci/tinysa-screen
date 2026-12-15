@@ -1615,6 +1615,7 @@ enum CommandLineTool {
         lines.append("Instant replay memory is off, so capture has nothing to save. Turn it on in Settings › Recording.")
       }
       if let recordings = reply.recordings, recordings > 0 { lines.append("Recording now: \(recordings).") }
+      if let notLive = reply.analyzer?.traceOne { lines.append(AnalyzerSetup.State.traceOneNote(notLive)) }
       if let held = reply.referenceHeld {
         let clock = DateFormatter()
         clock.dateFormat = "HH:mm:ss"

@@ -2576,11 +2576,17 @@ public final class Automation: @unchecked Sendable {
     if let least = request.minPlaying, least > 0, clip.duration / speed < least { speed = max(1, clip.duration / least) }
     var options = Self.gifOptions(request, speed: speed)
     var held: HeldPeaks?
-    if request.peaks ?? true, session.status.instrument != .nanoVNA {
+    // Trace 1 not live (MIN HOLD, an average, SUBTRACT, FREEZE, off): the window holds no peaks, and none are made
+    // over its frames here, which would be the other trace's. The window's own, from before it changed, are kept.
+    let notLive = setup.state.traceOneNotLive
+    if request.peaks ?? true, session.status.instrument != .nanoVNA, let notLive, !clip.hasPeaks {
+      held = HeldPeaks(clip: clip, notes: [AnalyzerSetup.State.traceOneNote(notLive)])
+    } else if request.peaks ?? true, session.status.instrument != .nanoVNA {
       let over = peaksOver(clip, request: request, cancelled: cancelled)
       clip = over.clip
       options.peaks = over.look
       held = over
+      if let notLive { held?.notes.append(AnalyzerSetup.State.traceOneNote(notLive)) }
     }
     var reply = save(clip, options: options, to: output)
     // Its peaks as a recording's reply gives them: none while the labels are unread (unknown, not none).
@@ -3122,7 +3128,7 @@ public final class Automation: @unchecked Sendable {
     if let analyzer = session.analyzer {
       reply.analyzer = AnalyzerStatus(
         model: analyzer.model, firmware: analyzer.firmware, port: analyzer.port, paused: session.paused,
-        armed: setup.state.panel?.armed)
+        armed: setup.state.panel?.armed, traceOne: setup.state.traceOneNotLive)
     }
     if let read = session.spanRead {
       reply.span = SpanStatus(

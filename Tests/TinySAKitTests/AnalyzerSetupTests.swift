@@ -16,6 +16,33 @@ final class AnalyzerSetupTests: XCTestCase {
     [trace] + modes.map { usage + "\n" + $0 } + [marker, status, level, sweep]
   }
 
+  /// Trace 1 not live, as `status` and a capture's notes name it (a tinySA Ultra+ on v1.4-345: MIN HOLD turned the
+  /// window's peak hold off, and AVER 4 held the averaged trace, with nothing said to a program).
+  func testTraceOneNotLiveIsNamedAsTheTinySANamesIt() throws {
+    let trace = "1: dBm 10.000000000 10.000000000 \r\n2: dBm 10.000000000 10.000000000 "
+    func state(_ one: String) throws -> AnalyzerSetup.State {
+      try XCTUnwrap(AnalyzerSetup.state(from: replies(trace: trace, modes: [one, "MAXD", "OFF", "OFF"])))
+    }
+    XCTAssertNil(try state("OFF").traceOneNotLive)
+    XCTAssertEqual(try state("MINH").traceOneNotLive, "MIN HOLD")
+    XCTAssertEqual(try state("AVER4").traceOneNotLive, "AVER 4")
+    var subtract = try state("OFF")
+    subtract.panel = AnalyzerSetup.Panel(subtract: true)
+    XCTAssertEqual(subtract.traceOneNotLive, "SUBTRACT")
+    var frozen = try state("OFF")
+    frozen.traceOneFrozen = true
+    XCTAssertEqual(frozen.traceOneNotLive, "FREEZE")
+    let off = try XCTUnwrap(AnalyzerSetup.state(from: replies(trace: "", modes: ["OFF", "OFF", "OFF", "OFF"])))
+    XCTAssertEqual(off.traceOneNotLive, "off")
+    XCTAssertNil(AnalyzerSetup.State().traceOneNotLive, "not known")
+    XCTAssertEqual(
+      AnalyzerSetup.State.traceOneNote("MIN HOLD"),
+      "Trace 1 is in MIN HOLD on the tinySA, and peaks need it live. Set TRACE › CALC › OFF.")
+    XCTAssertEqual(
+      AnalyzerSetup.State.traceOneNote("off"),
+      "Trace 1 is off on the tinySA, and peaks need it live. Turn on TRACE › TRACE 1 › ENABLE.")
+  }
+
   func testTheLeftPanelSaysWhatRunsOnTheRecordedScreens() throws {
     let expected: [(String, AnalyzerSetup.Panel)] = [
       ("screen-measure-oip3.png", .init(measurement: "OIP3")),
