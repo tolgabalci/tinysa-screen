@@ -232,6 +232,8 @@ final class LabelReplayTests: XCTestCase {
     return found
   }
 
+  nonisolated(unsafe) static var dumped: [String] = []
+
   func testLabelsOnRecordings() throws {
     try onlyOnDemand("labels")
     guard let folder = ProcessInfo.processInfo.environment["TINYSA_SCREEN_LABELS"] else {
@@ -272,6 +274,9 @@ final class LabelReplayTests: XCTestCase {
           total.add(tally)
         }
         SignalsReplay.report("\(variant), ALL, \(count) peaks: \(total.line)")
+        if let out = env["LABELS_DUMP"] {
+          try Self.dumped.joined(separator: "\n").write(toFile: out, atomically: true, encoding: .utf8)
+        }
         func row(_ counts: [Int]) -> String {
           counts.enumerated().map { k, n in String(format: "%@%.1f: %d", k == 12 ? "≥" : "<", Double(k + 1) / 2, n) }
             .joined(separator: ", ")
@@ -625,7 +630,8 @@ final class LabelReplayTests: XCTestCase {
       // One over a peak's top now goes at once, as the window drops it (`PeakLabels.Taken.covers`).
       let peakTops = state.peaks.map { CGPoint(x: CGFloat($0.column * scale + scale / 2), y: CGFloat($0.row * scale + scale / 2)) }
       leaving = leaving.filter { !$0.value.taken.covers(peakTops, gap: CGFloat(PeakLabels.labelGap * scale)) }
-      let leavingNumbers = Array(leaving.keys)
+      // In their numbers' order, never the dictionary's, which differs with each run's hash seed (the GIF's own is sorted).
+      let leavingNumbers = leaving.keys.sorted()
       var taken = leavingNumbers.map { leaving[$0]!.taken }
       let pairsNow = Self.onOneSignal(state)
       tally.pairs += pairsNow.subtracting(pairsBefore).count
@@ -681,16 +687,25 @@ final class LabelReplayTests: XCTestCase {
         state, memory: memory, taken: taken,
         givingWay: { gone in for k in gone { leaving[leavingNumbers[k]] = nil } })
       let took = Date().timeIntervalSince(started)
+      // LABELS_DUMP: every layout, a line each, to compare runs (another hash seed).
+      if ProcessInfo.processInfo.environment["LABELS_DUMP"] != nil {
+        Self.dumped.append(
+          String(format: "%@ %d %.2f ", name, count, at)
+            + zip(lines, places).map { line, place in
+              let r = place.rect
+              return String(format: "%@=%.1f,%.1f,%.1f,%.1f", line.joined(separator: "/"), r.minX, r.minY, r.width, r.height)
+            }.joined(separator: " "))
+      }
       // LABELS_AGAIN: the same picture laid out again from this layout, nothing else changed: a label that moves is churn.
       if ProcessInfo.processInfo.environment["LABELS_AGAIN"] != nil {
-        let again = picture.labelLayout(state, memory: memory.copy(), taken: leaving.values.map(\.taken)).places
+        let again = picture.labelLayout(state, memory: memory.copy(), taken: leaving.keys.sorted().map { leaving[$0]!.taken }).places
         for (was, now) in zip(places, again) where was.rect != .zero {
           let d = hypot(was.rect.midX - now.rect.midX, was.rect.midY - now.rect.midY)
           if d > 2 { tally.againAny += 1 }
           if d > max(was.rect.height, now.rect.height) { tally.againFar += 1 }
         }
       }
-      taken = leaving.values.map(\.taken)
+      taken = leaving.keys.sorted().map { leaving[$0]!.taken }
       // Labels out and back: one that moves more than its height from a spot still clean, and is back within 2 s.
       do {
         let gapPx = CGFloat(PeakLabels.labelGap * picture.scale)

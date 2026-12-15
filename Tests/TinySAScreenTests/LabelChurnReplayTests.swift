@@ -86,9 +86,18 @@ final class LabelChurnReplayTests: XCTestCase {
     // Faults (labels over each other, arrows crossing, an arrow behind a label not by its corner), layouts with a label
     // over 4 of its heights from its peak, and with one above the picture.
     var (faults, farLayouts, aboveLayouts, probed) = (0, 0, 0, 0)
+    // CHURN_LAYOUTS: every layout's inputs and labels, a line each, to compare runs (another hash seed, say).
+    var dump: [String] = []
+    let dumping = env["CHURN_LAYOUTS"] != nil
+    func f(_ r: CGRect) -> String { String(format: "%.2f,%.2f,%.2f,%.2f", r.minX, r.minY, r.width, r.height) }
     if env["CHURN_PROBE"] == nil {
       PeakOverlay.probe = { p in
         probed += 1
+        if dumping {
+          let labels = p.names.indices.map { "\(p.names[$0])=\(f(p.places[$0].rect))" }.joined(separator: " ")
+          let taken = p.taken.map { f($0.rect) }.joined(separator: " ")
+          dump.append(String(format: "%.2f ", now) + labels + " | taken " + taken)
+        }
         let shown = p.places.indices.filter { p.places[$0].rect != .zero }
         if shown.contains(where: { p.places[$0].rect.minY < 0 }) { aboveLayouts += 1 }
         if shown.contains(where: { PeakLabels.reach(p.places[$0].rect, to: p.tops[$0]) > 4 * p.places[$0].rect.height }) {
@@ -218,6 +227,10 @@ final class LabelChurnReplayTests: XCTestCase {
       print(
         "CHURN \(url.lastPathComponent): \(moves.count) moves, \(quiet.count) with nothing else changed, \(back.count) out and back, \(clean.count) off a clean spot; \(smaller) of \(labelled) labels drawn smaller; \(layouts) layouts, \(String(format: "%.0f", layoutTime / Double(max(1, layouts)) * 1000)) ms each")
       for (why, n) in reasons.sorted(by: { $0.value > $1.value }) { print("  \(n) laid out again for \(why)") }
+      if let out = env["CHURN_LAYOUTS"] {
+        try dump.joined(separator: "\n").write(toFile: out, atomically: true, encoding: .utf8)
+        dump = []
+      }
       if let out = env["CHURN_LOG"] {
         let lines = said.indices.map { String(format: "%7.2f %@", stamps[$0], said[$0]) }
         try lines.joined(separator: "\n").write(toFile: out, atomically: true, encoding: .utf8)

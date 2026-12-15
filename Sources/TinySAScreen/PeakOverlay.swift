@@ -290,7 +290,7 @@ final class PeakOverlay {
   /// Every label leaving that waits for its sound fades out now (the sounds turned off, a replay begins).
   @discardableResult
   func fadeWaiting() -> Bool {
-    let waiting = ghosts.filter { $0.value.fade == nil }.map(\.key)
+    let waiting = ghosts.filter { $0.value.fade == nil }.map(\.key).sorted()
     for id in waiting { startFade(id) }
     return !waiting.isEmpty
   }
@@ -315,7 +315,7 @@ final class PeakOverlay {
     let now = clock()
     marksLeaving = []
     let onFill = PeakColor.words(on: labelColor)
-    for ghost in ghosts.values where !ghost.over(at: now) {
+    for (_, ghost) in ghosts.sorted(by: { $0.key < $1.key }) where !ghost.over(at: now) {
       let group = CALayer()
       group.frame = layer.bounds
       if let (from, to) = ghost.look.arrow {
@@ -470,7 +470,9 @@ final class PeakOverlay {
     if readouts == .labels {
       func inPicture(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x - rect.minX, y: rect.maxY - point.y) }
       let peakTops = state.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
-      for (id, ghost) in ghosts where !ghost.over(at: now) && !gaveWay.contains(id) {
+      // In the order they came (their ids), never the dictionary's: it differs from one launch of the app to the next,
+      // and the layout with it (1.8.0: replays of one capture under three hash seeds gave three layouts).
+      for (id, ghost) in ghosts.sorted(by: { $0.key < $1.key }) where !ghost.over(at: now) && !gaveWay.contains(id) {
         let f = ghost.look.frame
         let spot = PeakLabels.Taken(
           rect: CGRect(x: f.minX - rect.minX, y: rect.maxY - f.maxY, width: f.width, height: f.height),
@@ -496,7 +498,8 @@ final class PeakOverlay {
     // leaving gives way to them.
     func drawLine() {
       line.strokeColor = color.cgColor
-      let keeping = ghosts.filter { !$0.value.over(at: now) && !gaveWay.contains($0.key) }.values.compactMap(\.look.line)
+      let keeping = ghosts.sorted { $0.key < $1.key }.filter { !$0.value.over(at: now) && !gaveWay.contains($0.key) }
+        .compactMap(\.value.look.line)
       keptLast = keeping.count
       let lineRows = PeakHold.line(state.lineRows, keeping: keeping)
       #if DEBUG
@@ -587,7 +590,7 @@ final class PeakOverlay {
       // A label leaving that left a new label no spot even at its smallest gives way, as one over a top does: it
       // fades out quickly, its peak gone from the line at once.
       if !gone.isEmpty {
-        for k in gone where k < takenIDs.count {
+        for k in gone.sorted() where k < takenIDs.count {
           startFade(takenIDs[k], Self.fade(lasting: Self.givingWay))
           gaveWay.insert(takenIDs[k])
         }
