@@ -1076,7 +1076,7 @@ final class ReferenceHoldTests: XCTestCase {
     }
     // A peak at +5 dBm 9 rows under the top, its whole label 20 rows: smaller. One at −40 dBm, far down, isn't counted.
     let room = ReferenceHold.LabelRoom.of(
-      [(level: 5, peakRow: 29, wholeRows: 20, whole: false), (level: -40, peakRow: 110, wholeRows: 20, whole: true)],
+      [(level: 5, peakRow: 29, wholeRows: 20, pressed: true), (level: -40, peakRow: 110, wholeRows: 20, pressed: false)],
       graphTop: 20, divisionRows: 18)
     XCTAssertEqual(room, ReferenceHold.LabelRoom([.init(level: 5, pixels: 20, pressed: true)]))
     hold.labelsPlaced(room)
@@ -1108,11 +1108,11 @@ final class ReferenceHoldTests: XCTestCase {
       Thread.sleep(forTimeInterval: 0.02)
     }
     XCTAssertEqual(none.locked { none.value }, [])
-    // Whole somewhere, or with room above its peak: not pressed.
+    // Pressed as the layout's rule says (`PeakLabels.pressedAtTop`), for each label near the top.
     XCTAssertEqual(
       ReferenceHold.LabelRoom.of(
-        [(level: 5, peakRow: 29, wholeRows: 20, whole: true), (level: 0, peakRow: 45, wholeRows: 20, whole: false)],
-        graphTop: 20, divisionRows: 18)?.needs.map(\.pressed), [false, false])
+        [(level: 5, peakRow: 29, wholeRows: 20, pressed: false), (level: 0, peakRow: 45, wholeRows: 20, pressed: true)],
+        graphTop: 20, divisionRows: 18)?.needs.map(\.pressed), [false, true])
   }
 
   func testTheMarkersAreListedAgainOnlyWhenTheGraphChanges() throws {

@@ -150,17 +150,17 @@ public final class ReferenceHold: @unchecked Sendable {
     }
 
     /// From a layout of the labels: for each, its peak's level, the screen row of its peak's top, the rows its whole form
-    /// and its gap take above that top, and whether it was placed whole (anywhere: right above its peak, farther with
-    /// an arrow, a corner clipped). One placed smaller where its whole form has no room above its peak is pressed for
-    /// room at the top. Only the labels within two divisions of needing room above the graph's top (`graphTop`, a
-    /// division `divisionRows`) count; nil when there are none.
+    /// and its gap take above that top, and whether it's pressed for room at the top (`PeakLabels.pressedAtTop`: drawn
+    /// smaller, its whole form with no room above its peak under the graph's top line). Only the labels within two
+    /// divisions of needing room above the graph's top (`graphTop`, a division `divisionRows`) count; nil when there
+    /// are none.
     public static func of(
-      _ labels: [(level: Double, peakRow: Int, wholeRows: Int, whole: Bool)], graphTop: Int, divisionRows: Int
+      _ labels: [(level: Double, peakRow: Int, wholeRows: Int, pressed: Bool)], graphTop: Int, divisionRows: Int
     ) -> LabelRoom? {
       let needs = labels.compactMap { label -> Need? in
         let above = label.peakRow - graphTop
         guard above < label.wholeRows + 2 * divisionRows else { return nil }
-        return Need(level: label.level, pixels: label.wholeRows, pressed: !label.whole && above < label.wholeRows)
+        return Need(level: label.level, pixels: label.wholeRows, pressed: label.pressed)
       }
       return needs.isEmpty ? nil : LabelRoom(needs)
     }
