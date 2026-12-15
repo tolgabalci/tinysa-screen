@@ -2180,6 +2180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     // Not for AppKit's own keys: it saves the window's frame at every step of a drag by the title bar.
     guard settingsSeen.changed(Preferences.defaults.dictionaryRepresentation()) else { return }
+    recordShown = nil  // Record's tooltip names the save folder and the longest recording: set again at the next tick
     // The theme colour chosen: what's drawn in it is drawn again, once the peaks below have their colour.
     let themeColor = Preferences.themeColor
     let themeColorChanged = themeColorBefore != nil && themeColorBefore != themeColor
@@ -2761,6 +2762,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The Record button turns into Stop while recording, with the GIF's length so far (from the lead-in before Record),
   /// and into Stop & Save while ⌥ is down.
   private func updateGIFControls() {
+    // Four times a second while recording (`GIFController`'s clock): Record set again only when what it shows changed,
+    // its time to the second or ⌥. Set every tick, its picture was made anew and its segments synced, its tooltip
+    // and VoiceOver's words built, and the window laid out after: 1 to 4% of a core while recording (1.8.0).
+    // A setting changed meanwhile sets it all again (`recordShown` let go in `preferencesChanged`).
+    let shownNow =
+      gifs.isRecording
+      ? RecordShown(optionDown: optionDown, time: TimeText.duration(gifs.length.rounded(.down))) : nil
+    if let shownNow, recordingShown, shownNow == recordShown { return }
+    recordShown = shownNow
     let wide = recordButton.title.count
     // Record turned into Stop, or back: the toolbar fitted once Stop's segment has settled. Its first measure in
     // Liquid Glass was 45 points over what's drawn for 1.4 s, and the toolbar took a narrower step for that time and
@@ -3291,6 +3301,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Whether Record shows a recording (Stop), and until when fits a button's width asks for wait, while Stop's
   /// segment settles (`updateGIFControls`).
   private var recordingShown = false
+  /// What Record last showed while recording: its time and whether ⌥ was down (`updateGIFControls`).
+  private struct RecordShown: Equatable {
+    var optionDown: Bool
+    var time: String
+  }
+  private var recordShown: RecordShown?
   private var refitsHeldUntil = Date.distantPast
   static let stopSettles: TimeInterval = 1.6
   /// How many times the toolbar was fitted, and asked to be by a button's width: for the showcase's check.
