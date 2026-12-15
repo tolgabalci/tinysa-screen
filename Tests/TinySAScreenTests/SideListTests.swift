@@ -695,6 +695,23 @@
       XCTAssertFalse(dBm.sameKind(as: dBuV), "another unit starts afresh")
     }
 
+    /// The rows' tooltips (`BottomPin.PinView`): rows coming add only their own rectangles, which go by a row's place,
+    /// each answering for the row at its place as it shows; fewer rows, or another row height, place them all again.
+    func testRowsComingAddOnlyTheirTooltips() {
+      let view = BottomPin.PinView(frame: NSRect(x: 0, y: 0, width: 300, height: 400))
+      let text: (Int) -> String? = { "row \($0)" }
+      view.tips = RowTips(count: 3, top: 2, height: 20, text: text)
+      XCTAssertEqual(view.tipsPlaced, 3)
+      view.tips = RowTips(count: 5, top: 2, height: 20, text: text)
+      XCTAssertEqual(view.tipsPlaced, 5)
+      XCTAssertEqual(
+        view.view(view, stringForToolTip: 0, point: .zero, userData: UnsafeMutableRawPointer(bitPattern: 5)), "row 4")
+      view.tips = RowTips(count: 2, top: 2, height: 20, text: text)
+      XCTAssertEqual(view.tipsPlaced, 2)
+      view.tips = RowTips(count: 4, top: 2, height: 24, text: text)
+      XCTAssertEqual(view.tipsPlaced, 4)
+    }
+
     /// Copies keep the frequency in megahertz to every decimal resolved, whatever unit the list shows, and carry when
     /// the signal was first and last seen, its Duration in seconds and its sweeps. The list's time is when it was first
     /// seen, with how long it lasted after it; copies have the time alone.

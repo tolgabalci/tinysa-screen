@@ -262,7 +262,8 @@ Nothing is lost when the Mac is busy or slow. It may come later.
   the labels are laid out only when their peaks change, the picture comes in the display's colours, and nothing is drawn
   while the window can't be seen, the peak hold, sounds and recordings carrying on. While another program uses the
   tinySA, checking when it lets go no longer takes a steady 9% of a core. A side list row is built again only when what
-  it shows changes, not with every sweep that sees its signal. The seconds Instant replay memory keeps take about 40%
+  it shows changes, not with every sweep that sees its signal. As rows come, the list no longer goes through all of them
+  to count the new ones out of sight or to place their tooltips. The seconds Instant replay memory keeps take about 40%
   less memory, and less time to pack.
 - A drag by the title bar from one screen to another keeps the window under the pointer on macOS 27.
 - The window opens on the screen it was on after that screen's menu bar or Dock changed.

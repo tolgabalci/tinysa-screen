@@ -491,14 +491,26 @@ final class PeakList: ObservableObject {
     let top = PeakListView.rowsPadding * s
     var shown = scroll.documentVisibleRect
     if !document.isFlipped { shown.origin.y = document.frame.height - shown.maxY }
+    // The marked rows, from their arrivals, in the list's order: walking every row for them, on every update as rows
+    // came and on every scroll, grew with the session, 13% of the list's time with 1,450 rows (1.8.0).
+    // The list read once: a published value read through Combine is cast afresh each time.
+    let places = kept().places
+    let markers = source == .markers
+    let barred = phases.barred
+    let marked = arrivals.compactMap { key, arrival -> (place: Int, id: Int, at: Date)? in
+      // This list's rows only (`key`), with their bar showing (`barred`).
+      guard markers == (key < 0), barred.contains(key) else { return nil }
+      let id = markers ? -key - 1 : key
+      guard let place = places[id] else { return nil }
+      return (place, id, arrival.at)
+    }.sorted { $0.place < $1.place }
     var out: [(id: Int, above: Bool, at: Date)] = []
-    for (i, row) in rows.enumerated() where barred(row.id) {
+    for (i, id, came) in marked {
       let rowTop = top + CGFloat(i) * height
-      guard let came = arrivals[key(row.id)]?.at else { continue }
       if rowTop + height <= shown.minY + 1 {
-        out.append((row.id, true, came))
+        out.append((id, true, came))
       } else if rowTop >= shown.maxY - 1 {
-        out.append((row.id, false, came))
+        out.append((id, false, came))
       }
     }
     guard let newest = out.max(by: { $0.at < $1.at }) else { return nil }
@@ -1577,9 +1589,23 @@ struct BottomPin: NSViewRepresentable {
     /// isn't taken from under the pointer as the list updates each sweep. SwiftUI's own, a row each, stayed up after
     /// the pointer had gone to another row or below the rows (1.8.0).
     var tips = RowTips() {
-      didSet { if tips.count != oldValue.count || tips.top != oldValue.top || tips.height != oldValue.height { placeTips() } }
+      didSet {
+        guard tips.count != oldValue.count || tips.top != oldValue.top || tips.height != oldValue.height else { return }
+        // Rows come at the end of the rectangles, which go by a row's place, not by which row it is: only the new
+        // ones added. Placing every row's again as rows came grew with the session, 12% of the list's time with 1,450
+        // rows (1.8.0).
+        if tips.count > oldValue.count, tips.top == oldValue.top, tips.height == oldValue.height, tipsPlaced == oldValue.count,
+          bounds.width == tipsWidth
+        {
+          placeTips(from: oldValue.count)
+        } else {
+          placeTips()
+        }
+      }
     }
     private var tipsWidth: CGFloat = 0
+    /// How many rows' rectangles are registered.
+    private(set) var tipsPlaced = 0
 
     override var isFlipped: Bool { true }  // the rows from the top, as SwiftUI lays them out
 
@@ -1589,14 +1615,19 @@ struct BottomPin: NSViewRepresentable {
     }
 
     /// A rectangle a row, from the top, as wide as the rows.
-    private func placeTips() {
-      removeAllToolTips()
+    /// `first`: the rows before it already have theirs.
+    private func placeTips(from first: Int = 0) {
+      if first == 0 {
+        removeAllToolTips()
+        tipsPlaced = 0
+      }
       tipsWidth = bounds.width
       guard tips.height > 0, bounds.width > 0 else { return }
-      for i in 0..<tips.count {
+      for i in first..<max(first, tips.count) {
         let rect = NSRect(x: 0, y: tips.top + CGFloat(i) * tips.height, width: bounds.width, height: tips.height)
         addToolTip(rect, owner: self, userData: UnsafeMutableRawPointer(bitPattern: i + 1))
       }
+      tipsPlaced = max(first, tips.count)
     }
 
     /// The row's tooltip as it is when it shows: held or gone, its number now.
