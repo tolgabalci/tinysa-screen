@@ -324,6 +324,16 @@ public struct Clip: Sendable {
 
   /// The window's labels at a moment of it: the latest noted then.
   public func labels(at moment: Date) -> LabelPlaces? { labelPlaces.last { $0.time <= moment } }
+
+  /// The most room above the analyzer's picture the window's labels took between `from` and `to` (the clip's whole
+  /// length unless given), in the screen's pixels: a GIF of it is that much taller, its labels with room above as the
+  /// window's had (`LabelRoom`). None where they took none.
+  public func labelRoom(from: Date? = nil, to: Date? = nil) -> Int {
+    let (from, to) = (from ?? start, to ?? end)
+    let first = labelPlaces.lastIndex { $0.time <= from } ?? labelPlaces.startIndex
+    let highest = labelPlaces[first...].prefix { $0.time <= to }.flatMap(\.boxes.values).map(\.minY).min() ?? 0
+    return highest < 0 ? Int((-highest).rounded(.up)) : 0
+  }
   /// Why it ended before it was stopped (the screen's size changed: frames of two sizes don't make one GIF), or nil.
   public var ending: String?
 

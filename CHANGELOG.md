@@ -70,6 +70,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   ("909"), and every label shows. It's whole again as soon as there's room, further from its peak with an arrow if it
   must be. A signal's tips that began within a second, reading the same megahertz or within one RBW of each other, get
   one label, on the highest, as they get one row in the side list.
+- Labels of peaks near the top go above the picture, in the window's empty space there. Where that isn't enough, the
+  picture slides down, then shrinks a step at a time to make room, and grows back once the room is no longer used. The
+  tinySA's own settings never change for labels. A GIF or a screenshot has the same room above the picture, as much
+  as the labels used.
 - The window keeps up in crowded scenes. Labels are placed in a twentieth of a second, and a label drawn smaller grows
   back over the next moments. They no longer line up in a row away from their peaks and come straight back, or move onto
   the analyzer's own words and off again, and they stay put while nothing on the screen changes. A label leaving makes

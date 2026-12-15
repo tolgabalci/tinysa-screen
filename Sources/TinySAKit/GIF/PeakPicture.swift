@@ -252,6 +252,9 @@ struct PeakPicture {
   let width: Int
   let height: Int
   let scale: Int
+  /// Rows of room for labels above the analyzer's picture, at the top of this one (`LabelRoom`): the screen's top row
+  /// is this far down.
+  let above: Int
   let look: PeakLook
   let locale: Locale
   let timeZone: TimeZone
@@ -263,10 +266,15 @@ struct PeakPicture {
   static let black = Snapshot.pixel(r: 0, g: 0, b: 0)
   static let white = Snapshot.pixel(r: 255, g: 255, b: 255)
 
-  /// For a picture `width` by `height` pixels, `scale` of them to each of the screen's.
-  init(width: Int, height: Int, scale: Int, look: PeakLook, locale: Locale = .current, timeZone: TimeZone = .current) {
+  /// For a picture `width` by `height` pixels, `scale` of them to each of the screen's, the screen `above` rows down
+  /// from its top (room for labels above it).
+  init(
+    width: Int, height: Int, scale: Int, look: PeakLook, locale: Locale = .current, timeZone: TimeZone = .current,
+    above: Int = 0
+  ) {
     self.width = width
     self.height = height
+    self.above = max(0, above)
     self.scale = max(scale, 1)
     self.look = look
     self.locale = locale
@@ -405,7 +413,7 @@ struct PeakPicture {
 
   /// The middle of one of the screen's pixels, in the picture's.
   private func center(_ column: Int, _ row: Int) -> (x: Int, y: Int) {
-    (column * scale + scale / 2, row * scale + scale / 2)
+    (column * scale + scale / 2, row * scale + scale / 2 + above)
   }
 
   /// `rows`: the line as drawn, `state`'s own unless leaving labels' peaks are kept in it.
@@ -475,7 +483,7 @@ struct PeakPicture {
     let box = (width: inside + 2 * padding, height: rows * lineHeight + 2 * padding)
     let right = state.graph.right * scale - 36 * scale
     let x = max(0, min(state.quietSpot.x * scale, right - box.width))
-    let y = max(0, state.quietSpot.y * scale)
+    let y = max(0, state.quietSpot.y * scale) + above
     drawBox(
       [title] + Array(repeating: "", count: rows - 1), x: x, y: y, width: box.width, padding: padding, edge: color,
       into: &pixels)
@@ -622,13 +630,11 @@ struct PeakPicture {
       let p = center(column, row)
       return CGPoint(x: p.x, y: p.y)
     }
-    let inset = PeakLabels.panelClearance
-    let bounds = CGRect(
-      x: (state.graph.left + inset) * scale, y: state.graph.top * scale,
-      width: (state.graph.right - state.graph.left - inset) * scale,
-      height: (state.graph.bottom - state.graph.top) * scale)
+    // The graph, and the room above the screen where there's some.
+    let bounds = PeakLabels.bounds(state.graph, scale: CGFloat(scale), above: CGFloat(above))
+      .offsetBy(dx: 0, dy: CGFloat(above))
     let words = state.words.map {
-      CGRect(x: $0.x * scale, y: $0.y * scale, width: $0.width * scale, height: $0.height * scale)
+      CGRect(x: $0.x * scale, y: $0.y * scale + above, width: $0.width * scale, height: $0.height * scale)
     }
     let trace = state.lineRows.enumerated().map { i, row in row.map { point(state.graph.left + i, $0) } }
     let others = PeakHold.unlabelled(in: state).map { point($0.column, $0.row) }

@@ -48,7 +48,12 @@ extension Clip {
 
   /// Its part from `start` to `end`: the GIF a trim keeps.
   public func part(_ trim: Trim) -> Clip {
-    Clip(frames: frames, from: trim.start, to: trim.end, arrivals: arrivals, peaks: peaks, dismissals: dismissals)
-      ?? self
+    guard
+      var part = Clip(
+        frames: frames, from: trim.start, to: trim.end, arrivals: arrivals, peaks: peaks, dismissals: dismissals)
+    else { return self }
+    // Where the window's labels were, to start from and for the room they took above the picture (`labelRoom`).
+    part.labelPlaces = labelPlaces
+    return part
   }
 }

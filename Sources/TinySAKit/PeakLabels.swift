@@ -657,6 +657,18 @@ public enum PeakLabels {
     }
   }
 
+  /// Where labels may go, in a layout's points from the analyzer's picture's top left (`scale` of them to its pixel):
+  /// the graph, a few pixels clear of the left panel's words whose lines run up to it, and the room above the picture
+  /// that's drawn there (`above` points of it, the window's or a GIF's own), as high as it goes. Labels never change the
+  /// analyzer's range: the room above is the app's own drawing.
+  public static func bounds(_ graph: Graph, scale: CGFloat, above: CGFloat = 0) -> CGRect {
+    let inset = CGFloat(panelClearance)
+    let top = above > 0 ? -above : CGFloat(graph.top) * scale
+    return CGRect(
+      x: (CGFloat(graph.left) + inset) * scale, y: top, width: (CGFloat(graph.right - graph.left) - inset) * scale,
+      height: CGFloat(graph.bottom) * scale - top)
+  }
+
   /// How far a label at `rect` is from its peak's `top`: from the box's nearest point.
   static func reach(_ rect: CGRect, to top: CGPoint) -> CGFloat {
     hypot(max(rect.minX - top.x, 0, top.x - rect.maxX), max(rect.minY - top.y, 0, top.y - rect.maxY))
@@ -1945,6 +1957,19 @@ public final class LabelMemory: @unchecked Sendable {
     }
   }
 
+  /// Its places scaled by `ratio`: the picture drawn at another size, the labels where they were on it.
+  public func rescale(by ratio: CGFloat) {
+    lock.locked {
+      func scaled(_ r: CGRect) -> CGRect {
+        CGRect(x: r.minX * ratio, y: r.minY * ratio, width: r.width * ratio, height: r.height * ratio)
+      }
+      places = places.mapValues { (scaled($0.rect), $0.column) }
+      lastInputs = nil
+      lastPlaced = []
+      lastStanding = []
+    }
+  }
+
   /// Another memory holding what this one holds, for a layout tried on the side.
   public func copy() -> LabelMemory {
     let other = LabelMemory()
@@ -2007,7 +2032,7 @@ public final class LabelMemory: @unchecked Sendable {
   /// Starts from the window's labels (`LabelPlaces`), for a layout `scale` times the screen's pixels: each label of the
   /// same hold where the window had it, whole, as long as its spot is clean. A memory of another hold (a GIF's own
   /// capture started afresh) finds none of them (`previous`).
-  public func seed(_ labels: LabelPlaces, scale: CGFloat) {
+  public func seed(_ labels: LabelPlaces, scale: CGFloat, above: CGFloat = 0) {
     lock.locked {
       since = labels.since
       graph = labels.graph
@@ -2020,7 +2045,11 @@ public final class LabelMemory: @unchecked Sendable {
         guard let column = labels.columns[number] else { continue }
         // Whole: a GIF's labels take their whole forms where there's room, whatever the window's were.
         forms[number] = (.full, column)
-        places[number] = (CGRect(x: box.minX * scale, y: box.minY * scale, width: box.width * scale, height: box.height * scale), column)
+        // `above`: the layout's rows of room above the screen, the screen's top that far down.
+        places[number] = (
+          CGRect(x: box.minX * scale, y: box.minY * scale + above, width: box.width * scale, height: box.height * scale),
+          column
+        )
       }
     }
   }

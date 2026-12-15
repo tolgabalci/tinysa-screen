@@ -284,9 +284,12 @@ public enum GIF {
     let (width, height) = (last.width, last.height)
     let scale = min(max(options.scale, 1), 4)
     var caption = CaptionStrip(width: width * scale, scale: scale, options: options)
+    // Room for labels above the screen, as much as the window's labels took anywhere in the clip (`LabelRoom`): the
+    // GIF's that much taller, black there, its labels laid out with that room as the window's were.
+    let band = options.peaks?.readouts == .labels && clip.hasPeaks ? clip.labelRoom() * scale : 0
     let screenHeight = height * scale
     let canvasWidth = width * scale
-    let canvasHeight = screenHeight + (caption?.height ?? 0)
+    let canvasHeight = band + screenHeight + (caption?.height ?? 0)
     let events = timeline(clip, frames: frames, options: options)
     guard !events.isEmpty else { return nil }
     started(canvasWidth)
@@ -300,8 +303,8 @@ public enum GIF {
     let peakPicture = options.peaks.flatMap { look in
       clip.hasPeaks
         ? PeakPicture(
-          width: canvasWidth, height: screenHeight, scale: scale, look: look, locale: options.locale,
-          timeZone: options.timeZone) : nil
+          width: canvasWidth, height: band + screenHeight, scale: scale, look: look, locale: options.locale,
+          timeZone: options.timeZone, above: band) : nil
     }
     var peaks:
       (state: PeakHold.State?, pixels: [UInt32]?, drawing: Int, washes: [Int: Double], leaving: [PeakPicture.Leaving]) =
@@ -327,14 +330,15 @@ public enum GIF {
     let labels = LabelMemory()  // a label stays where it was from one moment to the next, where it can
     // Where the window had them as the clip starts, its hold going on from the window's: the first picture as the screen
     // showed it, not laid out afresh (a hold captured afresh is another hold, and finds none of them).
-    if let window = clip.labels(at: clip.start) { labels.seed(window, scale: CGFloat(scale)) }
+    if let window = clip.labels(at: clip.start) { labels.seed(window, scale: CGFloat(scale), above: CGFloat(band)) }
     var shownPeaks: (pixels: [UInt32]?, drawing: Int, across: Int) = (nil, 0, canvasWidth)
     // Without a strip, the speed in the screen's top right corner, over everything.
     let corner = CaptionStrip.badgeCorner(on: frames.last?.snapshot())
     let badge =
       caption == nil
       ? options.speedMark.map {
-        CaptionStrip.badge($0, scale: scale, width: canvasWidth, right: corner.right * scale, top: corner.top * scale)
+        CaptionStrip.badge(
+          $0, scale: scale, width: canvasWidth, right: corner.right * scale, top: corner.top * scale + band)
       } : nil
     for (k, event) in events.enumerated() {
       if k % 16 == 0, stop() { return nil }
@@ -412,24 +416,25 @@ public enum GIF {
         drawnPeaks = (peaks.drawing, across, Self.cut(peaks.pixels, across: across, width: canvasWidth))
       }
 
-      // The rows that changed: the screen's, at the GIF's size, and the strip's under it.
+      // The rows that changed: the room above, the screen's at the GIF's size, and the strip's under it.
+      let picked = band + screenHeight
       var rows: Range<Int>?
       if let shown {
         rows = changedRows(shown, pixels, width: width, height: height)
-          .map { $0.lowerBound * scale..<$0.upperBound * scale }
+          .map { $0.lowerBound * scale + band..<$0.upperBound * scale + band }
       } else {
-        rows = 0..<screenHeight
+        rows = 0..<picked
       }
       if let strip {
         let stripHeight = strip.count / canvasWidth
         let changed =
           shownCaption.map { changedRows($0, strip, width: canvasWidth, height: stripHeight) } ?? 0..<stripHeight
-        if let changed { rows = rows.spanning(changed.lowerBound + screenHeight..<changed.upperBound + screenHeight) }
+        if let changed { rows = rows.spanning(changed.lowerBound + picked..<changed.upperBound + picked) }
       }
       if drawnPeaks.drawing != shownPeaks.drawing || drawnPeaks.across != shownPeaks.across {
-        let none = [UInt32](repeating: 0, count: canvasWidth * screenHeight)
+        let none = [UInt32](repeating: 0, count: canvasWidth * picked)
         if let changed = changedRows(
-          shownPeaks.pixels ?? none, drawnPeaks.pixels ?? none, width: canvasWidth, height: screenHeight)
+          shownPeaks.pixels ?? none, drawnPeaks.pixels ?? none, width: canvasWidth, height: picked)
         {
           rows = rows.spanning(changed)
         }
@@ -440,22 +445,30 @@ public enum GIF {
       var own = [UInt8](repeating: 0, count: canvasWidth * rows.count)
       var i = 0
       for y in rows {
-        if y < screenHeight, let over = drawnPeaks.pixels {
-          let row = (y / scale) * width
+        if y < band {
+          // The room above the screen: black, the labels there.
+          let top = y * canvasWidth
+          for x in 0..<canvasWidth {
+            let hold = drawnPeaks.pixels?[top + x] ?? 0
+            own[i] = palette.index(PeakPicture.shown(hold, over: PeakPicture.black))
+            i += 1
+          }
+        } else if y < picked, let over = drawnPeaks.pixels {
+          let row = ((y - band) / scale) * width
           let top = y * canvasWidth
           for x in 0..<canvasWidth {
             let hold = over[top + x]
             own[i] = palette.index(PeakPicture.shown(hold, over: pixels[row + x / scale]))
             i += 1
           }
-        } else if y < screenHeight {
-          let row = (y / scale) * width
+        } else if y < picked {
+          let row = ((y - band) / scale) * width
           for x in 0..<canvasWidth {
             own[i] = palette.index(pixels[row + x / scale])
             i += 1
           }
         } else if let strip {
-          let row = (y - screenHeight) * canvasWidth
+          let row = (y - picked) * canvasWidth
           for x in 0..<canvasWidth {
             own[i] = palette.index(strip[row + x])
             i += 1
@@ -485,22 +498,25 @@ public enum GIF {
   /// for a preview, or a screenshot.
   public static func still(
     _ screen: Snapshot, caption: Caption, options: GIFOptions, peaks: PeakHold.State? = nil,
-    labels: LabelMemory? = nil
+    labels: LabelMemory? = nil, above: Int = 0
   ) -> Snapshot {
     let scale = min(max(options.scale, 1), 4)
     let width = screen.width * scale
     var strip = CaptionStrip(width: width, scale: scale, options: options)
     let screenHeight = screen.height * scale
-    var pixels = [UInt32](repeating: 0, count: width * (screenHeight + (strip?.height ?? 0)))
+    // `above`: room for the labels above the screen, in its pixels, black (`LabelRoom`): with labels only.
+    let band = options.peaks?.readouts == .labels && peaks != nil ? max(0, above) * scale : 0
+    let picked = band + screenHeight
+    var pixels = [UInt32](repeating: PeakPicture.black, count: width * (picked + (strip?.height ?? 0)))
     for y in 0..<screenHeight {
       let row = (y / scale) * screen.width
-      for x in 0..<width { pixels[y * width + x] = screen.pixels[row + x / scale] }
+      for x in 0..<width { pixels[(y + band) * width + x] = screen.pixels[row + x / scale] }
     }
     let across = ScreenState.of(screen).peaksWidth(screen.width) * scale
     if let look = options.peaks, let peaks, across > 0 {
       let hold = PeakPicture(
-        width: width, height: screenHeight, scale: scale, look: look, locale: options.locale,
-        timeZone: options.timeZone)
+        width: width, height: picked, scale: scale, look: look, locale: options.locale, timeZone: options.timeZone,
+        above: band)
       // None over a keypad, and only the graph left of a menu, as the window draws it.
       let drawn = hold.pixels(for: peaks, memory: labels)
       for (i, pixel) in drawn.enumerated() where pixel != 0 && i % width < across {
@@ -508,12 +524,12 @@ public enum GIF {
       }
     }
     if let words = strip?.words(caption), let colors = strip?.pixels(for: words) {
-      for (i, color) in colors.enumerated() { pixels[screenHeight * width + i] = color }
+      for (i, color) in colors.enumerated() { pixels[picked * width + i] = color }
     }
     if strip == nil, let mark = options.speedMark {
       let corner = CaptionStrip.badgeCorner(on: screen)
-      CaptionStrip.badge(mark, scale: scale, width: width, right: corner.right * scale, top: corner.top * scale)
-        .cover(&pixels, rows: 0..<screenHeight, width: width) { $0 }
+      CaptionStrip.badge(mark, scale: scale, width: width, right: corner.right * scale, top: corner.top * scale + band)
+        .cover(&pixels, rows: 0..<picked, width: width) { $0 }
     }
     return Snapshot(width: width, height: pixels.count / width, pixels: pixels)
   }

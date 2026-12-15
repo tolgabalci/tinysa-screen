@@ -70,6 +70,7 @@ final class ScreenView: NSView {
     // A layout off the main thread is ready: drawn now.
     overlay.laidOutNow = { [weak self] in self?.peaksChanged() }
     overlay.labelsNoted = { [weak self] in self?.labelsNoted?($0) }
+    overlay.roomAtTop = { [weak self] in self?.noteRoom(pressed: $0, used: $1) }
     return overlay
   }()
   /// The labels as laid out each time they're drawn anew, in the screen's pixels (`PeakOverlay.labelsNoted`).
@@ -286,8 +287,9 @@ final class ScreenView: NSView {
     super.layout()
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    picture.frame = bounds
-    typed.frame = bounds
+    // The picture where it fits with the labels' room above it (`LabelRoom`).
+    picture.frame = pictureRect.rect
+    typed.frame = pictureRect.rect
     ink.frame = bounds
     for stroke in strokes { stroke.layer.path = path(stroke.points) }
     CATransaction.commit()
@@ -869,10 +871,58 @@ final class ScreenView: NSView {
 
   /// Where the picture is drawn in the view, and how many points a pixel of it takes.
   private var pictureRect: (rect: CGRect, scale: CGFloat) {
-    let scale = min(bounds.width / pictureSize.width, bounds.height / pictureSize.height)
-    let size = CGSize(width: pictureSize.width * scale, height: pictureSize.height * scale)
-    let origin = CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2)
-    return (CGRect(origin: origin, size: size), scale)
+    var wanted = labelRoom.wanted
+    #if DEBUG
+      // The showcase's pictures of each step (TINYSA_SCREEN_SHOWCASE_LABEL_ROOM=2): the room held at that step.
+      if let step = Self.roomStepShown { wanted = CGFloat(step) * LabelRoom.step }
+    #endif
+    return LabelRoom.place(pictureSize, in: bounds.size, wanted: wanted)
+  }
+  #if DEBUG
+    static let roomStepShown = ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE_LABEL_ROOM"].flatMap(Int.init)
+  #endif
+
+  /// The labels' room above the picture: the window's empty space there first, then more a step at a time where a
+  /// label would be drawn smaller for want of it (`LabelRoom`), never the analyzer's range.
+  private var labelRoom = LabelRoom()
+  /// How many times the labels' room changed the picture's place or size (the tests).
+  private(set) var labelRoomChanges = 0
+  /// How much room above the picture the window's labels take now, in the screen's pixels: a screenshot has as much.
+  private(set) var labelsAbove = 0
+  var labelRoomLevel: Int { labelRoom.level }
+  private var roomSince: Date?
+
+  /// After each layout of the labels (`PeakOverlay.roomAtTop`): more room at once for a label pressed for it, less
+  /// once a step's room has gone unused a while, on the peaks' clock.
+  private func noteRoom(pressed: Bool, used: CGFloat) {
+    labelsAbove = Int(used.rounded(.up))
+    guard PeakOverlay.roomAbove else { return }
+    let since = peakState?.since
+    if since != roomSince {
+      roomSince = since
+      if labelRoom.level > 0 {
+        labelRoom.reset()
+        roomChanged()
+        return
+      }
+    }
+    let lower = LabelRoom.above(pictureSize, in: bounds.size, wanted: max(0, labelRoom.wanted - LabelRoom.step))
+    let now = Date(timeIntervalSinceReferenceDate: peaks.clock())
+    let level = labelRoom.level
+    guard labelRoom.laidOut(pressed: pressed, used: used, lower: lower, at: now) else { return }
+    LabelFlight.log.notice(
+      "\(level < self.labelRoom.level ? "more" : "less", privacy: .public) room for the labels above the picture: step \(self.labelRoom.level, privacy: .public) of \(LabelRoom.steps, privacy: .public)")
+    roomChanged()
+  }
+
+  private func roomChanged() {
+    labelRoomChanges += 1
+    // Laid out again with the picture where it goes now, after this drawing.
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      self.needsLayout = true
+      self.layoutSubtreeIfNeeded()
+    }
   }
 
   /// Where the picture is in the view: the rest of the view is the empty space around it.
@@ -961,9 +1011,10 @@ final class ScreenView: NSView {
   /// Worked out again only when the pointer's pixel, ⌘ or the held peaks changed (`labelsShown`); nil off the picture
   /// (short of the window's resize band, where AppKit's cursor rects decide), with clicks off, or with a tool on.
   func labelCursor(at point: NSPoint, command: Bool) -> NSCursor? {
-    guard tool == .none, controllable, pointerRect.contains(point), let clickLabels else { return nil }
-    // On a label's box: its peak, as a click there is.
+    guard tool == .none, controllable, let clickLabels else { return nil }
+    // On a label's box: its peak, as a click there is, above the picture too.
     drawPeaksNow()  // the labels where they're drawn
+    guard pointerRect.contains(point) || peaks.peak(at: point) != nil else { return nil }
     guard let at = peaks.peak(at: point).map({ (x: $0.column, y: $0.row) }) ?? pixel(atPoint: point) else { return nil }
     let key = LabelCursorKey(x: at.x, y: at.y, command: command, shown: labelsShown)
     if key != labelCursorKey {
@@ -1368,7 +1419,15 @@ final class ScreenView: NSView {
       return
     }
     // Off the picture, with clicks on or off: the window's drag (a right-click or a Control-click there does nothing).
-    if !long, pixel(at: event) == nil { return holdOffPicture(event, activating: false) }
+    // On a label in the room above the picture: a click on its peak, as on a label over the picture, never a tap.
+    if !long, pixel(at: event) == nil {
+      drawPeaksNow()  // the labels where they're drawn
+      if let peak = peaks.peak(at: point) {
+        pressNumber += 1
+        return hold(event, x: peak.column, y: peak.row, asking: false, answerDue: false, untappable: true)
+      }
+      return holdOffPicture(event, activating: false)
+    }
     guard controllable, let p = pixel(at: event) else {
       Self.log.notice("press: not on the picture, or clicks off (controllable \(self.controllable, privacy: .public))")
       // Clicks off: a drag on the picture moves the window, and a click says why it doesn't tap.

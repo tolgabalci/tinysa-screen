@@ -228,7 +228,9 @@ struct RecordingEditor: View {
   /// click plays or pauses.
   private var preview: some View {
     GeometryReader { area in
-      let rows = screen.height + captionRows
+      // The room the window's labels took above the picture in the part kept, as the GIF has it (`Clip.labelRoom`).
+      let room = options.peaks?.readouts == .labels ? model.clip.labelRoom(from: model.trim.start, to: model.trim.end) : 0
+      let rows = screen.height + room + captionRows
       let fit = min(area.size.width / CGFloat(screen.width), area.size.height / CGFloat(rows))
       let shown = Self.crisp(fit, displayScale: displayScale)
       let exact = shown * displayScale
@@ -242,7 +244,7 @@ struct RecordingEditor: View {
       let image = stills.image(
         of: model.clip.frame(at: moment), caption: caption, options: still,
         peaks: still.peaks == nil ? nil : (model.heldPeaks ?? (freshWanted ? nil : model.clip))?.peaks(at: moment),
-        playing: model.isPlaying, dragging: model.isDragging, window: model.clip.labels(at: moment))
+        playing: model.isPlaying, dragging: model.isDragging, window: model.clip.labels(at: moment), above: room)
       let width = CGFloat(screen.width) * shown
       let height = CGFloat(rows) * shown
       // On whole display pixels, so a picture shown at its own pixels isn't blurred by half a pixel.
@@ -708,8 +710,9 @@ struct RecordingEditor: View {
       at: moment, from: model.trim.start, to: model.trim.end, window: max(1, options.stepOfRecording),
       ended: model.pausing && options.pauseAtEnd > 1 || model.playedThrough && model.playhead >= model.trim.end)
     let peaks = options.peaks == nil ? nil : (model.heldPeaks ?? (fresh ? nil : model.clip))?.peaks(at: moment)
+    let above = options.peaks?.readouts == .labels ? model.clip.labelRoom(from: model.trim.start, to: model.trim.end) : 0
     return model.clip.frame(at: moment)?.snapshot().map {
-      GIF.still($0, caption: caption, options: options, peaks: peaks)
+      GIF.still($0, caption: caption, options: options, peaks: peaks, above: above)
     }
   }
 
@@ -1623,7 +1626,11 @@ enum TimeText {
 /// shows or the choices change.
 @MainActor
 final class StillCache: ObservableObject {
-  private var key: (frame: Date, words: Caption, options: GIFOptions, peaks: PeakHold.State?, playing: Bool, dragging: Bool)?
+  private var key:
+    (
+      frame: Date, words: Caption, options: GIFOptions, peaks: PeakHold.State?, playing: Bool, dragging: Bool,
+      above: Int
+    )?
   /// Where the labels went in the frame shown before, carried to the next while playing or stepping on, as the GIF
   /// saved carries them; a scrub or a jump elsewhere starts afresh.
   private var labels = LabelMemory()
@@ -1643,22 +1650,23 @@ final class StillCache: ObservableObject {
   /// window had them then (`window`), where the preview's hold goes on from the window's.
   func image(
     of frame: RecordedFrame?, caption: Caption, options: GIFOptions, peaks: PeakHold.State?, playing: Bool = false,
-    dragging: Bool = false, window: LabelPlaces? = nil
+    dragging: Bool = false, window: LabelPlaces? = nil, above: Int = 0
   ) -> CGImage? {
     guard let frame else { return nil }
     // The same words make the same picture: the clock to the second, the count, the ink, the end.
     var words = caption
     words.clock = Date(timeIntervalSinceReferenceDate: caption.clock.timeIntervalSinceReferenceDate.rounded(.down))
     if key?.frame != frame.time || key?.words != words || key?.options != options || key?.peaks != peaks
-      || key?.playing != playing || key?.dragging != dragging
+      || key?.playing != playing || key?.dragging != dragging || key?.above != above
     {
-      key = (frame.time, words, options, peaks, playing, dragging)
+      key = (frame.time, words, options, peaks, playing, dragging, above)
       // The frame after the one shown (playing, or a step on): the labels go on from where they were. Otherwise, as
       // a scrub or a drag, they start afresh.
       let next = shownBefore.map { frame.time >= $0 && frame.time.timeIntervalSince($0) <= 2 } ?? false
       if !next || dragging {
         labels = LabelMemory()
-        if let window { labels.seed(window, scale: CGFloat(min(max(options.scale, 1), 4))) }
+        let scale = min(max(options.scale, 1), 4)
+        if let window { labels.seed(window, scale: CGFloat(scale), above: CGFloat(above * scale)) }
       }
       shownBefore = frame.time
       #if DEBUG
@@ -1666,7 +1674,9 @@ final class StillCache: ObservableObject {
       #endif
       let labels = labels
       let make: @Sendable () -> CGImage? = {
-        frame.snapshot().flatMap { GIF.still($0, caption: caption, options: options, peaks: peaks, labels: labels).image() }
+        frame.snapshot().flatMap {
+          GIF.still($0, caption: caption, options: options, peaks: peaks, labels: labels, above: above).image()
+        }
       }
       if Self.inline {
         image = make()

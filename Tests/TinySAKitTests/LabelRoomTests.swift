@@ -1,0 +1,59 @@
+import CoreGraphics
+import XCTest
+
+@testable import TinySAKit
+
+/// Room for the labels above the analyzer's picture, in the app's own drawing (`LabelRoom`): the window's empty space
+/// first, as it is; then the picture slid down into the room below it, unscaled; then scaled down a step at a time.
+/// More at once, less only once a step's room has gone unused a while.
+final class LabelRoomTests: XCTestCase {
+  let picture = CGSize(width: 480, height: 320)
+
+  func testThePictureStaysAsItFitsWhereTheRoomAboveItIsEnough() {
+    // 260 points spare, 130 above it centred: 30 of the screen's pixels at 2 points each want 60.
+    let (rect, scale) = LabelRoom.place(picture, in: CGSize(width: 960, height: 900), wanted: 30)
+    XCTAssertEqual(scale, 2)
+    XCTAssertEqual(rect, CGRect(x: 0, y: 130, width: 960, height: 640))
+    XCTAssertEqual(LabelRoom.place(picture, in: CGSize(width: 960, height: 900), wanted: 0).rect, rect)
+  }
+
+  func testThePictureSlidesDownUnscaledIntoTheRoomBelowIt() {
+    // 80 points spare, 40 above it centred: 60 wanted, the picture slid down 20, its size as it was.
+    let (rect, scale) = LabelRoom.place(picture, in: CGSize(width: 960, height: 720), wanted: 30)
+    XCTAssertEqual(scale, 2)
+    XCTAssertEqual(rect, CGRect(x: 0, y: 20, width: 960, height: 640))
+    XCTAssertEqual(LabelRoom.above(picture, in: CGSize(width: 960, height: 720), wanted: 30), 30, accuracy: 0.001)
+  }
+
+  func testThePictureShrinksForMoreRoomThanTheWindowHas() {
+    let area = CGSize(width: 960, height: 640)
+    let (rect, scale) = LabelRoom.place(picture, in: area, wanted: 60)
+    XCTAssertEqual(scale, 640.0 / 380, accuracy: 0.0001)
+    XCTAssertEqual(rect.minY, 0, "at the bottom")
+    XCTAssertEqual(rect.midX, 480, accuracy: 0.001, "centred across")
+    XCTAssertEqual(LabelRoom.above(picture, in: area, wanted: 60), 60, accuracy: 0.001)
+  }
+
+  func testMoreRoomComesAtOnceAndGoesOnlyOnceUnused() {
+    var room = LabelRoom()
+    let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    XCTAssertFalse(room.laidOut(pressed: false, used: 0, lower: 0, at: t0), "none asked, none wanted")
+    XCTAssertTrue(room.laidOut(pressed: true, used: 0, lower: 0, at: t0))
+    XCTAssertEqual(room.level, 1)
+    XCTAssertTrue(room.laidOut(pressed: true, used: 20, lower: 0, at: t0))
+    XCTAssertTrue(room.laidOut(pressed: true, used: 50, lower: 30, at: t0))
+    XCTAssertFalse(room.laidOut(pressed: true, used: 80, lower: 60, at: t0), "three steps at most")
+    XCTAssertEqual(room.level, LabelRoom.steps)
+    // The labels use what the step below gives: the step goes once that's held for `unusedFor`.
+    XCTAssertFalse(room.laidOut(pressed: false, used: 50, lower: 60, at: t0.addingTimeInterval(1)))
+    XCTAssertFalse(room.laidOut(pressed: false, used: 50, lower: 60, at: t0.addingTimeInterval(20)))
+    // Used again meanwhile: the wait starts over.
+    XCTAssertFalse(room.laidOut(pressed: false, used: 70, lower: 60, at: t0.addingTimeInterval(25)))
+    XCTAssertFalse(room.laidOut(pressed: false, used: 50, lower: 60, at: t0.addingTimeInterval(26)))
+    XCTAssertFalse(room.laidOut(pressed: false, used: 50, lower: 60, at: t0.addingTimeInterval(50)))
+    XCTAssertTrue(room.laidOut(pressed: false, used: 50, lower: 60, at: t0.addingTimeInterval(56.5)))
+    XCTAssertEqual(room.level, LabelRoom.steps - 1)
+    room.reset()
+    XCTAssertEqual(room.level, 0)
+  }
+}

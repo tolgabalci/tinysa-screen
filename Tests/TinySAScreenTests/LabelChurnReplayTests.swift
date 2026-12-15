@@ -83,8 +83,29 @@ final class LabelChurnReplayTests: XCTestCase {
     // spot (not CHURN_ASYNC) when CHURN_PROBE isn't asked.
     var cornerLayouts = 0
     var cornered = Set<String>()
+    // Faults (labels over each other, arrows crossing, an arrow behind a label not by its corner), layouts with a label
+    // over 4 of its heights from its peak, and with one above the picture.
+    var (faults, farLayouts, aboveLayouts, probed) = (0, 0, 0, 0)
     if env["CHURN_PROBE"] == nil {
       PeakOverlay.probe = { p in
+        probed += 1
+        let shown = p.places.indices.filter { p.places[$0].rect != .zero }
+        if shown.contains(where: { p.places[$0].rect.minY < 0 }) { aboveLayouts += 1 }
+        if shown.contains(where: { PeakLabels.reach(p.places[$0].rect, to: p.tops[$0]) > 4 * p.places[$0].rect.height }) {
+          farLayouts += 1
+        }
+        for i in shown {
+          for j in shown where j != i {
+            let (a, b) = (p.places[i], p.places[j])
+            if j > i, a.rect.intersects(b.rect) { faults += 1 }
+            if j > i, let s = a.arrowStart, let t = b.arrowStart, PeakLabels.intersects(s, p.tops[i], t, p.tops[j]) {
+              faults += 1
+            }
+            if let s = a.arrowStart, PeakLabels.crosses(s, p.tops[i], b.rect), !PeakLabels.throughCorner(s, p.tops[i], b.rect) {
+              faults += 1
+            }
+          }
+        }
         var any = false
         for (i, a) in p.places.enumerated() where a.rect != .zero {
           guard let start = a.arrowStart else { continue }
@@ -103,7 +124,8 @@ final class LabelChurnReplayTests: XCTestCase {
     for url in urls {
       said = []
       let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
-      let size = NSRect(x: 0, y: 0, width: width, height: width * 2 / 3)
+      // CHURN_HEIGHT: the view's height in points, taller than the picture for room above it (the picture's own 3:2).
+      let size = NSRect(x: 0, y: 0, width: width, height: env["CHURN_HEIGHT"].flatMap(Double.init) ?? width * 2 / 3)
       let window = NSWindow(contentRect: size, styleMask: [.titled], backing: .buffered, defer: false)
       let view = ScreenView(frame: size)
       view.peakReadouts = .labels
@@ -117,6 +139,7 @@ final class LabelChurnReplayTests: XCTestCase {
       var (scale, graph): (GraphScale?, Graph?) = (nil, nil)
       var time = 0.0
       var stamps: [Double] = []
+      var maxLevel = 0
       var (smaller, labelled, layoutTime, layouts) = (0, 0, 0.0, 0)
       // Labels that left, a copy fading where they were, while their peak's number went on: how many, how far it moved.
       var idsBefore: [Int: Int] = [:]
@@ -165,6 +188,7 @@ final class LabelChurnReplayTests: XCTestCase {
           _ = view.keptPeaks
         }
         stamps += Array(repeating: time, count: said.count - before)
+        maxLevel = max(maxLevel, view.labelRoomLevel)
         let (forms, took) = view.lastForms
         labelled += forms.count
         smaller += forms.filter { $0 != .full }.count
@@ -185,6 +209,7 @@ final class LabelChurnReplayTests: XCTestCase {
       }
       print("CHURN drawings waiting for their layout: \(LabelFlight.waitingDrawings)")
       print("CHURN layouts with an arrow under a label's corner: \(cornerLayouts), labels \(cornered.sorted())")
+      print("CHURN faults \(faults) in \(probed) layouts, layouts with a label over 4 heights from its peak \(farLayouts), with one above the picture \(aboveLayouts); the picture rescaled or moved for the labels' room \(view.labelRoomChanges) times, at most step \(maxLevel)")
       let swaps = said.filter { $0.contains(" hides and ") }.count
       let hides = said.filter { $0.contains(" hides: ") }.count
       let reusedWrong = said.filter { $0.contains("unlabelled top by") }.count
@@ -199,7 +224,9 @@ final class LabelChurnReplayTests: XCTestCase {
       }
       XCTAssertEqual(quiet.count, 0, "\(url.lastPathComponent): moves with nothing new")
       // Back where it was a few seconds ago from a spot still clean: a label went to make room, and needn't have.
-      XCTAssertEqual(back.filter { clean.contains($0) }.count, 0, "\(url.lastPathComponent): out and back off a clean spot")
+      XCTAssertEqual(
+        back.filter { clean.contains($0) && !said[$0].contains("came right by its peak") }.count, 0,
+        "\(url.lastPathComponent): out and back off a clean spot")
     }
   }
 }

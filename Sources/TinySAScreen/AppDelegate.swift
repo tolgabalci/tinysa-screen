@@ -5640,7 +5640,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let state = peakHold.state, let screen = Snapshot(image)
     else { return image }
     let options = GIFOptions(scale: 2, showsDate: false, showsTime: false, peaks: Preferences.peakLook)
-    return GIF.still(screen, caption: Caption(clock: Date()), options: options, peaks: state).image() ?? image
+    // With the room above the picture the window's labels take now.
+    return GIF.still(screen, caption: Caption(clock: Date()), options: options, peaks: state, above: view.labelsAbove)
+      .image() ?? image
   }
 
   @objc func saveScreenshot(_ sender: Any?) {

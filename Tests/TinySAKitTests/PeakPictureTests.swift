@@ -1020,6 +1020,41 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertLessThan(took, shared ? 1.0 : 0.25)
   }
 
+  /// A GIF is as tall as the most room above the picture the window's labels took in the part it covers, black there,
+  /// its labels laid out with that room (`LabelRoom`); none taken, the picture's own height. A screenshot's room is
+  /// the window's at that moment.
+  func testAGIFIsAsTallAsTheRoomTheWindowsLabelsTook() throws {
+    // Peaks near the top: room above them is what the labels want.
+    let state = try held([(screen(peaks: [(100, 6), (300, 8), (420, 5)]), 0)])
+    let recorder = FrameRecorder()
+    recorder.notePeaks(state, at: start)
+    let id = recorder.begin(at: start)
+    recorder.add(screen(peaks: [(100, 6), (300, 8), (420, 5)]), at: start)
+    recorder.add(screen(peaks: [(100, 6), (300, 8), (420, 5)]), at: start.addingTimeInterval(1))
+    var clip = try XCTUnwrap(recorder.end(id, at: start.addingTimeInterval(2)))
+    XCTAssertTrue(clip.hasPeaks)
+    let options = GIFOptions(scale: 2, peaks: PeakLook(readouts: .labels), locale: us, timeZone: utc)
+    let plain = try XCTUnwrap(GIF.make(clip, options: options))
+    clip.labelPlaces = [
+      LabelPlaces(
+        time: start, since: state.since, graph: state.graph,
+        boxes: [1: CGRect(x: 80, y: -25, width: 40, height: 24)], columns: [1: 100])
+    ]
+    XCTAssertEqual(clip.labelRoom(), 25)
+    let roomy = try XCTUnwrap(GIF.make(clip, options: options))
+    XCTAssertEqual(roomy.height - plain.height, 50, "25 of the screen's pixels at twice its size")
+    XCTAssertEqual(roomy.width, plain.width)
+    // The same in a still, as a screenshot or the editor's preview draws it, with labels in the room above.
+    let still = GIF.still(
+      screen(peaks: [(100, 6), (300, 8), (420, 5)]), caption: Caption(clock: start), options: options, peaks: state,
+      above: 25)
+    let flat = GIF.still(
+      screen(peaks: [(100, 6), (300, 8), (420, 5)]), caption: Caption(clock: start), options: options, peaks: state)
+    XCTAssertEqual(still.height - flat.height, 50)
+    let band = still.pixels.prefix(50 * still.width)
+    XCTAssertTrue(band.contains { $0 != PeakPicture.black }, "labels drawn in the room above")
+  }
+
   /// The recorder keeps the hold as it was when nothing recorded, so a recording knows it from its start.
   func testARecordingKnowsTheHoldFromItsStart() throws {
     let state = try held([(screen(peaks: [(100, 120)]), 0)])

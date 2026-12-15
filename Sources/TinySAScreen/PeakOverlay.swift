@@ -565,9 +565,25 @@ final class PeakOverlay {
           return CGSize(width: size.width + 2 * padding, height: size.height + 2 * padding)
         }
       }
+      // The window's room above the picture, empty there: labels go up there as they go higher in the graph.
+      // As much as the labels' room may ask for, at most: a tall window's empty space isn't searched all the way up.
+      let above =
+        Self.roomAbove
+        ? min(max(0, layer.bounds.maxY - rect.maxY), CGFloat(LabelRoom.steps + 1) * LabelRoom.step * scale) : 0
+      // The picture scaled (the window resized, or the labels' room made): the labels where they were on it, not
+      // laid out afresh, and no move of theirs.
+      if let was = labelScale, was != scale, was > 0 { labelMemory.rescale(by: scale / was) }
+      labelScale = scale
       let (tops, places, chosen, gone) = place(
-        sizes, forms, for: state, scale: scale, gap: PeakLabels.labelGap, memory: labelMemory, taken: taken)
+        sizes, forms, for: state, scale: scale, gap: PeakLabels.labelGap, memory: labelMemory, taken: taken,
+        above: above)
       if !lastLayout.cached, let noted = labelMemory.places(scale: scale, at: Date()) { labelsNoted?(noted) }
+      if !lastLayout.cached {
+        // How much of the room above the picture the labels take, in the screen's pixels, and whether one is drawn
+        // smaller for want of room at the top: the window makes more (`LabelRoom`).
+        let highest = places.filter { $0.rect != .zero }.map(\.rect.minY).min() ?? 0
+        roomAtTop?(!pressedAtTop.isEmpty, max(0, -highest) / scale)
+      }
       // A label leaving that left a new label no spot even at its smallest gives way, as one over a top does: it
       // fades out quickly, its peak gone from the line at once.
       if !gone.isEmpty {
@@ -590,7 +606,7 @@ final class PeakOverlay {
       #endif
       flight.drew(
         state, places: places, forms: chosen, words: words, dim: newLabels.waitingNumbers, leaving: taken.count,
-        layout: lastLayout)
+        layout: lastLayout, scale: scale)
       // Labels leaving, beneath the others, the layout not counting them (`Ghost`).
       drawGhosts(font: font, padding: padding, scale: scale, contentsScale: contentsScale)
       let before = drawn
@@ -716,11 +732,11 @@ final class PeakOverlay {
   /// that comes back for things since changed is where the next one starts from, and only the newest waits its turn.
   private func place(
     _ sizes: [[CGSize]], _ forms: [PeakLabels.Form], for state: PeakHold.State, scale: CGFloat, gap: Int,
-    memory: LabelMemory, taken: [PeakLabels.Taken] = []
+    memory: LabelMemory, taken: [PeakLabels.Taken] = [], above: CGFloat = 0
   ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>) {
     // The same as last time (a wash or a fade begun, the pointer over a row): the layout as it was, not worked out again.
     let key = PlaceKey(
-      state: state, sizes: sizes, forms: forms, scale: scale, gap: gap, flatLine: PeakHold.flatLine,
+      state: state, sizes: sizes, forms: forms, scale: scale, gap: gap, above: above, flatLine: PeakHold.flatLine,
       taken: taken.map { PlaceKey.Spot(rect: $0.rect, from: $0.arrow?.from, to: $0.arrow?.to, line: $0.line) })
     let id = ObjectIdentifier(memory)
     if let last = laidOut[id], last.key == key {
@@ -729,7 +745,8 @@ final class PeakOverlay {
     }
     let asked = CACurrentMediaTime()
     if Self.inline {
-      let out = Self.layOut(sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken)
+      let out = Self.layOut(
+        sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken, above: above)
       lastLayout = LabelFlight.Layout(
         fresh: out.fresh, far: out.far, left: out.left, why: out.why, seconds: CACurrentMediaTime() - asked)
       if memory === labelMemory { notePressed(out.pressed) }
@@ -738,7 +755,7 @@ final class PeakOverlay {
       return out.result
     }
     lay(key, id: id, asked: asked) {
-      Self.layOut(sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken)
+      Self.layOut(sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken, above: above)
     }
     lastLayout = LabelFlight.Layout(cached: true, waiting: true)
     return Self.asItWas(sizes, forms, for: state, scale: scale, gap: gap, memory: memory)
@@ -841,6 +858,16 @@ final class PeakOverlay {
     flight.pressedAtTop(pressed, in: state)
   }
 
+  /// Whether labels take room above the picture (`LabelRoom`): off only for a replay's comparison (LABELS_NO_ROOM).
+  nonisolated(unsafe) static var roomAbove = ProcessInfo.processInfo.environment["LABELS_NO_ROOM"] == nil
+
+  /// The scale the labels were last laid out at.
+  private var labelScale: CGFloat?
+
+  /// After each layout of the labels: whether one is drawn smaller for want of room at the top, and how much of the
+  /// room above the picture they take, in the screen's pixels (`ScreenView`'s `LabelRoom`).
+  var roomAtTop: ((_ pressed: Bool, _ used: CGFloat) -> Void)?
+
   /// Called as a layout off the main thread is ready: the peaks drawn again (`ScreenView`).
   var laidOutNow: (() -> Void)?
   /// The labels as each new layout drew them, in the screen's pixels: a GIF or the editor's preview of that moment
@@ -865,6 +892,7 @@ final class PeakOverlay {
     var forms: [PeakLabels.Form]
     var scale: CGFloat
     var gap: Int
+    var above: CGFloat
     var flatLine: Bool
     var taken: [Spot]
   }
@@ -883,15 +911,11 @@ final class PeakOverlay {
 
   nonisolated private static func layOut(
     _ sizes: [[CGSize]], _ forms: [PeakLabels.Form], for state: PeakHold.State, scale: CGFloat, gap: Int,
-    memory: LabelMemory, taken: [PeakLabels.Taken]
+    memory: LabelMemory, taken: [PeakLabels.Taken], above: CGFloat = 0
   ) -> Laid {
     let tops = state.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
-    // Inside the graph, a few pixels clear of the left panel's words, whose lines run up to the graph.
-    let inset = CGFloat(PeakLabels.panelClearance)
-    let graph = CGRect(
-      x: (CGFloat(state.graph.left) + inset) * scale, y: CGFloat(state.graph.top) * scale,
-      width: (CGFloat(state.graph.right - state.graph.left) - inset) * scale,
-      height: CGFloat(state.graph.bottom - state.graph.top) * scale)
+    // Inside the graph, a few pixels clear of the left panel's words, and the window's room above the picture.
+    let graph = PeakLabels.bounds(state.graph, scale: scale, above: above)
     let words = state.words.map {
       CGRect(x: CGFloat($0.x) * scale, y: CGFloat($0.y) * scale, width: CGFloat($0.width) * scale,
         height: CGFloat($0.height) * scale)
@@ -954,7 +978,9 @@ final class PeakOverlay {
       let broken = PeakLabels.refusals(
         k, rect: was, tops: tops, places: places, names: names, taken: taken, within: graph, words: words,
         trace: trace, others: others, gap: CGFloat(gap) * scale)
-      left[state.peaks[k].number] = broken.isEmpty ? "clean" : broken.joined(separator: ", ")
+      // Right by its peak now, with no arrow, from a spot with one: the one move a label makes from a clean spot.
+      let home = places[k].arrowStart == nil && broken.isEmpty
+      left[state.peaks[k].number] = home ? "home" : broken.isEmpty ? "clean" : broken.joined(separator: ", ")
     }
     if forms.count > 1 {
       let g = CGFloat(gap) * scale

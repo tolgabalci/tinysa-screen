@@ -47,6 +47,8 @@ final class LabelFlight {
     var leaving: Int
     var labels: [Int: Label]
     var time: Date
+    /// Points to the screen's pixel: the picture scaled, nothing moved on it.
+    var points: CGFloat
   }
 
   private var last: Inputs?
@@ -91,7 +93,7 @@ final class LabelFlight {
   /// how many labels leaving the layout kept clear of.
   func drew(
     _ state: PeakHold.State, places: [PeakLabels.Place], forms: [PeakLabels.Form], words: [String], dim: Set<Int>,
-    leaving: Int, layout: Layout, now: Date = LabelFlight.now()
+    leaving: Int, layout: Layout, scale: CGFloat = 1, now: Date = LabelFlight.now()
   ) {
     if since != state.since {
       since = state.since
@@ -111,7 +113,7 @@ final class LabelFlight {
     #endif
     let inputs = Inputs(
       scale: state.scale, graph: (state.graph.left, state.graph.right, state.graph.top, state.graph.bottom),
-      words: Set(state.words), leaving: leaving, labels: labels, time: now)
+      words: Set(state.words), leaving: leaving, labels: labels, time: now, points: scale)
     #if DEBUG
       if let trace {
         let items = state.peaks.indices.compactMap { k -> String? in
@@ -133,6 +135,8 @@ final class LabelFlight {
     // drawing laid out, as the layout's drawing comes (said against the waiting one, it read "nothing else changed").
     defer { if !layout.waiting || Self.againstWaiting { last = inputs } }
     guard let last, !layout.cached else { return }
+    // The picture scaled (the window resized, the labels' room): a label at another place in points isn't a move.
+    guard last.points == scale else { return }
     let changed = Self.changes(from: last, to: inputs, layout: layout)
     // A number goes to another peak when its peak goes and a new one comes: that's a label hiding and another
     // showing, not a move (as `PeakHold` keeps a number on a peak within a fiftieth of the graph's width).
@@ -165,7 +169,10 @@ final class LabelFlight {
       if before.form != label.form { why += "; form \(before.form) → \(label.form)" }
       if before.dim != label.dim { why += label.dim ? "; now waiting for its sound" : "; its sound played" }
       if let spot = layout.left[number] {
-        why += spot == "clean" ? "; the spot it left was still clean" : "; the spot it left: \(spot)"
+        why +=
+          spot == "home"
+          ? "; the spot it left was still clean, and it came right by its peak"
+          : spot == "clean" ? "; the spot it left was still clean" : "; the spot it left: \(spot)"
       }
       if let refused = layout.far[number] { why += "; by its peak, \(refused)" }
       if layout.fresh.contains(number) {

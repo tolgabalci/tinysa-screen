@@ -139,7 +139,7 @@ Whoever runs the tests may be using the Mac and its tinySA at the same time.
   `TINYSA_SCREEN_SHOWCASE_NO_LINK` leaves out Last recording, `TINYSA_SCREEN_SHOWCASE_GLOW=20` pictures its glow
   20 times a second into `glow/` (`TINYSA_SCREEN_SHOWCASE_GLOW_HOLD=1` holds it at a level on the screen), `TINYSA_SCREEN_SHOWCASE_RECORDING=1` has the toolbar's width sweep show Record as while recording (Stop 0:19, red),
   `TINYSA_SCREEN_SHOWCASE_PAUSED` shows the
-  peaks as paused, `TINYSA_SCREEN_SHOWCASE_WASH=0.8` draws every label as new that many seconds ago, its wash then, `TINYSA_SCREEN_SHOWCASE_MARKERS=3` rings the first three of the tinySA's markers a picture shows, `TINYSA_SCREEN_SHOWCASE_HIGHLIGHT=3,4` highlights the side list's first three rows with the pointer
+  peaks as paused, `TINYSA_SCREEN_SHOWCASE_WASH=0.8` draws every label as new that many seconds ago, its wash then, `TINYSA_SCREEN_SHOWCASE_LABEL_ROOM=2` holds the labels' room above the picture at that step (`LabelRoom`), `TINYSA_SCREEN_SHOWCASE_MARKERS=3` rings the first three of the tinySA's markers a picture shows, `TINYSA_SCREEN_SHOWCASE_HIGHLIGHT=3,4` highlights the side list's first three rows with the pointer
   over the fifth, their peaks circled, and `TINYSA_SCREEN_SHOWCASE_LOOK=light` draws the window in the light
   appearance.
 - To look at the frost or the glass, `TINYSA_SCREEN_SHOWCASE_ON_SCREEN=<seconds>` puts the showcase's window on the
@@ -331,6 +331,11 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   labels' fingerprint goes by, so the hold tells whether the labels changed by what the menu leaves in sight
   (`Graph.sidePrint`). The hold is drawn up to the menu's edge (`PeakHold.menuEdge`, 80 pixels from the right on
   every model) and never over it, nothing moved. Don't hide or move labels for a menu.
+- **Room for labels is the app's to make.** Labels never change the analyzer's settings. The window's empty space
+  above the picture is theirs, as higher spots with an arrow; where a label would still be smaller for want of room at
+  the top, the picture slides down, then shrinks a step at a time, three at most, and grows back once a step's room has
+  gone unused a while (`LabelRoom`). A GIF is as tall as the most room the window's labels took in it, a screenshot as
+  the room they take then.
 - **Settings never clear the hold.** Another Peak hold time or Number of peaks keeps what's held (`PeakHold.window`,
   `peakCount`). Only Clear Peaks, another span, another unit or the Peaks choice start it over.
 - **A GIF lets go when the window did.** A level is let go a hold time after it was last reached. A hold begun
