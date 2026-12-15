@@ -41,9 +41,31 @@ final class QuitWait: NSObject {
       button.target = self
       button.action = #selector(quitNowClicked)
       alert.layout()
-      alert.window.center()
+      // Over the main window, on its screen, hidden or not: `center()` puts it on the main screen, which with a second
+      // display may be another than the one the window is on.
+      if let window {
+        let size = alert.window.frame.size
+        let screens = NSScreen.screens.map(\.visibleFrame)
+        alert.window.setFrameOrigin(Self.origin(of: size, over: window.frame, screens: screens))
+      } else {
+        alert.window.center()
+      }
       alert.window.makeKeyAndOrderFront(nil)
     }
+  }
+
+  /// Where a window of `size` goes over `frame` (the main window's): centred on it a third of the way down, as an
+  /// alert sits, inside the visible part of the screen it's most on (of `screens`).
+  nonisolated static func origin(of size: NSSize, over frame: NSRect, screens: [NSRect]) -> NSPoint {
+    let area = { (screen: NSRect) -> Double in
+      let part = screen.intersection(frame)
+      return part.isNull ? 0 : Double(part.width) * Double(part.height)
+    }
+    let screen = screens.max { area($0) < area($1) }.flatMap { area($0) > 0 ? $0 : nil } ?? screens.first ?? frame
+    var origin = NSPoint(x: frame.midX - size.width / 2, y: frame.maxY - frame.height / 3 - size.height / 2)
+    origin.x = min(max(origin.x, screen.minX), max(screen.minX, screen.maxX - size.width))
+    origin.y = min(max(origin.y, screen.minY), max(screen.minY, screen.maxY - size.height))
+    return origin
   }
 
   @objc private func quitNowClicked(_ sender: Any?) { chooseQuitNow() }

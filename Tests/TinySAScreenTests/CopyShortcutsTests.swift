@@ -124,3 +124,21 @@ final class CopyShortcutsTests: XCTestCase {
     XCTAssertEqual(RecordingEditor.frameCopied, "Frame copied.")
   }
 }
+
+/// Where "Saving before quitting" shows when it can't be a sheet (the app hidden, the window closing): over the main
+/// window, on its screen. Up to build 907 it was centred on the main screen, the built-in display, with the window on
+/// a second display.
+final class QuitWaitPlaceTests: XCTestCase {
+  func testItShowsOverTheWindowOnItsScreen() {
+    let builtIn = NSRect(x: 0, y: 0, width: 1512, height: 944)
+    let dell = NSRect(x: 1512, y: -200, width: 2560, height: 1415)
+    let window = NSRect(x: 2000, y: 100, width: 900, height: 600)
+    let origin = QuitWait.origin(of: NSSize(width: 420, height: 160), over: window, screens: [builtIn, dell])
+    XCTAssertTrue(dell.contains(NSRect(origin: origin, size: NSSize(width: 420, height: 160))), "on the Dell")
+    XCTAssertEqual(Double(origin.x), 2240, accuracy: 0.5, "centred on the window")
+    // A window half off its screen: the alert kept inside the screen it's most on.
+    let edge = NSRect(x: 3700, y: 100, width: 900, height: 600)
+    let kept = QuitWait.origin(of: NSSize(width: 420, height: 160), over: edge, screens: [builtIn, dell])
+    XCTAssertEqual(Double(kept.x), Double(dell.maxX) - 420, accuracy: 0.5)
+  }
+}
