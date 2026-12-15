@@ -1,3 +1,4 @@
+import os
 import AppKit
 import TinySAKit
 
@@ -249,9 +250,19 @@ final class TraceController: NSObject, NSMenuDelegate {
 
   /// The set-up read from the analyzer, off the main thread; its keeper tells what changed. `why`: what asked for it,
   /// in the log.
+  private static let setupLog = Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "setup")
+
   func read(for why: String) {
     // Put off while programs' sessions work (a program's hold too): read once they've all ended.
-    guard available, !reading, !deferRead(), locked() == nil else { return }
+    // Each read left out says why in the log ("setup"): one a keypad's closing asked for was never seen there
+    // (bench, build 929, 2026-12-15).
+    let skipped =
+      !available ? "the traces not available" : reading ? "a read under way" : deferRead() ? "put off for programs"
+      : locked().map { "a program holds the tinySA: \($0)" }
+    if let skipped {
+      Self.setupLog.notice("setup read (\(why, privacy: .public)): not read, \(skipped, privacy: .public)")
+      return
+    }
     reading = true
     let keeper = keeper
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
