@@ -95,6 +95,10 @@ final class LabelReplayTests: XCTestCase {
     /// more labels side by side that formed and went within 2 s.
     var jumps = 0
     var rowsBriefly = 0
+    /// Labels drawn smaller, a picture each: within 2 s of a fresh start or a burst (3 or more new labels in a
+    /// picture), and the rest, steady.
+    var smallerSettling = 0
+    var smallerSteady = 0
 
     mutating func add(_ other: Tally) {
       seconds += other.seconds
@@ -127,6 +131,8 @@ final class LabelReplayTests: XCTestCase {
       hadWholeRow += other.hadWholeRow
       jumps += other.jumps
       rowsBriefly += other.rowsBriefly
+      smallerSettling += other.smallerSettling
+      smallerSteady += other.smallerSteady
       for (k, v) in other.causes {
         let was = causes[k] ?? (0, 0)
         causes[k] = (was.0 + v.0, was.1 + v.1)
@@ -152,7 +158,7 @@ final class LabelReplayTests: XCTestCase {
         pastFour, formText, formChanges, cleanToday, changedFromClean)
         + String(format: "labels on one signal %d (%.0f/h); tips joined by span %@; ", pairs, Double(pairs) / hours, joins.description)
         + String(format: "held line under the live trace in %d pictures (%d columns); ", underLive, underColumns)
-        + String(format: "jumps out and back %d, rows formed and gone within 2 s %d; ", jumps, rowsBriefly)
+        + String(format: "jumps out and back %d, rows formed and gone within 2 s %d; smaller settling %d, steady %d; ", jumps, rowsBriefly, smallerSettling, smallerSteady)
         + String(format: "smaller labels %d a picture each, %d as they begin; checked %d, of those with a whole spot %d, a whole row %d; ", shortened, shortenedOnsets, checked, hadWholeSpot, hadWholeRow)
         + (causes.isEmpty ? "" : "smaller by cause (pictures, with a whole spot): " + causes.sorted { $0.value.0 > $1.value.0 }.map { "\($0.key) \($0.value.0) (\($0.value.1))" }.joined(separator: ", ") + "; ")
         + kinds.joined(separator: "; ")
@@ -505,11 +511,15 @@ final class LabelReplayTests: XCTestCase {
     let slowShown = ProcessInfo.processInfo.environment["LABELS_SLOW"] != nil
     let budget = ProcessInfo.processInfo.environment["LABELS_BUDGET"].flatMap(Double.init).map { $0 / 1000 }
     let windowed = ProcessInfo.processInfo.environment["LABELS_WINDOW"] != nil
+    // LABELS_ALTERNATIVE: at the times LABELS_AT gives, also the layout with labels moved further to make room for
+    // those drawn smaller, pictured beside, and how far each moved.
+    let alternative = ProcessInfo.processInfo.environment["LABELS_ALTERNATIVE"] != nil
     var lastChecked = ""
     var lastFound: [Int: Bool] = [:]
     // Each label's place the picture before, its moves out still open (where it was, when it left), and the rows seen.
     var out: [Int: (from: CGRect, at: Date, why: String)] = [:]
     var numbersBefore = Set<Int>()
+    var unsettledUntil: Date?
     // The picture before, for why a label's new spot wasn't free then.
     typealias Surroundings = (tops: [CGPoint], bounds: CGRect, words: [CGRect], trace: [CGPoint?], others: [CGPoint])
     var pictureBefore: (tops: [CGPoint], places: [PeakLabels.Place], numbers: [Int], taken: [PeakLabels.Taken], around: Surroundings)?
@@ -572,7 +582,12 @@ final class LabelReplayTests: XCTestCase {
         continue
       }
       // With forms, a signal's tips are one label (`PeakHold.forLabels`); today's are each a label.
-      let state = smaller != nil ? PeakHold.forLabels(held) : held
+      var state = smaller != nil ? PeakHold.forLabels(held) : held
+      // A GIF the app made has its own labels on it, whose words read as the analyzer's: only the levels at the graph's
+      // right edge count there.
+      if ProcessInfo.processInfo.environment["SIGNALS_HELD_AS_LIVE"] != nil {
+        state.words = state.words.filter { $0.x >= state.graph.right - 30 }
+      }
       // Those gone since the picture before leave, where they were. One with a label within a few columns of it, or
       // a little further with its time, is that label still (`NewLabels`): it doesn't leave.
       let nearby = PeakLog.nearby(state.graph)
@@ -625,13 +640,18 @@ final class LabelReplayTests: XCTestCase {
       if fresh {
         freshDone.formUnion(freshAt.filter { $0 <= at })
         memory = LabelMemory()
-        placeBeforeAt = [:]
-        out = [:]
+        // A fresh start every picture (the editor's preview up to 1.8.0, LABELS_FRESH_EVERY under a second) shows each
+        // picture after the one before: its labels' moves count.
+        if (freshEvery ?? 1) >= 1 {
+          placeBeforeAt = [:]
+          out = [:]
+        }
         if jumpsShown { SignalsReplay.report(String(format: "  FRESH %@ %@ %d peaks at %.1f s", variant, name, count, at)) }
       }
       let dumping = dumpAt.contains { $0 <= at && !dumped.contains($0) }
       whys = [:]
       if dumping || checking || slowShown { PeakLabels.explain = { whys[$0, default: []].append($1) } }
+      let memoryBefore = dumping && alternative ? memory.copy() : nil
       let started = Date()
       // One leaving that leaves a new label no spot even at its smallest goes at once (`givingWay`). LABELS_BUDGET:
       // the time a layout may take, in milliseconds (none by default, as a GIF saved); LABELS_WINDOW, with it, the
@@ -641,14 +661,18 @@ final class LabelReplayTests: XCTestCase {
         state, memory: memory, taken: taken,
         givingWay: { gone in for k in gone { leaving[leavingNumbers[k]] = nil } }, budget: budget,
         outOfTime: { outOfTime = true })
+      // Each layout timed on its own: the window's next tries come 0.1 s apart.
+      var took = Date().timeIntervalSince(started)
       if windowed {
         var again = 0
         while outOfTime, again < min(5, Int(step / 0.1)) {
           again += 1
           outOfTime = false
+          let began = Date()
           (lines, tops, places, _) = picture.labelLayout(
             state, memory: memory, taken: leaving.values.map(\.taken), budget: budget, growOnly: true,
             outOfTime: { outOfTime = true })
+          took = max(took, Date().timeIntervalSince(began))
         }
       }
       taken = leaving.values.map(\.taken)
@@ -712,6 +736,10 @@ final class LabelReplayTests: XCTestCase {
           placeBeforeAt[number] = place
         }
         defer { numbersBefore = Set(numbersNow) }
+        if fresh || Set(numbersNow).subtracting(numbersBefore).count >= 3 { unsettledUntil = frame.time.addingTimeInterval(2) }
+        for k in numbersNow.indices where Self.form(lines[k], whole: wholes[k]) != .full {
+          if frame.time <= unsettledUntil ?? .distantPast { tally.smallerSettling += 1 } else { tally.smallerSteady += 1 }
+        }
         // Rows: four or more labels side by side at one height, each against the next.
         var rowsNow = Set<Set<Int>>()
         let byHeight = Dictionary(grouping: places.indices) { Int((places[$0].rect.minY * 2).rounded()) }
@@ -766,8 +794,8 @@ final class LabelReplayTests: XCTestCase {
           peak.column, peak.time
         )
       }
-      let took = Date().timeIntervalSince(started)
-      if slowShown, took > 0.1 {
+
+      if slowShown, took > 0.25 {
         SignalsReplay.report(String(format: "  SLOW %@ %@ %d peaks at %.1f s: %.0f ms, %d labels, %d leaving", variant, name, count, at, 1000 * took, places.count, taken.count))
         for line in whys[-1] ?? [] { SignalsReplay.report("    \(line)") }
       }
@@ -828,7 +856,7 @@ final class LabelReplayTests: XCTestCase {
         let fullSizes = picture.labelSizes(wholes, forms: [.full]).map { $0[0] }
         let gap = CGFloat(PeakLabels.labelGap * picture.scale)
         if dumping {
-          SignalsReplay.report(String(format: "  AT %@ %@ %d peaks, %.1f s (picture %d):", variant, name, count, at, index))
+          SignalsReplay.report(String(format: "  AT %@ %@ %d peaks, %.1f s (picture %d): graph %d–%d across, %d–%d down; words %d", variant, name, count, at, index, state.graph.left, state.graph.right, state.graph.top, state.graph.bottom, state.words.count))
         }
         for i in numbers.indices where dumping || checkedNow.contains(i) {
           let form = Self.form(lines[i], whole: wholes[i])
@@ -872,6 +900,25 @@ final class LabelReplayTests: XCTestCase {
               i, rect: rect, tops: tops, places: places, numbers: numbers, taken: taken,
               surroundings: picture.labelSurroundings(state), gap: CGFloat(PeakLabels.labelGap * picture.scale))
             SignalsReplay.report("    PROBE \(number) \(wholes[i].joined(separator: " ")) at \(rect.integral): " + (found.isEmpty ? "breaks no rule" : found.joined(separator: "; ")))
+          }
+          if let folder = ProcessInfo.processInfo.environment["LABELS_PICTURES"], let before = memoryBefore {
+            PeakLabels.othersMayMoveFurther = true
+            let alt = picture.labelLayout(state, memory: before, taken: taken, budget: budget)
+            PeakLabels.othersMayMoveFurther = false
+            var moves: [String] = []
+            for k in places.indices where alt.places[k].rect != places[k].rect || alt.lines[k] != lines[k] {
+              let d = hypot(alt.places[k].rect.midX - places[k].rect.midX, alt.places[k].rect.midY - places[k].rect.midY)
+              moves.append(String(format: "%@ %@→%@ moved %.1f heights", wholes[k][1], "\(Self.form(lines[k], whole: wholes[k]))",
+                "\(Self.form(alt.lines[k], whole: wholes[k]))", d / max(places[k].rect.height, 1)))
+            }
+            SignalsReplay.report("    OTHERS MAKE ROOM: " + (moves.isEmpty ? "no other arrangement" : moves.joined(separator: "; ")))
+            let small = alt.lines.indices.filter { Self.form(alt.lines[$0], whole: wholes[$0]) != .full }.count
+            let file = String(format: "%@-%dp-%04.0fs-%@-others-make-room.png", (name as NSString).deletingPathExtension, count, at, variant)
+            Self.savePicture(
+              URL(fileURLWithPath: folder).appendingPathComponent(file), screen: frame.snapshot, scale: picture.scale,
+              state: state, lines: alt.lines, tops: alt.tops, places: alt.places, leaving: taken,
+              note: String(format: "%@ at %.1f s, %d peaks, others moved to make room: %d smaller", name, at, count, small),
+              marked: alt.lines.indices.filter { Self.form(alt.lines[$0], whole: wholes[$0]) != .full })
           }
           if let folder = ProcessInfo.processInfo.environment["LABELS_PICTURES"] {
             let file = String(format: "%@-%dp-%04.0fs-%@.png", (name as NSString).deletingPathExtension, count, at, variant)

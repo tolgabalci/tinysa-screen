@@ -80,6 +80,29 @@ struct SignalsReplay {
       // A GIF made faster than it happened plays at its own speed with SIGNALS_SPEED (20 for 20×).
       t += Double(max(image.delay, 1)) / 100 * speed
     }
+    // A GIF the app made: the grid's dots its own labels' boxes covered drawn again, where other pictures show them,
+    // and its labels' edges left out, so the graph is found as in the app.
+    if heldAsLive, let first = frames.first?.0 {
+      let (w, h) = (first.width, min(first.height, 214))
+      var seen = [UInt8](repeating: 0, count: w * h)
+      for (snapshot, _) in frames {
+        for i in 0..<(w * h) {
+          let (r, g, b) = Snapshot.rgb(snapshot.pixels[i])
+          if r >= 0x80, r <= 0xA8, abs(Int(r) - Int(g)) < 12, abs(Int(g) - Int(b)) < 12, seen[i] < 255 { seen[i] += 1 }
+        }
+      }
+      let grid = Snapshot.pixel(r: 0x95, g: 0x93, b: 0x95)
+      frames = frames.map { snapshot, time in
+        var pixels = snapshot.pixels
+        for i in 0..<(w * h) where i % w >= 30 && i % w < 455 {
+          let (r, g, b) = Snapshot.rgb(pixels[i])
+          let edge = Int(r) > Int(g) + 40 && Int(b) > Int(g) + 10
+          let dark = r < 0x20 && g < 0x20 && b < 0x20
+          if seen[i] >= 3, dark || edge { pixels[i] = grid } else if edge { pixels[i] = Snapshot.pixel(r: 0, g: 0, b: 0) }
+        }
+        return (Snapshot(width: snapshot.width, height: snapshot.height, pixels: pixels), time)
+      }
+    }
     var parts: [Part] = []
     var current: [(Snapshot, Date)] = []
     var labels: Int?

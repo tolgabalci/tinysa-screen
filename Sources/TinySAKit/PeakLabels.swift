@@ -226,6 +226,9 @@ public enum PeakLabels {
   /// a crowd's smaller labels grow back over the next layouts instead of at once. A GIF saved, or a frame the editor
   /// shows paused, takes the time it needs (no `budget`).
   public static let windowBudget: TimeInterval = 0.05
+  /// Whether labels may be moved further from their peaks to make room for others, in a row of them or a crowd's row,
+  /// as up to the label fix (a replay's comparison: what moving the others would give).
+  nonisolated(unsafe) static var othersMayMoveFurther = false
   /// How many times `budget` a layout of labels mostly new has.
   static let freshBudget: TimeInterval = 3
   /// The most labels side by side in a row a label drawn smaller takes its whole form back in.
@@ -262,7 +265,7 @@ public enum PeakLabels {
     gap: CGFloat, trace: [CGPoint?] = [], previous: [CGRect?] = [], previousForms: [Form?] = [],
     others: [CGPoint] = [], words: [CGRect] = [], around taken: [Taken] = [],
     givingWay: ((Set<Int>) -> Void)? = nil, outOfTime: (() -> Void)? = nil, budget: TimeInterval? = nil,
-    growOnly: Bool = false
+    growOnly: Bool = false, settling: Bool = false, freshScaled: Bool = true
   ) -> [(place: Place, form: Form)] {
     let count = min(sizes.count, tops.count)
     // Every label shows, in its smallest form at least.
@@ -295,7 +298,8 @@ public enum PeakLabels {
     let began = Date()
     // Labels mostly new (the hold's start, a recording's first moment): no arrangement to keep, so more time, for the
     // first picture to be the settled one.
-    let budget = budget.map { previous.prefix(count).compactMap { $0 }.count * 2 < count ? $0 * Self.freshBudget : $0 }
+    let fresh = previous.prefix(count).compactMap { $0 }.count * 2 < count
+    let budget = budget.map { fresh && !settling && freshScaled ? $0 * Self.freshBudget : $0 }
     let shrinkBy = budget.map { began.addingTimeInterval($0 * 0.3) }
     let growBy = budget.map { began.addingTimeInterval($0) }
     // Past this, the labels still in a fault take their smallest form at once, whatever the rounds would do.
@@ -329,7 +333,7 @@ public enum PeakLabels {
         shown.map { sizes[$0][level[$0]] }, at: shown.map { tops[$0] }, within: bounds, gap: gap, trace: trace,
         previous: shown.map { $0 < previous.count ? previous[$0] : nil }, others: others, words: words,
         settles: settles || tries == 1, settleAtMost: settleAll ? .max : settleAtMost, around: taken, until: deadline,
-        settleUntil: settleBy ?? stopBy, rows: settleAll, spotsOf: { spots(shown[$0], level[shown[$0]]) })
+        settleUntil: settleBy ?? stopBy, rows: budget == nil || settleAll, spotsOf: { spots(shown[$0], level[shown[$0]]) })
       for (k, i) in shown.enumerated() { places[i] = placed[k] }
       var bad = Set<Int>()
       for (k, i) in shown.enumerated() {
@@ -447,6 +451,9 @@ public enum PeakLabels {
     // Whether moving to `places` takes any label but `i` further from its peak than it is (`Price`'s measure, the
     // held line it covers left out): a label isn't moved far just to make room for another to grow.
     func movesAnyFurther(than now: [Place?], to places: [Place?], but i: Int) -> Bool {
+      // A first pass may move the others, as the pass that follows settles them (below); that pass, and the window's try
+      // after running out of time, which no pass follows, may not.
+      if Self.othersMayMoveFurther || !(settling || growOnly) { return false }
       func price(_ j: Int, _ place: Place) -> CGFloat {
         guard let spot = Self.spot(place.rect, for: j, tops: tops, within: bounds, gap: gap, line: Line([], within: bounds), others: others)
         else { return .infinity }
@@ -521,7 +528,7 @@ public enum PeakLabels {
         var bigger = level
         bigger[i] = 0
         let tried = layout(bigger, settles: true, until: growBy)
-        let better = tried.bad.isSubset(of: result.bad) && !movesAnyFurther(than: result.places, to: tried.places, but: i)
+        let better = tried.bad.isSubset(of: result.bad)
         explain?(i, "whole, the others laid out again: \(better ? "clean" : "not clean, bad \(tried.bad.sorted())")")
         if better {
           level = bigger
@@ -550,6 +557,30 @@ public enum PeakLabels {
         result.bad.remove(i)
         explain?(i, "\(forms[last]), the labels leaving in its way going at once (\(blocking.sorted()))")
       }
+    }
+    // Labels mostly new (the hold's start, the editor's In point): laid out once more from this arrangement, as the next
+    // picture would lay them out, so this picture shows the settled one, never one that moves on at the next.
+    // A label moved more than its height (a crowd lined up to make room, or laid out again around one growing): laid
+    // out once more from there too, so no label shows somewhere it would leave at the next picture.
+    let movedFar = (0..<count).contains { i in
+      guard i < previous.count, let was = previous[i], let now = result.places[i]?.rect else { return false }
+      return hypot(now.midX - was.midX, now.midY - was.midY) > now.height
+    }
+    if fresh || movedFar, !settling, !growOnly, count > 1 {
+      let kept = taken.indices.filter { !gone.contains($0) }
+      let first = (0..<count).map { i in (result.places[i] ?? Place(rect: .zero), forms[level[i]]) }
+      var goneAgain = Set<Int>()
+      var outAgain = false
+      let again = place(
+        forms: sizes, forms, at: tops, order: order, within: bounds, gap: gap, trace: trace,
+        previous: first.map { $0.0.rect }, previousForms: first.map(\.1), others: others, words: words,
+        around: kept.map { taken[$0] }, givingWay: { goneAgain = $0 }, outOfTime: { outAgain = true },
+        budget: budget.map { $0 / (fresh && freshScaled ? Self.freshBudget : 1) }, settling: true)
+      gone.formUnion(goneAgain.map { kept[$0] })
+      if !gone.isEmpty { givingWay?(gone) }
+      if outAgain { outOfTime?() }
+      explain?(-1, String(format: "all, settled: %.0f ms", 1000 * Date().timeIntervalSince(began)))
+      return again
     }
     if !gone.isEmpty { givingWay?(gone) }
     // Labels still smaller when the time ran out: the next layout may give them their bigger forms back.
