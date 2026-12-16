@@ -1335,6 +1335,25 @@ public enum PeakLabels {
     return all
   }
 
+  /// The label that kept each of the labels' spots out when last told (a layout's lists, by index; -1 none, -2 the
+  /// labels leaving), and how often it had moved then (`moves`, by label): while it hasn't moved since, the spot is
+  /// out still.
+  final class Witness {
+    let sizes: [Int]
+    var by: [[Int32]]
+    var at: [[Int32]]
+    var moves: [Int32]
+
+    init(_ spots: [[Spot]], count: Int) {
+      sizes = spots.map(\.count)
+      by = [[Int32]](repeating: [], count: spots.count)
+      at = by
+      moves = [Int32](repeating: 0, count: count)
+    }
+
+    func moved(_ i: Int) { moves[i] += 1 }
+  }
+
   /// Whether each label's spots (a layout's lists, by index) are clear of the labels leaving: 0 not told yet, 1 clear,
   /// 2 not.
   final class TakenClear {
@@ -1446,6 +1465,32 @@ public enum PeakLabels {
       return true
     }
 
+    /// `fits(_:at:for:blocker:)` for label `i`'s own spot `n`, passing over one kept out by a label that hasn't moved
+    /// since (`witness`): that label keeps it out still, whatever the others did.
+    func fits(_ spot: Spot, at n: Int, for i: Int, blocker: inout Int, witness: Witness?) -> Bool {
+      guard let witness else { return fits(spot, at: n, for: i, blocker: &blocker) }
+      if witness.by[i].isEmpty {
+        witness.by[i] = [Int32](repeating: -1, count: witness.sizes[i])
+        witness.at[i] = [Int32](repeating: 0, count: witness.sizes[i])
+      }
+      let by = Int(witness.by[i][n])
+      if by == -2 { return false }
+      if by >= 0, by != i, chosen[by] != nil, witness.moves[by] == witness.at[i][n] {
+        blocker = by
+        return false
+      }
+      guard clearOfTaken(spot, at: n, for: i) else {
+        witness.by[i][n] = -2
+        return false
+      }
+      if fits(spot, at: n, for: i, blocker: &blocker) { return true }
+      if blocker >= 0, blocker != i {
+        witness.by[i][n] = Int32(blocker)
+        witness.at[i][n] = witness.moves[blocker]
+      }
+      return false
+    }
+
     /// `clearOfTaken` for label `i`'s spot `n` of its own (`takenClear`'s), told once a layout.
     func clearOfTaken(_ spot: Spot, at n: Int?, for i: Int) -> Bool {
       guard let n, let memo = takenClear, i < memo.known.count, n < memo.known[i].count else {
@@ -1505,7 +1550,10 @@ public enum PeakLabels {
 
     /// Better spots, once all are placed: each label alone at its best spot clear of the others, then neighbours
     /// together, a pair at a time, where that costs less (twin peaks: side by side, each with a short arrow).
+    ///
+    /// A spot kept out by a label stays out while that label hasn't moved (`Witness`): only those are told again.
     mutating func improve(_ labels: [Int], spots: [[Spot]], sizes: [CGSize]) {
+      let witness = Witness(spots, count: chosen.count)
       for _ in 0..<3 {
         var better = false
         for i in labels {
@@ -1516,11 +1564,12 @@ public enum PeakLabels {
           let under = current.cost - 0.01
           var blocker = -1
           if let n = spots[i].indices.first(where: {
-            spots[i][$0].cost >= under || fits(spots[i][$0], at: $0, for: i, blocker: &blocker)
+            spots[i][$0].cost >= under || fits(spots[i][$0], at: $0, for: i, blocker: &blocker, witness: witness)
           }),
             spots[i][n].cost < under
           {
             chosen[i] = spots[i][n]
+            witness.moved(i)
             better = true
           } else {
             chosen[i] = current
@@ -1532,9 +1581,11 @@ public enum PeakLabels {
             guard abs(tops[i].x - tops[j].x) < sizes[i].width + sizes[j].width else { continue }
             chosen[i] = nil
             chosen[j] = nil
-            if let pair = bestPair(i, j, spots: spots, under: a.cost + b.cost - 0.01) {
+            if let pair = bestPair(i, j, spots: spots, under: a.cost + b.cost - 0.01, witness: witness) {
               chosen[i] = pair.0
               chosen[j] = pair.1
+              witness.moved(i)
+              witness.moved(j)
               better = true
             } else {
               chosen[i] = a
@@ -1834,7 +1885,9 @@ public enum PeakLabels {
     }
 
     /// The cheapest pair of spots for `i` and `j` together, clear of the others, if any costs less than `limit`.
-    func bestPair(_ i: Int, _ j: Int, spots: [[Spot]], under limit: CGFloat) -> (Spot, Spot)? {
+    func bestPair(
+      _ i: Int, _ j: Int, spots: [[Spot]], under limit: CGFloat, witness: Witness? = nil
+    ) -> (Spot, Spot)? {
       let most = 48
       // Only spots that could make a pair under `limit`: past those, none is ever taken.
       let (lowI, lowJ) = (spots[i].first?.cost ?? 0, spots[j].first?.cost ?? 0)
@@ -1845,7 +1898,7 @@ public enum PeakLabels {
         var blocker = -1
         for (n, spot) in spots[k].enumerated() {
           guard spot.cost + other < limit else { break }
-          guard fits(spot, at: n, for: k, blocker: &blocker) else { continue }
+          guard fits(spot, at: n, for: k, blocker: &blocker, witness: witness) else { continue }
           found.append(spot)
           if found.count == most { break }
         }
