@@ -61,7 +61,10 @@ final class LabelChurnReplayTests: XCTestCase {
           while x + size.width <= p.bounds.maxX {
             let rect = CGRect(x: x, y: y, width: size.width, height: size.height)
             let d = PeakLabels.reach(rect, to: top)
-            if d < reach - size.height / 2 {
+            // CHURN_PROBE_ABOVE: every spot above its peak, however far, for a label placed below it.
+            let wanted = env["CHURN_PROBE_ABOVE"] != nil
+              ? place.rect.minY >= top.y && rect.maxY <= top.y - p.gap : d < reach - size.height / 2
+            if wanted {
               found.append(
                 (d, rect, PeakLabels.refusals(
                   i, rect: rect, tops: p.tops, places: p.places, names: p.names, taken: p.taken, within: p.bounds,
@@ -263,6 +266,12 @@ final class LabelChurnReplayTests: XCTestCase {
           let span = asked[asked.index(after: at)...].split(separator: "-").compactMap { Double($0) }
           if span.count == 2, time >= span[0], time <= span[1] {
             let url = URL(fileURLWithPath: String(asked[..<at])).appendingPathComponent(String(format: "%07.2f.png", time))
+            // The labels' room made (`ScreenView.roomChanged` lays out again on the main queue): laid out with it, as the
+            // window shows it, before its picture. Laid out on the spot, nothing else would run that.
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            view.needsLayout = true
+            view.layoutSubtreeIfNeeded()
+            view.displayIfNeeded()
             Showcase.save(Showcase.picture(of: window), url)
           }
         }
