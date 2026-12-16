@@ -1192,15 +1192,18 @@ public enum PeakLabels {
     xs += flush.0.filter { $0 >= bounds.minX - 1e-6 && $0 + size.width <= bounds.maxX + 1e-6 }
     ys += flush.1.filter { $0 >= bounds.minY - 1e-6 && $0 + size.height <= bounds.maxY + 1e-6 }
     for (row, y) in ys.enumerated() {
-      for (column, x) in xs.enumerated() {
-        let found: Spot?
-        if let grid, row < steps.1, column < steps.0 {
-          found = grid.spots[row * steps.0 + column]
-        } else {
-          found = Self.spot(
-            CGRect(x: x, y: y, width: size.width, height: size.height), for: i, tops: tops, within: bounds, gap: gap,
-            line: line, others: others, under: best?.cost ?? .infinity)
+      // A row of the grid: its spots on the steps, those that are spots by their own rules alone, in order.
+      let fromGrid = grid != nil && row < steps.1
+      if let grid, fromGrid {
+        for spot in grid.rows[row]
+        where spot.cost < best?.cost ?? .infinity && layout.fits(spot, for: i, blocker: &blocker) {
+          best = spot
         }
+      }
+      for column in (fromGrid ? steps.0 : 0)..<xs.count {
+        let found = Self.spot(
+          CGRect(x: xs[column], y: y, width: size.width, height: size.height), for: i, tops: tops, within: bounds,
+          gap: gap, line: line, others: others, under: best?.cost ?? .infinity)
         guard let spot = found, spot.cost < best?.cost ?? .infinity, layout.fits(spot, for: i, blocker: &blocker)
         else { continue }
         best = spot
@@ -1356,7 +1359,7 @@ public enum PeakLabels {
       guard clearOfTaken(spot, for: i) else { return false }
       let reach = Reach(spot, tops[i], margin: margin)
       for j in chosen.indices where j != i {
-        guard let other = chosen[j], let near = reaches[j], reach.meets(near) else { continue }
+        guard let near = reaches[j], reach.meets(near), let other = chosen[j] else { continue }
         if !Self.apart(spot, tops[i], other, tops[j], margin: margin) { return false }
       }
       return true
@@ -1374,7 +1377,7 @@ public enum PeakLabels {
         return false
       }
       for j in chosen.indices where j != i && j != first {
-        guard let other = chosen[j], let near = reaches[j], reach.meets(near) else { continue }
+        guard let near = reaches[j], reach.meets(near), let other = chosen[j] else { continue }
         if !Self.apart(spot, tops[i], other, tops[j], margin: margin) {
           blocker = j
           return false
@@ -1920,11 +1923,12 @@ public enum PeakLabels {
     }
     private var made: [Label: (spots: [Spot], keys: [Int64])] = [:]
 
-    /// A label's spots on the steps across the graph (`steps`), by row, each by its own rules alone, priced in full.
+    /// A label's spots on the steps across the graph (`steps`), by row, each by its own rules alone, priced in full:
+    /// in each row only the steps that are spots, in order.
     struct Grid {
       let xs: [CGFloat]
       let ys: [CGFloat]
-      let spots: [Spot?]
+      let rows: [[Spot]]
     }
     private var grids: [Label: Grid] = [:]
 
@@ -1933,12 +1937,8 @@ public enum PeakLabels {
       let label = Label(i: i, width: size.width, height: size.height)
       if let known = grids[label] { return known }
       let (xs, ys) = PeakLabels.steps(size, within: bounds, gap: gap)
-      var spots: [Spot?] = []
-      spots.reserveCapacity(xs.count * ys.count)
-      for y in ys {
-        for x in xs { spots.append(price(CGRect(x: x, y: y, width: size.width, height: size.height))) }
-      }
-      let grid = Grid(xs: xs, ys: ys, spots: spots)
+      let rows = ys.map { y in xs.compactMap { x in price(CGRect(x: x, y: y, width: size.width, height: size.height)) } }
+      let grid = Grid(xs: xs, ys: ys, rows: rows)
       grids[label] = grid
       return grid
     }
