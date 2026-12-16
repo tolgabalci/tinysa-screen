@@ -188,7 +188,16 @@ final class LabelChurnReplayTests: XCTestCase {
       let held = env["CHURN_READS_HELD"].map { $0.split(separator: "-").compactMap { Double($0) } } ?? []
       // What's drawn: labels over each other, or over one leaving, in any drawing, a layout's or one waiting for it.
       var overlaps: [String] = []
+      // CHURN_DRAWN=111-113: every drawing of that stretch, its labels and those leaving, with their opacities.
+      let drawnSpan = env["CHURN_DRAWN"].map { $0.split(separator: "-").compactMap { Double($0) } } ?? []
       PeakOverlay.drewLabels = { labels, leaving, waiting in
+        if drawnSpan.count == 2, now >= drawnSpan[0], now <= drawnSpan[1] {
+          print(String(format: "DRAWN %.2f s%@", now, waiting ? " (waiting for its layout)" : ""))
+          for l in labels { print("  label " + l.1.replacingOccurrences(of: "\n", with: " / ") + " " + NSStringFromRect(l.0)) }
+          for l in leaving {
+            print(String(format: "  leaving %@ %@ opacity %.2f", l.1.replacingOccurrences(of: "\n", with: " / "), NSStringFromRect(l.0), l.2))
+          }
+        }
         let kind = waiting ? "waiting" : "laid out"
         for i in labels.indices {
           for j in labels.indices where j > i && labels[i].0.insetBy(dx: 1, dy: 1).intersects(labels[j].0) {

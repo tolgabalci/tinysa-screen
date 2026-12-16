@@ -119,8 +119,18 @@ final class PeakOverlay {
     ghosts = ghosts.filter { !shownIDs.contains($0.key) && !$0.value.over(at: now) }
     gaveWay.formIntersection(ghosts.keys)
     if continuing {
+      // A label shown now on the same top, reading the same megahertz and decibels, is the signal's label: one leaving
+      // there with the same words is that signal's too, its number handed to another peak in the same sweep, and goes
+      // at once. Left to fade, the one signal showed two labels for its fade (1.8.0, an RFID inventory: "919 MHz 2 dBm"
+      // twice, small at the top and whole below).
+      let readings = peaks.map { ($0.column, Self.reading($0, unit: state.unit)) }
       for label in picture.leftLabels {
         guard let look = drawn[label.id] else { continue }
+        if let was = shownReadings[label.id], !was.isEmpty,
+          readings.contains(where: { abs($0.0 - label.column) <= nearby && $0.1 == was })
+        {
+          continue
+        }
         ghosts[label.id] = Ghost(look: look, since: now, fade: leavesWait ? nil : (now, Self.fade(speed: speed)))
       }
     } else {
@@ -291,6 +301,14 @@ final class PeakOverlay {
   /// The labels leaving, by their own numbers, and every label's look as last drawn.
   private var ghosts: [Int: Ghost] = [:]
   private var drawn: [Int: Ghost.Look] = [:]
+  /// The megahertz and the level each label drawn last showed, by its id, as its words have them (`reading`).
+  private var shownReadings: [Int: [String]] = [:]
+
+  /// A label's megahertz and level lines, as its words have them ("919 MHz", "2 dBm"): none before its levels are read.
+  static func reading(_ peak: PeakHold.Peak, unit: String?) -> [String] {
+    guard peak.frequency != nil, peak.level != nil else { return [] }
+    return Array(peak.label(hours24: false, unit: unit).suffix(2))
+  }
 
   /// Label `id`, leaving, fades out now in `shape` (its leave sound's: a return's follows the return), or the standard
   /// way (nil). Whether it was leaving.
@@ -639,8 +657,10 @@ final class PeakOverlay {
       drawGhosts(font: font, padding: padding, scale: scale, contentsScale: contentsScale)
       let before = drawn
       drawn = [:]
+      shownReadings = [:]
       for (k, (peak, (place, top))) in zip(state.peaks, zip(places, tops)).enumerated() where place.rect != .zero {
         guard let id = ids[peak.number] else { continue }
+        shownReadings[id] = Self.reading(peak, unit: state.unit)
         let r = place.rect
         drawn[id] = Ghost.Look(
           frame: CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height),
