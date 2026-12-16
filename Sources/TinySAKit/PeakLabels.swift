@@ -1007,7 +1007,7 @@ public enum PeakLabels {
         func clean(_ k: Int, among placed: [Place?]) -> Spot? {
           Self.spot(
             for: i, size: sizes[i][k], tops: tops, among: placed, within: bounds, gap: gap, line: line, was: was,
-            others: others, around: taken, near: spots(i, k).all)
+            others: others, around: taken, near: spots(i, k).all, searched: made)
         }
         if let found = (0..<level[i]).lazy.compactMap({ k in clean(k, among: result.places).map { (k, $0) } }).first {
           let (k, spot) = found
@@ -1061,7 +1061,7 @@ public enum PeakLabels {
           guard
             let spot = Self.spot(
               for: i, size: sizes[i][k], tops: tops, among: result.places,
-              within: bounds, gap: gap, line: line, was: nil, others: others, around: [])
+              within: bounds, gap: gap, line: line, was: nil, others: others, around: [], searched: made)
           else { continue }
           let blocking = taken.indices.filter {
             !gone.contains($0) && !taken[$0].clear(of: spot.rect, start: spot.start, top: tops[i], margin: margin)
@@ -1125,9 +1125,32 @@ public enum PeakLabels {
   /// The cheapest clean spot for label `i` in a box of `size`, the other labels where they are (`placed`, nil for
   /// those not placed): its spots near its peak first, then any in the graph, a gap apart, however far from it.
   /// `near`: its spots near its peak, where the caller has them already (`spots` for the same label, size and `was`).
+  /// `searched`: what a call's searches keep (`SpotsMade`): each answer, for a search again with the same labels
+  /// placed, and the spots on the steps across the graph, the same whatever the labels placed.
   static func spot(
     for i: Int, size: CGSize, tops: [CGPoint], among placed: [Place?], within bounds: CGRect, gap: CGFloat,
-    line: Line, was: CGRect?, others: [CGPoint], around taken: [Taken], near made: [Spot]? = nil
+    line: Line, was: CGRect?, others: [CGPoint], around taken: [Taken], near made: [Spot]? = nil,
+    searched: SpotsMade? = nil
+  ) -> Spot? {
+    if let searched {
+      if let known = searched.found(i, size: size, was: was, among: placed, around: taken) { return known }
+      let found = spot(
+        for: i, size: size, tops: tops, among: placed, within: bounds, gap: gap, line: line, was: was, others: others,
+        around: taken, near: made, grid: searched.grid(i, size: size, within: bounds, gap: gap) { rect in
+          Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others)
+        })
+      searched.note(found, i, size: size, was: was, among: placed, around: taken)
+      return found
+    }
+    return spot(
+      for: i, size: size, tops: tops, among: placed, within: bounds, gap: gap, line: line, was: was, others: others,
+      around: taken, near: made, grid: nil)
+  }
+
+  /// `spot(for:)`, with the spots on the steps across the graph from `grid` where it gives them.
+  private static func spot(
+    for i: Int, size: CGSize, tops: [CGPoint], among placed: [Place?], within bounds: CGRect, gap: CGFloat,
+    line: Line, was: CGRect?, others: [CGPoint], around taken: [Taken], near made: [Spot]?, grid: SpotsMade.Grid?
   ) -> Spot? {
     var layout = Layout(tops: tops, gap: gap, count: tops.count)
     layout.taken = taken
@@ -1139,32 +1162,46 @@ public enum PeakLabels {
       made ?? spots(i, size: size, tops: tops, within: bounds, gap: gap, line: line, was: was, others: others).all
     if let spot = near.first(where: { layout.fits($0, for: i) }) { return spot }
     var best: Spot?
-    let step = max(2, gap)
     // A gap apart across and down, and flush against each label placed, either side and above or below it, where a
     // tight room between two of them is that the steps would pass over (1.8.0: a whole spot 2 pixels wider than the
     // label, between two others, went unfound).
     let edge = layout.margin + 1
-    var xs = Array(stride(from: bounds.minX, through: bounds.maxX - size.width + 1e-6, by: step))
-    var ys = Array(stride(from: bounds.minY, through: bounds.maxY - size.height + 1e-6, by: step))
+    var (xs, ys) = grid.map { ($0.xs, $0.ys) } ?? Self.steps(size, within: bounds, gap: gap)
+    // The steps' spots, where `grid` has them: the first `steps` of each row and the first rows.
+    let steps = (xs.count, ys.count)
+    var flush: ([CGFloat], [CGFloat]) = ([], [])
     for place in placed.compactMap({ $0 }) {
-      xs += [place.rect.maxX + edge, place.rect.minX - edge - size.width]
-      ys += [place.rect.maxY + edge, place.rect.minY - edge - size.height]
+      flush.0 += [place.rect.maxX + edge, place.rect.minX - edge - size.width]
+      flush.1 += [place.rect.maxY + edge, place.rect.minY - edge - size.height]
     }
-    xs = xs.filter { $0 >= bounds.minX - 1e-6 && $0 + size.width <= bounds.maxX + 1e-6 }
-    ys = ys.filter { $0 >= bounds.minY - 1e-6 && $0 + size.height <= bounds.maxY + 1e-6 }
-    for y in ys {
-      for x in xs {
-        let rect = CGRect(x: x, y: y, width: size.width, height: size.height)
-        guard
-          let spot = Self.spot(
-            rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others,
-            under: best?.cost ?? .infinity),
-          spot.cost < best?.cost ?? .infinity, layout.fits(spot, for: i)
-        else { continue }
+    xs += flush.0.filter { $0 >= bounds.minX - 1e-6 && $0 + size.width <= bounds.maxX + 1e-6 }
+    ys += flush.1.filter { $0 >= bounds.minY - 1e-6 && $0 + size.height <= bounds.maxY + 1e-6 }
+    for (row, y) in ys.enumerated() {
+      for (column, x) in xs.enumerated() {
+        let found: Spot?
+        if let grid, row < steps.1, column < steps.0 {
+          found = grid.spots[row * steps.0 + column]
+        } else {
+          found = Self.spot(
+            CGRect(x: x, y: y, width: size.width, height: size.height), for: i, tops: tops, within: bounds, gap: gap,
+            line: line, others: others, under: best?.cost ?? .infinity)
+        }
+        guard let spot = found, spot.cost < best?.cost ?? .infinity, layout.fits(spot, for: i) else { continue }
         best = spot
       }
     }
     return best
+  }
+
+  /// The steps a search across the graph goes by (`spot(for:)`), a gap apart across and down, inside the graph.
+  static func steps(_ size: CGSize, within bounds: CGRect, gap: CGFloat) -> ([CGFloat], [CGFloat]) {
+    let step = max(2, gap)
+    let xs = Array(stride(from: bounds.minX, through: bounds.maxX - size.width + 1e-6, by: step))
+    let ys = Array(stride(from: bounds.minY, through: bounds.maxY - size.height + 1e-6, by: step))
+    return (
+      xs.filter { $0 >= bounds.minX - 1e-6 && $0 + size.width <= bounds.maxX + 1e-6 },
+      ys.filter { $0 >= bounds.minY - 1e-6 && $0 + size.height <= bounds.maxY + 1e-6 }
+    )
   }
 
   /// The labels in groups of neighbours (peaks closer than their labels' widths, one to the next), in the order of
@@ -1802,6 +1839,62 @@ public enum PeakLabels {
       let height: CGFloat
     }
     private var made: [Label: (spots: [Spot], keys: [Int64])] = [:]
+
+    /// A label's spots on the steps across the graph (`steps`), by row, each by its own rules alone, priced in full.
+    struct Grid {
+      let xs: [CGFloat]
+      let ys: [CGFloat]
+      let spots: [Spot?]
+    }
+    private var grids: [Label: Grid] = [:]
+
+    /// Label `i`'s grid at `size`, its spots from `price` (`PeakLabels.spot`), made the first time it's asked.
+    func grid(_ i: Int, size: CGSize, within bounds: CGRect, gap: CGFloat, price: (CGRect) -> Spot?) -> Grid {
+      let label = Label(i: i, width: size.width, height: size.height)
+      if let known = grids[label] { return known }
+      let (xs, ys) = PeakLabels.steps(size, within: bounds, gap: gap)
+      var spots: [Spot?] = []
+      spots.reserveCapacity(xs.count * ys.count)
+      for y in ys {
+        for x in xs { spots.append(price(CGRect(x: x, y: y, width: size.width, height: size.height))) }
+      }
+      let grid = Grid(xs: xs, ys: ys, spots: spots)
+      grids[label] = grid
+      return grid
+    }
+
+    /// A search's answer (`spot(for:)`), by what it went by besides the call's peaks, graph and held line.
+    private struct Search {
+      let was: CGRect?
+      let placed: [Place?]
+      let taken: [Taken]
+      let found: Spot?
+    }
+    private var searches: [Label: [Search]] = [:]
+
+    private static func same(_ a: [Taken], _ b: [Taken]) -> Bool {
+      a.count == b.count
+        && zip(a, b).allSatisfy { x, y in
+          x.rect == y.rect && x.arrow?.from == y.arrow?.from && x.arrow?.to == y.arrow?.to
+            && (x.arrow == nil) == (y.arrow == nil) && x.line == y.line
+        }
+    }
+
+    /// The answer of a search for label `i` at `size` already made with the same place of last time, labels placed and
+    /// labels leaving: `.some(nil)` where it found none, nil where there's none made.
+    func found(_ i: Int, size: CGSize, was: CGRect?, among placed: [Place?], around taken: [Taken]) -> Spot?? {
+      let label = Label(i: i, width: size.width, height: size.height)
+      for search in searches[label] ?? []
+      where search.was == was && search.placed == placed && Self.same(search.taken, taken) {
+        return .some(search.found)
+      }
+      return nil
+    }
+
+    func note(_ found: Spot?, _ i: Int, size: CGSize, was: CGRect?, among placed: [Place?], around taken: [Taken]) {
+      searches[Label(i: i, width: size.width, height: size.height), default: []].append(
+        Search(was: was, placed: placed, taken: taken, found: found))
+    }
 
     /// A spot's key, where `spots` takes each box once.
     static func key(_ rect: CGRect) -> Int64 {
