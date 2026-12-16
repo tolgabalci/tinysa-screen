@@ -513,8 +513,14 @@ public enum PeakLabels {
     // unless that leaves labels smaller than laid out all together.
     if !Self.keepsLabels {
       var (goneFree, goneHeld) = (Set<Int>(), Set<Int>())
-      let free = arrange([:], givingWay: { goneFree = $0 })
       let held = arrange(pins, givingWay: { goneHeld = $0 })
+      // None smaller with the labels kept: laid out all together, none can be fewer smaller, and the labels kept win a
+      // tie, so that layout isn't needed.
+      if shortfall(held) == 0, explain == nil {
+        if !goneHeld.isEmpty { givingWay?(goneHeld) }
+        return staying(held)
+      }
+      let free = arrange([:], givingWay: { goneFree = $0 })
       let keeps = shortfall(held) <= shortfall(free)
       explain?(-1, "labels kept where they were: \(shortfall(held)) smaller, laid out together \(shortfall(free))")
       let gone = keeps ? goneHeld : goneFree
