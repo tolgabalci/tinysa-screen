@@ -275,6 +275,14 @@ public enum PeakLabels {
     others: [CGPoint] = [], words: [CGRect] = [], around taken: [Taken] = [],
     givingWay: ((Set<Int>) -> Void)? = nil, settling: Bool = false
   ) -> [(place: Place, form: Form)] {
+    // The outermost call's time alone: this layout calls itself again to settle a crowd.
+    let outermost = measured != nil && measuring == 0
+    let began = outermost ? clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) : 0
+    if measured != nil { measuring += 1 }
+    defer {
+      if measured != nil { measuring -= 1 }
+      if outermost, let measured { measured(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6) }
+    }
     func once(_ gone: inout Set<Int>) -> [(place: Place, form: Form)] {
       var given = Set<Int>()
       let placed = placeOnce(
@@ -347,6 +355,10 @@ public enum PeakLabels {
     /// How many arrows `aimed` left at the middle, a real tip's not clean (a replay's count).
     nonisolated(unsafe) public static var aimsRefused = 0
   #endif
+  /// Called after each `place(forms:)` with the thread's CPU time it took, in milliseconds (a replay's measure).
+  /// Only while `measured` is set, on the one thread a replay lays out on.
+  nonisolated(unsafe) public static var measured: ((Double) -> Void)?
+  nonisolated(unsafe) static var measuring = 0
 
   /// Whether a label left smaller may be bigger with its arrow under another label's corner (`wholeByCorner`): off
   /// only for a replay's comparison (LABELS_NO_CORNERS).

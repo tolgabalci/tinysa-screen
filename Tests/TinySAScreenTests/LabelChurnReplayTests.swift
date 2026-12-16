@@ -118,14 +118,24 @@ final class LabelChurnReplayTests: XCTestCase {
     // CHURN_LAYOUTS: every layout's inputs and labels, a line each, to compare runs (another hash seed, say).
     var dump: [String] = []
     let dumping = env["CHURN_LAYOUTS"] != nil
+    // Each window layout's CPU time on the layout's thread: a window's layout calls the layout more than once (with
+    // the room the next step would give, `LabelRoom.wants`), their times together, counted as its probe comes.
+    var cpu: [Double] = []
+    var pending = 0.0
+    PeakLabels.measured = { pending += $0 }
+    defer { PeakLabels.measured = nil }
     if env["CHURN_PROBE"] == nil {
       PeakOverlay.probe = { p in
         probed += 1
+        cpu.append(pending)
+        pending = 0
         if dumping {
-          // Each label's box, arrow and whether it's clear, exactly, so two builds' layouts compare byte for byte.
+          // Each label's box, arrow, whether it's clear and its form, exactly, so two builds' layouts compare byte for
+          // byte.
           let labels = p.names.indices.map { k in
             let place = p.places[k]
-            return "\(p.names[k])=\(place.rect) \(place.arrowStart.map { "\($0)" } ?? "-") \(place.unclear)"
+            let form = k < p.forms.count ? " \(p.forms[k])" : ""
+            return "\(p.names[k])=\(place.rect) \(place.arrowStart.map { "\($0)" } ?? "-") \(place.unclear)\(form)"
           }.joined(separator: " | ")
           let taken = p.taken.map { "\($0.rect)" }.joined(separator: " ")
           dump.append(String(format: "%.2f ", now) + labels + " | taken " + taken)
@@ -202,6 +212,8 @@ final class LabelChurnReplayTests: XCTestCase {
     defer { PeakOverlay.probe = nil }
     for url in urls {
       said = []
+      cpu = []
+      pending = 0
       let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
       // CHURN_HEIGHT: the view's height in points, taller than the picture for room above it (the picture's own 3:2).
       let size = NSRect(x: 0, y: 0, width: width, height: env["CHURN_HEIGHT"].flatMap(Double.init) ?? width * 2 / 3)
@@ -389,6 +401,15 @@ final class LabelChurnReplayTests: XCTestCase {
       print(
         "CHURN \(url.lastPathComponent): \(moves.count) moves, \(quiet.count) with nothing else changed, \(back.count) out and back, \(clean.count) off a clean spot; \(smaller) of \(labelled) labels drawn smaller; \(layouts) layouts, \(String(format: "%.0f", layoutTime / Double(max(1, layouts)) * 1000)) ms each")
       for (why, n) in reasons.sorted(by: { $0.value > $1.value }) { print("  \(n) laid out again for \(why)") }
+      // CPU per window layout, as the layouts' comparison counted it: the median, p95, max and total, in ms.
+      let sortedCPU = cpu.sorted()
+      func cpuAt(_ q: Double) -> Double {
+        sortedCPU.isEmpty ? 0 : sortedCPU[min(sortedCPU.count - 1, Int(Double(sortedCPU.count) * q))]
+      }
+      print(
+        String(
+          format: "CHURN CPU %@: layouts=%d cpuMedian=%.2f cpuP95=%.2f cpuMax=%.1f cpuTotal=%.0f", url.lastPathComponent,
+          cpu.count, cpuAt(0.5), cpuAt(0.95), sortedCPU.last ?? 0, cpu.reduce(0, +)))
       print("CHURN drawings with labels over each other or over one leaving: \(overlaps.count)")
       for line in overlaps.prefix(40) { print("  " + line.replacingOccurrences(of: "\n", with: " ")) }
       if let out = env["CHURN_LAYOUTS"] {
