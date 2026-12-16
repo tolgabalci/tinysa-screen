@@ -111,6 +111,9 @@ final class LabelChurnReplayTests: XCTestCase {
     // its CPU time is theirs together, counted as its probe comes.
     var cpu: [Double] = []
     var sceneRows: [String] = []
+    // The last layout's probe, and the labels leaving that layouts kept clear of, with when (CHURN_PICTURES' marks).
+    var lastProbe: PeakOverlay.Probe?
+    var recentTaken: [(Double, CGRect)] = []
     var pending = 0.0
     PeakLabels.measured = { pending += $0 }
     defer { PeakLabels.measured = nil }
@@ -140,6 +143,9 @@ final class LabelChurnReplayTests: XCTestCase {
     defer { PeakLabels.measured = nil }
     if env["CHURN_PROBE"] == nil {
       PeakOverlay.probe = { p in
+        lastProbe = p
+        recentTaken.removeAll { $0.0 < now - 2 }
+        for t in p.taken where !recentTaken.contains(where: { $0.1 == t.rect }) { recentTaken.append((now, t.rect)) }
         // CHURN_FRAME=111.08: every label of the layout at that moment, its box, its peak, its form and its price; and
         // CHURN_SCAN="918 MHz#1:full:x0,y0,x1,y1;…", that label's spots in that region (its form's size, 4 points apart),
         // what refuses each by the hard rules with the others where they are, and the cheapest clean one.
@@ -475,8 +481,61 @@ final class LabelChurnReplayTests: XCTestCase {
             view.needsLayout = true
             view.layoutSubtreeIfNeeded()
             view.displayIfNeeded()
-            Showcase.save(Showcase.picture(of: window), url)
-            print(String(format: "CHURN PICTURE %.2f s: room step %d, the picture at %@ in a view of %@", time, view.labelRoomLevel, NSStringFromRect(view.pictureArea), NSStringFromRect(view.bounds)))
+            // Each label leaving that the layout kept clear of, or that left within the last 2 s, as a dotted blue box
+            // (a picture aid, not the app's drawing); and the labels whose nearer whole spot only a leaving label refused.
+            let area = view.pictureArea
+            let marks = recentTaken.filter { $0.0 >= time - 2 }.map(\.1)
+            var picture = Showcase.picture(of: window)
+            if let image = picture, !marks.isEmpty,
+              let context = CGContext(
+                data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            {
+              context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+              context.scaleBy(x: CGFloat(image.width) / window.frame.width, y: CGFloat(image.height) / window.frame.height)
+              context.setStrokeColor(CGColor(red: 0.1, green: 0.55, blue: 1, alpha: 1))
+              context.setLineWidth(2)
+              context.setLineDash(phase: 0, lengths: [6, 4])
+              for r in marks {
+                context.stroke(CGRect(x: area.minX + r.minX, y: area.maxY - r.maxY, width: r.width, height: r.height))
+              }
+              picture = context.makeImage()
+            }
+            Showcase.save(picture, url)
+            var onlyLeaving: [String] = []
+            if let p = lastProbe {
+              let leavingReasons: Set<String> = [
+                "over a leaving label", "a leaving label's arrow through it", "arrow through a leaving label",
+                "arrow across a leaving label's arrow", "arrow across a leaving label's peak in the held line",
+              ]
+              for i in p.places.indices where p.places[i].rect != .zero && i < p.wholes.count {
+                let (rect, top, whole) = (p.places[i].rect, p.tops[i], p.wholes[i])
+                let reach = PeakLabels.reach(rect, to: top)
+                let smaller = i < p.forms.count && p.forms[i] != .full
+                guard smaller || reach > PeakLabels.nearHeights * rect.height else { continue }
+                let step = max(4, p.gap / 2)
+                var found = false
+                var y = max(p.bounds.minY, top.y - reach - whole.height)
+                search: while y <= min(p.bounds.maxY - whole.height, top.y + reach) {
+                  var x = max(p.bounds.minX, top.x - reach - whole.width)
+                  while x <= min(p.bounds.maxX - whole.width, top.x + reach) {
+                    let spot = CGRect(x: x, y: y, width: whole.width, height: whole.height)
+                    x += step
+                    guard smaller || PeakLabels.reach(spot, to: top) < reach - whole.height / 2 else { continue }
+                    let why = Set(PeakLabels.refusals(
+                      i, rect: spot, tops: p.tops, places: p.places, names: p.names, taken: p.taken, within: p.bounds,
+                      words: p.words, trace: p.trace, others: p.others, gap: p.gap))
+                    if !why.isEmpty, why.isSubset(of: leavingReasons) {
+                      found = true
+                      break search
+                    }
+                  }
+                  y += step
+                }
+                if found { onlyLeaving.append(p.names[i]) }
+              }
+            }
+            print(String(format: "CHURN PICTURE %.2f s: room step %d, the picture at %@ in a view of %@; leaving marked %d; nearer whole spot refused only by a leaving label: %d", time, view.labelRoomLevel, NSStringFromRect(view.pictureArea), NSStringFromRect(view.bounds), marks.count, onlyLeaving.count) + " " + onlyLeaving.joined(separator: ", "))
           }
         }
         maxLevel = max(maxLevel, view.labelRoomLevel)
