@@ -513,7 +513,99 @@ final class LabelSolver: @unchecked Sendable {
     }
     if Self.staysPut { stayPut(&s) }
     nearWhereFree(&s)
+    if Self.swaps { swapPlaces(&s) }
   }
+
+  /// Whether two labels with arrows trade places where that makes their arrows shorter or uncrosses them (`swapPlaces`):
+  /// off only for a replay's comparison (LABELS_M10_NO_SWAP).
+  nonisolated(unsafe) static var swaps = ProcessInfo.processInfo.environment["LABELS_M10_NO_SWAP"] == nil
+
+  /// Whether two labels, one or both away from their peaks, sit in the opposite left and right order to their peaks, by
+  /// more than a gap each way: their arrows read as crossed though they don't meet (the owner, raw-929 at 186.13 s).
+  static func reversed(_ a: Cand, _ b: Cand, _ gap: Double) -> Bool {
+    guard a.arrow || b.arrow else { return false }
+    let boxes = a.box.midX - b.box.midX
+    let peaks = a.tx - b.tx
+    return abs(boxes) > gap && abs(peaks) > gap && (boxes > 0) != (peaks > 0)
+  }
+
+  /// Two neighbouring labels, one or both away from their peaks, that read as crossed (their arrows cross, or they sit in
+  /// the opposite left and right order to their peaks: `reversed`) are placed again as a pair, each in its form, with the
+  /// others where they are: each in turn the cheapest clean spot, in both orders, or each centred where the other was,
+  /// both within two of their heights of their peaks.
+  /// The arrangement with the shortest arrows that no longer reads as crossed is taken, their arrows together no longer
+  /// by a label's height. And any two trade places where neither arrow comes longer and both together come a gap shorter
+  /// (a label right by its peak has none). A label kept where it was, and one placed around it, were never placed
+  /// together otherwise (the owner: raw-948 at 295.29 s, 915 MHz above 916's peak and 916 below 915's, where 916 goes
+  /// right above its peak once 915 goes below; raw-929 at 186.13 s, 923 and 924).
+  private func swapPlaces(_ s: inout State) {
+    let field = s.field
+    let gap = Double(field.gap)
+    func length(_ c: Cand) -> Double { c.arrow ? hypot(c.tx - c.sx, c.ty - c.sy) : 0 }
+    func crosses(_ a: Cand, _ b: Cand) -> Bool {
+      func side(_ px: Double, _ py: Double, _ qx: Double, _ qy: Double, _ rx: Double, _ ry: Double) -> Double {
+        (qx - px) * (ry - py) - (qy - py) * (rx - px)
+      }
+      let d1 = side(a.sx, a.sy, a.tx, a.ty, b.sx, b.sy)
+      let d2 = side(a.sx, a.sy, a.tx, a.ty, b.tx, b.ty)
+      let d3 = side(b.sx, b.sy, b.tx, b.ty, a.sx, a.sy)
+      let d4 = side(b.sx, b.sy, b.tx, b.ty, a.tx, a.ty)
+      return a.arrow && b.arrow && d1 * d2 < 0 && d3 * d4 < 0
+    }
+    func moved(_ i: Int, _ c: Cand, to other: Cand) -> Cand? {
+      let size = field.size(i, c.form)
+      let (w, h) = (Double(size.width), Double(size.height))
+      return field.cand(i, c.form, Box(x: other.box.midX - w / 2, y: other.box.midY - h / 2, w: w, h: h))
+    }
+    for (k, i) in field.order.enumerated() {
+      for j in field.order.dropFirst(k + 1) {
+        guard let ci = s.placed[i], let cj = s.placed[j], ci.arrow || cj.arrow else { continue }
+        // Neighbours only.
+        guard abs(ci.box.midX - cj.box.midX) < 3 * (ci.box.w + cj.box.w),
+          abs(ci.box.midY - cj.box.midY) < 6 * (ci.box.h + cj.box.h)
+        else { continue }
+        let read = crosses(ci, cj) || Self.reversed(ci, cj, gap)
+        let before = length(ci) + length(cj)
+        var t = s
+        t.placed[i] = nil
+        t.placed[j] = nil
+        var options: [(Cand, Cand)] = []
+        if let ni = moved(i, ci, to: cj), let nj = moved(j, cj, to: ci), t.fits(ni, i) {
+          var u = t
+          u.placed[i] = ni
+          if u.fits(nj, j) { options.append((ni, nj)) }
+        }
+        if read {
+          for (a, b) in [(i, j), (j, i)] {
+            var u = t
+            guard let ca = u.cheapest(a, (a == i ? ci : cj).form) else { continue }
+            u.placed[a] = ca
+            guard let cb = u.cheapest(b, (b == i ? ci : cj).form) else { continue }
+            options.append(a == i ? (ca, cb) : (cb, ca))
+          }
+        }
+        // Near their peaks only: a pair placed far takes room a crowd needs whole (raw-961 at 91.99 s, 906 MHz smaller).
+        func near(_ c: Cand) -> Bool {
+          hypot(max(c.box.x0 - c.tx, 0, c.tx - c.box.x1), max(c.box.y0 - c.ty, 0, c.ty - c.box.y1)) <= 2 * c.box.h
+        }
+        var best: (Double, Cand, Cand)?
+        for (ni, nj) in options where (ni.box != ci.box || nj.box != cj.box) && near(ni) && near(nj) {
+          let (mi, mj) = (length(ni), length(nj))
+          let shorter = mi <= length(ci) + 0.5 && mj <= length(cj) + 0.5 && mi + mj < before - gap
+          let uncrossed =
+            read && !crosses(ni, nj) && !Self.reversed(ni, nj, gap) && mi + mj <= before + min(ci.box.h, cj.box.h)
+          guard shorter || uncrossed, mi + mj < best?.0 ?? .infinity else { continue }
+          best = (mi + mj, ni, nj)
+        }
+        guard let best else { continue }
+        s.placed[i] = best.1
+        s.placed[j] = best.2
+        deliberate.insert(i)
+        deliberate.insert(j)
+      }
+    }
+  }
+
 
   /// The labels this layout moved on purpose, nearer or to a better spot (fix 1): stay-put leaves them there.
   private var deliberate = Set<Int>()
