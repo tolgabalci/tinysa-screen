@@ -278,9 +278,13 @@ final class PeakOverlay {
   /// The time washes and fades go by: Core Animation's (tests move their own on).
   var clock: () -> CFTimeInterval = CACurrentMediaTime
 
-  /// Labels leaving that gave way to a new peak under them, fading out over `givingWay`, their leave sounds left out.
+  /// Labels leaving that gave way to a new peak under them, gone at once (`givingWay`), their leave sounds left out.
   private var gaveWay = Set<Int>()
-  nonisolated static let givingWay: TimeInterval = 0.3
+  /// How long a label leaving that gives way takes to go: none. Its box, its arrow and its peak in the held line go in
+  /// the drawing that gives its room to another, as a GIF has them. With 0.3 s, its peak left the line at once while its
+  /// box and arrow faded: an arrow at nothing, the owner's "a definite error" (a label's peak stays in the held line
+  /// till the label has gone), and a box at full strength under the label taking its place.
+  nonisolated static let givingWay: TimeInterval = 0
 
   /// Whether label `id`, leaving, gave way to a new peak under it: its leave sound is left out (`PeakSounds`).
   func gaveWay(_ id: Int) -> Bool { gaveWay.contains(id) }
