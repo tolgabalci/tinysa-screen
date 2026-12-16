@@ -206,15 +206,29 @@ final class PeakPictureTests: XCTestCase {
   func testEveryLabelDrawnSmallerIsWholeAgainWhereThereIsRoom() {
     let bounds = CGRect(x: 0, y: 0, width: 480, height: 320)
     let tops = [CGPoint(x: 80, y: 100), CGPoint(x: 240, y: 100), CGPoint(x: 400, y: 100)]
-    // The oldest has no room for its whole form: the leaving labels around it leave only its figures' width.
+    // The oldest has no room for its whole form by its peak: the analyzer's words around it leave only its figures' width.
+    let words = [CGRect(x: 0, y: 0, width: 62, height: 320), CGRect(x: 98, y: 0, width: 50, height: 320)]
+    let placed = PeakLabels.place(
+      forms: Array(repeating: Self.formSizes, count: 3), [.full, .compact, .unit, .tag], at: tops, order: [0, 1, 2],
+      within: bounds, gap: 4, previousForms: [.tag, .unit, .compact], words: words)
+    XCTAssertEqual(placed.dropFirst().map(\.form), [.full, .full], "whole again at once, whatever the oldest takes")
+  }
+
+  /// A label is smaller only where no whole spot exists, never for labels leaving: those in the way of its whole form go
+  /// at once (1.8.0, an RFID inventory: labels small at the top over room a leaving label's arrow crossed).
+  func testLabelsLeavingGiveWayToALabelsWholeForm() {
+    let bounds = CGRect(x: 0, y: 0, width: 480, height: 320)
+    let tops = [CGPoint(x: 80, y: 100), CGPoint(x: 240, y: 100), CGPoint(x: 400, y: 100)]
     let taken = [
       PeakLabels.Taken(rect: CGRect(x: 0, y: 0, width: 62, height: 320)),
       PeakLabels.Taken(rect: CGRect(x: 98, y: 0, width: 50, height: 320)),
     ]
+    var gone = Set<Int>()
     let placed = PeakLabels.place(
       forms: Array(repeating: Self.formSizes, count: 3), [.full, .compact, .unit, .tag], at: tops, order: [0, 1, 2],
-      within: bounds, gap: 4, previousForms: [.tag, .unit, .compact], around: taken)
-    XCTAssertEqual(placed.map(\.form), [.tag, .full, .full])
+      within: bounds, gap: 4, previousForms: [.tag, .unit, .compact], around: taken, givingWay: { gone = $0 })
+    XCTAssertEqual(placed.map(\.form), [.full, .full, .full])
+    XCTAssertFalse(gone.isEmpty, "the labels leaving in the oldest's way go")
   }
 
   /// A hard rule, the owner's: a label is drawn smaller only where no clean spot for a bigger form exists, never because a

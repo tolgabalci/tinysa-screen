@@ -948,24 +948,34 @@ public enum PeakLabels {
       }
       if !grew { break }
     }
-    // A label at its smallest still without a clean spot only because of labels leaving: those go at once, as one
-    // over a peak's top does (`Taken.covers`), and it takes the spot they leave.
+    // A label drawn smaller, or at its smallest still without a clean spot, only because of labels leaving: those go at
+    // once, as one over a peak's top does (`Taken.covers`), and it takes the spot they leave in the biggest form that
+    // has one, the oldest first. Smaller only where no whole spot exists (the owner's requirement, 6), never for a
+    // label fading out (1.8.0, an RFID inventory: four labels small at the top over room a leaving label's arrow and
+    // its piece of the held line crossed).
     var gone = Set<Int>()
     if !taken.isEmpty {
       let margin = max(1, gap / 2)
-      for i in order where result.bad.contains(i) && level[i] == last {
-        guard
-          let spot = Self.spot(
-            for: i, size: sizes[i][last], tops: tops, among: result.places, within: bounds, gap: gap, line: line,
-            was: nil, others: others, around: [])
-        else { continue }
-        let blocking = taken.indices.filter {
-          !gone.contains($0) && !taken[$0].clear(of: spot.rect, start: spot.start, top: tops[i], margin: margin)
+      for i in order where i < count && (level[i] > 0 || result.bad.contains(i)) {
+        let wanted = result.bad.contains(i) ? Array(0...level[i]) : Array(0..<level[i])
+        for k in wanted {
+          guard
+            let spot = Self.spot(
+              for: i, size: sizes[i][k], tops: tops, among: result.places,
+              within: bounds, gap: gap, line: line, was: nil, others: others, around: [])
+          else { continue }
+          let blocking = taken.indices.filter {
+            !gone.contains($0) && !taken[$0].clear(of: spot.rect, start: spot.start, top: tops[i], margin: margin)
+          }
+          // Clean of the labels leaving as they are: the layout had it, or it isn't bigger; nothing to let go.
+          guard !blocking.isEmpty || result.bad.contains(i) else { break }
+          gone.formUnion(blocking)
+          result.places[i] = Place(rect: spot.rect, arrowStart: spot.start)
+          result.bad.remove(i)
+          level[i] = k
+          explain?(i, "\(forms[k]), the labels leaving in its way going at once (\(blocking.sorted()))")
+          break
         }
-        gone.formUnion(blocking)
-        result.places[i] = Place(rect: spot.rect, arrowStart: spot.start)
-        result.bad.remove(i)
-        explain?(i, "\(forms[last]), the labels leaving in its way going at once (\(blocking.sorted()))")
       }
     }
     // Labels mostly new (the hold's start, the editor's In point): laid out once more from this arrangement, as the next
