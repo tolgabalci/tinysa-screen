@@ -860,6 +860,7 @@ final class PeakOverlay {
     memory: LabelMemory
   ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>) {
     let tops = state.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
+    var aims = tops
     let previous = memory.previous(for: state)
     let previousForms = memory.previousForms(for: state)
     var places: [PeakLabels.Place] = []
@@ -878,10 +879,13 @@ final class PeakOverlay {
       // An arrow unless it's right over its top, as a layout would have it.
       let touching = rect.maxY <= top.y && rect.maxY >= top.y - CGFloat(gap) * scale * 3 && rect.minX <= top.x
         && rect.maxX >= top.x
-      places.append(PeakLabels.Place(rect: rect, arrowStart: touching ? nil : PeakLabels.arrow(from: rect, to: top).from))
+      // Its arrow to a real tip where its signal's tips are joined (`PeakLabels.aimed`).
+      let aim = touching ? top : state.peaks[k].tip.map { CGPoint(x: (CGFloat($0) + 0.5) * scale, y: top.y) } ?? top
+      aims[k] = aim
+      places.append(PeakLabels.Place(rect: rect, arrowStart: touching ? nil : PeakLabels.arrow(from: rect, to: aim).from))
       chosen.append(form)
     }
-    return (tops, places, chosen, [])
+    return (aims, places, chosen, [])
   }
 
   /// What a layout gave: its places, and for the flight recorder the labels it had no place of before for and what
@@ -996,6 +1000,10 @@ final class PeakOverlay {
     memory: LabelMemory, taken: [PeakLabels.Taken], above: CGFloat = 0, more: [CGFloat] = []
   ) -> Laid {
     let tops = state.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
+    // A signal's tips joined as one: its arrow points at a real tip (`PeakLabels.aimed`).
+    let tips = state.peaks.map { peak in
+      peak.tip.map { CGPoint(x: (CGFloat($0) + 0.5) * scale, y: (CGFloat(peak.row) + 0.5) * scale) }
+    }
     // Inside the graph, a few pixels clear of the left panel's words, and the window's room above the picture.
     let graph = PeakLabels.bounds(state.graph, scale: scale, above: above)
     let words = state.words.map {
@@ -1029,7 +1037,10 @@ final class PeakOverlay {
         ).map { state.peaks[$0].number })
     }
     if let again = memory.reused(inputs, others: others) {
-      return ((tops, again.map(\.place), again.map(\.form), []), [], [:], [:], nil, pressed(again), 0)
+      let aim = PeakLabels.aimed(
+        again.map(\.place), tops: tops, tips: tips, within: graph, gap: CGFloat(gap) * scale, trace: trace, words: words,
+        others: others, around: taken)
+      return ((aim.tops, aim.places, again.map(\.form), []), [], [:], [:], nil, pressed(again), 0)
     }
     let why = memory.miss(inputs, others: others)
     let fresh = Set(state.peaks.indices.filter { $0 >= previous.count || previous[$0] == nil }.map { state.peaks[$0].number })
@@ -1037,7 +1048,11 @@ final class PeakOverlay {
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
       previous: previous, previousForms: memory.previousForms(for: state), others: others,
       words: words, around: taken, givingWay: { gone = $0 })
-    let places = formed.map(\.place)
+    let aim = PeakLabels.aimed(
+      formed.map(\.place), tops: tops, tips: tips, within: graph, gap: CGFloat(gap) * scale, trace: trace, words: words,
+      others: others, around: taken.indices.filter { !gone.contains($0) }.map { taken[$0] })
+    let places = aim.places
+    let aimedTops = aim.tops
     // How many steps more of room above the picture would spare the labels the most (`LabelRoom.stepsWanted`): laid
     // out again with each further step's room, as the window would lay them out once it's made, every step, since the
     // most room of those that spare as much is taken. Only where a step gives room, and there's something to spare.
@@ -1078,7 +1093,7 @@ final class PeakOverlay {
     #if DEBUG
       probe?(
         Probe(
-          names: names, tops: tops, places: places,
+          names: names, tops: aimedTops, places: places,
           taken: taken.indices.filter { !gone.contains($0) }.map { taken[$0] }, bounds: graph, words: words, trace: trace,
           others: others, gap: CGFloat(gap) * scale, wholes: sizes.map { $0.first ?? .zero }, forms: formed.map(\.form)))
     #endif
@@ -1087,7 +1102,7 @@ final class PeakOverlay {
       let now = places[k].rect
       guard hypot(was.midX - now.midX, was.midY - now.midY) > max(was.height, now.height) else { continue }
       let broken = PeakLabels.refusals(
-        k, rect: was, tops: tops, places: places, names: names, taken: taken, within: graph, words: words,
+        k, rect: was, tops: aimedTops, places: places, names: names, taken: taken, within: graph, words: words,
         trace: trace, others: others, gap: CGFloat(gap) * scale)
       // Right by its peak now, with no arrow, from a spot with one: the one move a label makes from a clean spot.
       let home = places[k].arrowStart == nil && broken.isEmpty
@@ -1102,7 +1117,7 @@ final class PeakOverlay {
           continue
         }
         let size = sizes[k][0]
-        let top = tops[k]
+        let top = aimedTops[k]
         let near: [(String, CGRect)] = [
           ("above", CGRect(x: top.x - size.width / 2, y: top.y - g - size.height, width: size.width, height: size.height)),
           ("below", CGRect(x: top.x - size.width / 2, y: top.y + g, width: size.width, height: size.height)),
@@ -1114,7 +1129,7 @@ final class PeakOverlay {
         for (side, rect) in near {
           var found: [String] = []
           for reason in PeakLabels.refusals(
-            k, rect: rect, tops: tops, places: places, names: names, taken: taken, within: graph, words: words,
+            k, rect: rect, tops: aimedTops, places: places, names: names, taken: taken, within: graph, words: words,
             trace: trace, others: others, gap: g) where !found.contains(reason)
           {
             found.append(reason)
@@ -1128,7 +1143,7 @@ final class PeakOverlay {
     }
     memory.remember(places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
     memory.noteLayout(inputs, formed, others: others)
-    return ((tops, places, formed.map(\.form), gone), fresh, far, left, why, pressed(formed), wants)
+    return ((aimedTops, places, formed.map(\.form), gone), fresh, far, left, why, pressed(formed), wants)
   }
 
   /// A ring in the Mac's accent colour around a peak's top, for a row of the list (highlighted, or under the pointer).

@@ -111,6 +111,8 @@ final class LabelChurnReplayTests: XCTestCase {
     // layouts by how many labels are away from their peaks (with an arrow).
     var (aboveLabels, belowNear, belowFar, onTrace) = (0, 0, 0, 0)
     var farForLeaving = 0
+    // Arrows by where they end against the held line: more than a gap above or below it at the top's column, and the most.
+    var (arrows, offLine, worstOff) = (0, 0, CGFloat(0))
     var awayCounts: [Int: Int] = [:]
     var farTimes: [Int: Int] = [:]
     // CHURN_LAYOUTS: every layout's inputs and labels, a line each, to compare runs (another hash seed, say).
@@ -146,6 +148,15 @@ final class LabelChurnReplayTests: XCTestCase {
           if line.covered(by: rect) > 0 { traceLabels += 1 }
           if CGFloat(line.covered(by: rect)) > rect.width / 4 { onTrace += 1 }
           if PeakLabels.reach(rect, to: p.tops[i]) > 4 * rect.height { farLabels += 1 }
+          if p.places[i].arrowStart != nil {
+            let top = p.tops[i]
+            let ys = p.trace.compactMap { $0 }.filter { abs($0.x - top.x) <= 1 }.map { abs($0.y - top.y) }
+            if let off = ys.min() {
+              arrows += 1
+              if off > p.gap { offLine += 1 }
+              worstOff = max(worstOff, off)
+            }
+          }
           // Far (over 2 of its heights) only for the labels leaving: a nearer clean spot for it but for them.
           if PeakLabels.reach(rect, to: p.tops[i]) > PeakLabels.nearHeights * rect.height {
             let line = PeakLabels.Line(p.trace, within: p.bounds, words: p.words)
@@ -358,6 +369,9 @@ final class LabelChurnReplayTests: XCTestCase {
       print(String(format: "CHURN labels in layouts %d: below their peak %d, over the held line %d, over 4 heights from their peak %d; the picture rescaled %d times (%.2f a minute), only moved %d times, in %.0f s", shownLabels, belowLabels, traceLabels, farLabels, rescales, Double(rescales) / max(time, 1) * 60, slides, time))
       print("CHURN the picture's changes: " + frameChanges.joined(separator: ", "))
       print("CHURN far only for labels leaving \(farForLeaving), labels leaving cut short \(cutShort.count)")
+      print(String(format: "CHURN arrows %d, ending over a gap off the held line %d, the most %.0f points; aims refused %d", arrows, offLine, worstOff, PeakLabels.aimsRefused))
+      PeakLabels.aimsRefused = 0
+      (arrows, offLine, worstOff) = (0, 0, 0)
       farForLeaving = 0
       print(String(format: "CHURN TABLE %@: labels %d, above %d, below near %d, below far %d, on the trace %d, smaller %d, rescales %d, faults %d", url.lastPathComponent, shownLabels, aboveLabels, belowNear, belowFar, onTrace, smaller, rescales, faults))
       print("CHURN labels below and far, by 10 s: " + farTimes.keys.sorted().map { "\($0): \(farTimes[$0]!)" }.joined(separator: ", "))

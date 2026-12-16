@@ -25,6 +25,9 @@ public final class PeakHold: @unchecked Sendable {
     /// Labelled by hand (a ⌘-click on its peak), not picked by the rule: drawn filled in the labels' colour, and
     /// counted on top of the peak count. It stays while its peak is held.
     public var byHand = false
+    /// A signal's tips joined as one (`together`): its column is between them, where a label right above goes, and
+    /// this is a real tip's, the highest nearest that middle, where an arrow to it points. Nil for a single top.
+    public var tip: Int?
   }
 
   public struct State: Equatable, Sendable {
@@ -2060,6 +2063,10 @@ public final class PeakHold: @unchecked Sendable {
       if group.peaks.count > 1 {
         peak.column = (low + high) / 2
         peak.frequency = scale.frequency(column: peak.column, of: graph)
+        // The highest tip nearest the middle: an arrow points at it, never at the valley between the tips (1.8.0: arrows
+        // ended on empty space between a signal's humps).
+        let tip = group.peaks.min { ($0.row, abs($0.column - peak.column)) < ($1.row, abs($1.column - peak.column)) }
+        if let tip, tip.column != peak.column { peak.tip = tip.column }
       }
       // The columns at this megahertz, around the tips: those whose held level reads as this one's came in when.
       var first = low

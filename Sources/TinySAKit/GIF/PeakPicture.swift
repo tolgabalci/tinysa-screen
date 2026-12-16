@@ -607,17 +607,25 @@ struct PeakPicture {
     let inputs = LabelMemory.Inputs(
       since: state.since, numbers: state.peaks.map(\.number), tops: tops, sizes: sizes, forms: forms, bounds: graph,
       gap: CGFloat(gap * scale), words: words, taken: taken)
+    // A signal's tips joined as one: its arrow points at a real tip (`PeakLabels.aimed`).
+    let tips = state.peaks.map { peak in peak.tip.map { tip -> CGPoint in let p = center(tip, peak.row); return CGPoint(x: p.x, y: p.y) } }
+    func aimed(_ places: [PeakLabels.Place]) -> (places: [PeakLabels.Place], tops: [CGPoint]) {
+      PeakLabels.aimed(
+        places, tops: tops, tips: tips, within: graph, gap: CGFloat(gap * scale), trace: trace, words: words,
+        others: others, around: taken)
+    }
     if let memory, let again = memory.reused(inputs, others: others) {
-      return (tops, again.map(\.place), again.map(\.form))
+      let aim = aimed(again.map(\.place))
+      return (aim.tops, aim.places, again.map(\.form))
     }
     let formed = PeakLabels.place(
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap * scale), trace: trace,
       previous: memory?.previous(for: state) ?? [], previousForms: memory?.previousForms(for: state) ?? [],
       others: others, words: words, around: taken, givingWay: givingWay)
-    let places = formed.map(\.place)
-    memory?.remember(places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
+    let aim = aimed(formed.map(\.place))
+    memory?.remember(aim.places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
     memory?.noteLayout(inputs, formed, others: others)
-    return (tops, places, formed.map(\.form))
+    return (aim.tops, aim.places, formed.map(\.form))
   }
 
   /// What the labels are placed among, in the picture's pixels: the peaks' tops, the graph they stay inside (a few

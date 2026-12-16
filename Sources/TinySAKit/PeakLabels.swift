@@ -298,6 +298,56 @@ public enum PeakLabels {
     return placed
   }
 
+  /// The labels laid out at `tops`, their arrows aimed at `tips` instead where a peak has one (a signal's tips joined as
+  /// one, `PeakHold.Peak.tip`): a label right above stays centred between the tips, and an arrow points at a real tip,
+  /// where it's still clean by every rule with the others as they are (else at the middle, as laid out). The places and
+  /// the tops their arrows point at.
+  public static func aimed(
+    _ placed: [Place], tops: [CGPoint], tips: [CGPoint?], within bounds: CGRect, gap: CGFloat, trace: [CGPoint?] = [],
+    words: [CGRect] = [], others: [CGPoint] = [], around taken: [Taken] = []
+  ) -> (places: [Place], tops: [CGPoint]) {
+    guard tips.contains(where: { $0 != nil }) else { return (placed, tops) }
+    var (places, aims) = (placed, tops)
+    let line = Line(trace, within: bounds, words: words)
+    let margin = max(1, gap / 2)
+    for i in places.indices where i < tips.count && i < aims.count {
+      guard let tip = tips[i], places[i].rect != .zero, places[i].arrowStart != nil else { continue }
+      var trying = aims
+      trying[i] = tip
+      if let spot = Self.spot(places[i].rect, for: i, tops: trying, within: bounds, gap: gap, line: line, others: others),
+        places.indices.allSatisfy({ j in
+          j == i || places[j].rect == .zero
+            || Layout.apart(
+              spot, tip, Spot(rect: places[j].rect, start: places[j].arrowStart, cost: 0), aims[j], margin: margin,
+              corners: cornersAllowed)
+        }),
+        taken.allSatisfy({ $0.clear(of: spot.rect, start: spot.start, top: tip, margin: margin) })
+      {
+        places[i].arrowStart = spot.start
+        aims[i] = tip
+        continue
+      }
+      // Its arrow to the tip from where it is isn't clean: the label goes where one to the tip is, the cheapest such
+      // spot with the others where they are, its own first; else it stays, its arrow at the middle.
+      if let spot = Self.spot(
+        for: i, size: places[i].rect.size, tops: trying, among: places.map { $0.rect == .zero ? nil : $0 },
+        within: bounds, gap: gap, line: line, was: places[i].rect, others: others, around: taken)
+      {
+        places[i] = Place(rect: spot.rect, arrowStart: spot.start)
+        aims[i] = tip
+        continue
+      }
+      #if DEBUG
+        aimsRefused += 1
+      #endif
+    }
+    return (places, aims)
+  }
+  #if DEBUG
+    /// How many arrows `aimed` left at the middle, a real tip's not clean (a replay's count).
+    nonisolated(unsafe) public static var aimsRefused = 0
+  #endif
+
   /// Whether a label left smaller may be bigger with its arrow under another label's corner (`wholeByCorner`): off
   /// only for a replay's comparison (LABELS_NO_CORNERS).
   nonisolated(unsafe) static var cornersAllowed = ProcessInfo.processInfo.environment["LABELS_NO_CORNERS"] == nil
