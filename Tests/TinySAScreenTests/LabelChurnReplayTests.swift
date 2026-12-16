@@ -91,6 +91,11 @@ final class LabelChurnReplayTests: XCTestCase {
     var (faults, farLayouts, aboveLayouts, probed) = (0, 0, 0, 0)
     // Labels in every layout: all shown, below their peak, over the held line, over 4 of their heights from their peak.
     var (shownLabels, belowLabels, traceLabels, farLabels) = (0, 0, 0, 0)
+    // Above their peak; below it, near (within 2 of its heights) and far; on the held line (over a quarter of its width);
+    // layouts by how many labels are away from their peaks (with an arrow).
+    var (aboveLabels, belowNear, belowFar, onTrace) = (0, 0, 0, 0)
+    var awayCounts: [Int: Int] = [:]
+    var farTimes: [Int: Int] = [:]
     // CHURN_LAYOUTS: every layout's inputs and labels, a line each, to compare runs (another hash seed, say).
     var dump: [String] = []
     let dumping = env["CHURN_LAYOUTS"] != nil
@@ -111,10 +116,21 @@ final class LabelChurnReplayTests: XCTestCase {
         for i in shown {
           let rect = p.places[i].rect
           shownLabels += 1
-          if rect.minY >= p.tops[i].y + p.gap - 0.5 { belowLabels += 1 }
+          if rect.minY >= p.tops[i].y + p.gap - 0.5 {
+            belowLabels += 1
+            if PeakLabels.reach(rect, to: p.tops[i]) > 2 * rect.height {
+              belowFar += 1
+              farTimes[Int(now / 10) * 10, default: 0] += 1
+            } else {
+              belowNear += 1
+            }
+          }
+          if rect.maxY <= p.tops[i].y - p.gap + 0.5 { aboveLabels += 1 }
           if line.covered(by: rect) > 0 { traceLabels += 1 }
+          if CGFloat(line.covered(by: rect)) > rect.width / 4 { onTrace += 1 }
           if PeakLabels.reach(rect, to: p.tops[i]) > 4 * rect.height { farLabels += 1 }
         }
+        awayCounts[shown.filter { p.places[$0].arrowStart != nil }.count, default: 0] += 1
         if shown.contains(where: { p.places[$0].rect.minY < 0 }) { aboveLayouts += 1 }
         if shown.contains(where: { PeakLabels.reach(p.places[$0].rect, to: p.tops[$0]) > 4 * p.places[$0].rect.height }) {
           farLayouts += 1
@@ -303,7 +319,13 @@ final class LabelChurnReplayTests: XCTestCase {
       print("CHURN faults \(faults) in \(probed) layouts, layouts with a label over 4 heights from its peak \(farLayouts), with one above the picture \(aboveLayouts); the picture rescaled or moved for the labels' room \(view.labelRoomChanges) times, at most step \(maxLevel)")
       print(String(format: "CHURN labels in layouts %d: below their peak %d, over the held line %d, over 4 heights from their peak %d; the picture rescaled %d times (%.2f a minute), only moved %d times, in %.0f s", shownLabels, belowLabels, traceLabels, farLabels, rescales, Double(rescales) / max(time, 1) * 60, slides, time))
       print("CHURN the picture's changes: " + frameChanges.joined(separator: ", "))
+      print(String(format: "CHURN TABLE %@: labels %d, above %d, below near %d, below far %d, on the trace %d, smaller %d, rescales %d, faults %d", url.lastPathComponent, shownLabels, aboveLabels, belowNear, belowFar, onTrace, smaller, rescales, faults))
+      print("CHURN labels below and far, by 10 s: " + farTimes.keys.sorted().map { "\($0): \(farTimes[$0]!)" }.joined(separator: ", "))
+      farTimes = [:]
+      print("CHURN layouts by labels away from their peaks: " + awayCounts.keys.sorted().map { "\($0): \(awayCounts[$0]!)" }.joined(separator: ", "))
       (shownLabels, belowLabels, traceLabels, farLabels) = (0, 0, 0, 0)
+      (aboveLabels, belowNear, belowFar, onTrace) = (0, 0, 0, 0)
+      awayCounts = [:]
       (faults, farLayouts, aboveLayouts, probed, cornerLayouts) = (0, 0, 0, 0, 0)
       let swaps = said.filter { $0.contains(" hides and ") }.count
       let hides = said.filter { $0.contains(" hides: ") }.count
