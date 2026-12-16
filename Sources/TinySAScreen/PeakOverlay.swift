@@ -1041,8 +1041,11 @@ final class PeakOverlay {
         ).map { state.peaks[$0].number })
     }
     if let again = memory.reused(inputs, others: others) {
+      let settled = PeakLabels.homed(
+        again.map(\.place), tops: tops, within: graph, gap: CGFloat(gap) * scale, trace: trace, words: words,
+        others: others, around: taken)
       let aim = PeakLabels.aimed(
-        again.map(\.place), tops: tops, tips: tips, within: graph, gap: CGFloat(gap) * scale, trace: trace, words: words,
+        settled, tops: tops, tips: tips, within: graph, gap: CGFloat(gap) * scale, trace: trace, words: words,
         others: others, around: taken)
       return ((aim.tops, aim.places, again.map(\.form), []), [], [:], [:], nil, pressed(again), 0)
     }
@@ -1052,8 +1055,13 @@ final class PeakOverlay {
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
       previous: previous, previousForms: memory.previousForms(for: state), others: others,
       words: words, around: taken, givingWay: { gone = $0 })
+    let staying = taken.indices.filter { !gone.contains($0) }.map { taken[$0] }
+    // Labels right above their peaks where that's free (`PeakLabels.homed`), then arrows at real tips.
+    let settled = PeakLabels.homed(
+      formed.map(\.place), tops: tops, within: graph, gap: CGFloat(gap) * scale, trace: trace, words: words,
+      others: others, around: staying)
     let aim = PeakLabels.aimed(
-      formed.map(\.place), tops: tops, tips: tips, within: graph, gap: CGFloat(gap) * scale, trace: trace, words: words,
+      settled, tops: tops, tips: tips, within: graph, gap: CGFloat(gap) * scale, trace: trace, words: words,
       others: others, around: taken.indices.filter { !gone.contains($0) }.map { taken[$0] })
     let places = aim.places
     let aimedTops = aim.tops

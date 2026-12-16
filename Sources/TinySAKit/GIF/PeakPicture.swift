@@ -610,8 +610,11 @@ struct PeakPicture {
     // A signal's tips joined as one: its arrow points at a real tip (`PeakLabels.aimed`).
     let tips = state.peaks.map { peak in peak.tip.map { tip -> CGPoint in let p = center(tip, peak.row); return CGPoint(x: p.x, y: p.y) } }
     func aimed(_ places: [PeakLabels.Place]) -> (places: [PeakLabels.Place], tops: [CGPoint]) {
-      PeakLabels.aimed(
-        places, tops: tops, tips: tips, within: graph, gap: CGFloat(gap * scale), trace: trace, words: words,
+      let settled = PeakLabels.homed(
+        places, tops: tops, within: graph, gap: CGFloat(gap * scale), trace: trace, words: words, others: others,
+        around: taken)
+      return PeakLabels.aimed(
+        settled, tops: tops, tips: tips, within: graph, gap: CGFloat(gap * scale), trace: trace, words: words,
         others: others, around: taken)
     }
     if let memory, let again = memory.reused(inputs, others: others) {

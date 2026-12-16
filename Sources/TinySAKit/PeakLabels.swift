@@ -344,6 +344,41 @@ public enum PeakLabels {
     return placed
   }
 
+  /// The labels with each that isn't right above its peak moved there, centred, a gap above its top with no arrow, where
+  /// that's clean by every rule with the others where they are: the owner's first choice, and a label kept beside its
+  /// peak or further while right above it was free read as placed badly (1.8.0, an RFID inventory: 910 MHz beside its
+  /// peak, right above it clean). A label coming home is no move without reason.
+  public static func homed(
+    _ placed: [Place], tops: [CGPoint], within bounds: CGRect, gap: CGFloat, trace: [CGPoint?] = [],
+    words: [CGRect] = [], others: [CGPoint] = [], around taken: [Taken] = []
+  ) -> [Place] {
+    guard homes else { return placed }
+    var places = placed
+    let count = min(places.count, tops.count)
+    let line = Line(trace, within: bounds, words: words)
+    let margin = max(1, gap / 2)
+    for i in 0..<count where places[i].rect != .zero {
+      let (rect, top) = (places[i].rect, tops[i])
+      let home = CGRect(x: top.x - rect.width / 2, y: top.y - gap - rect.height, width: rect.width, height: rect.height)
+      guard abs(rect.midX - home.midX) > 0.5 || abs(rect.midY - home.midY) > 0.5,
+        let spot = Self.spot(home, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others),
+        spot.start == nil,
+        (0..<count).allSatisfy({ j in
+          j == i || places[j].rect == .zero
+            || Layout.apart(spot, top, Spot(rect: places[j].rect, start: places[j].arrowStart, cost: 0), tops[j], margin: margin)
+        }),
+        taken.allSatisfy({ $0.clear(of: spot.rect, start: nil, top: top, margin: margin) })
+      else { continue }
+      explain?(i, "right above its peak: clean there")
+      places[i] = Place(rect: spot.rect)
+    }
+    return places
+  }
+
+  /// Whether a label goes right above its peak where that's free (`homed`): off only for a replay's comparison
+  /// (LABELS_NOT_HOME).
+  nonisolated(unsafe) static var homes = ProcessInfo.processInfo.environment["LABELS_NOT_HOME"] == nil
+
   /// The labels laid out at `tops`, their arrows aimed at `tips` instead where a peak has one (a signal's tips joined as
   /// one, `PeakHold.Peak.tip`): a label right above stays centred between the tips, and an arrow points at a real tip,
   /// where it's still clean by every rule with the others as they are (else at the middle, as laid out). The places and
