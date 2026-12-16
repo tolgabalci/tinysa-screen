@@ -52,7 +52,18 @@ final class LabelChurnReplayTests: XCTestCase {
         guard span.count == 2, now >= span[0], now <= span[1], let i = p.names.firstIndex(of: name) else { return }
         let place = p.places[i]
         let top = p.tops[i]
-        let size = place.rect.size
+        // CHURN_PROBE_WHOLE: the spots at the label's whole size, and with CHURN_PROBE_BELOW, every one below or beside
+        // its peak (not above it), however far, with what refused each.
+        let whole = env["CHURN_PROBE_WHOLE"] != nil && i < p.wholes.count
+        let size = whole ? p.wholes[i] : place.rect.size
+        // The held line where its arrow ends: the line's height at its top's column, and its highest within a label's
+        // half-width either side.
+        let near = p.trace.compactMap { $0 }.filter { abs($0.x - top.x) <= 1 }.map(\.y)
+        let around = p.trace.compactMap { $0 }.filter { abs($0.x - top.x) <= place.rect.width / 2 }
+        if let y = near.min(), let high = around.min(by: { $0.y < $1.y }) {
+          print(String(format: "  the held line at its top's column: y %.0f, its top y %.0f (%.0f below); highest near: %.0f,%.0f", y, top.y, y - top.y, high.x, high.y))
+        }
+        if whole { print("  its form: \(i < p.forms.count ? "\(p.forms[i])" : "?"), whole \(Int(size.width))x\(Int(size.height))") }
         let reach = PeakLabels.reach(place.rect, to: top)
         var found: [(CGFloat, CGRect, [String])] = []
         var y = p.bounds.minY
@@ -62,8 +73,10 @@ final class LabelChurnReplayTests: XCTestCase {
             let rect = CGRect(x: x, y: y, width: size.width, height: size.height)
             let d = PeakLabels.reach(rect, to: top)
             // CHURN_PROBE_ABOVE: every spot above its peak, however far, for a label placed below it.
-            let wanted = env["CHURN_PROBE_ABOVE"] != nil
-              ? place.rect.minY >= top.y && rect.maxY <= top.y - p.gap : d < reach - size.height / 2
+            let wanted = env["CHURN_PROBE_BELOW"] != nil
+              ? rect.maxY > top.y - p.gap
+              : env["CHURN_PROBE_ABOVE"] != nil
+                ? place.rect.minY >= top.y && rect.maxY <= top.y - p.gap : d < reach - size.height / 2
             if wanted {
               found.append(
                 (d, rect, PeakLabels.refusals(
@@ -78,7 +91,10 @@ final class LabelChurnReplayTests: XCTestCase {
         var why: [String: Int] = [:]
         for f in found { for r in Set(f.2.map { $0.replacingOccurrences(of: #" \d+ MHz"#, with: " N MHz", options: .regularExpression) }) { why[r, default: 0] += 1 } }
         print(String(format: "PROBE %.2f s %@ at %.0f,%.0f %.0fx%.0f, top %.0f,%.0f, %.1f heights away; %d nearer spots, %d clean", now, name, place.rect.midX, place.rect.midY, size.width, size.height, top.x, top.y, reach / size.height, found.count, found.filter { $0.2.isEmpty }.count))
-        for f in found.prefix(6) { print(String(format: "  at %.0f,%.0f (%.1f heights): %@", f.1.midX, f.1.midY, f.0 / size.height, f.2.isEmpty ? "clean" : f.2.joined(separator: ", "))) }
+        for f in found.prefix(env["CHURN_PROBE_SHOW"].flatMap(Int.init) ?? 6) { print(String(format: "  at %.0f,%.0f (%.1f heights): %@", f.1.midX, f.1.midY, f.0 / size.height, f.2.isEmpty ? "clean" : f.2.joined(separator: ", "))) }
+        // Spots refused only by the labels leaving: free once they've gone.
+        let byLeaving = found.filter { !$0.2.isEmpty && $0.2.allSatisfy { $0.contains("leaving") } }
+        print("  refused only by labels leaving: \(byLeaving.count)" + (byLeaving.first.map { String(format: ", the nearest at %.0f,%.0f (%.1f heights): %@", $0.1.midX, $0.1.midY, $0.0 / size.height, $0.2.joined(separator: ", ")) } ?? ""))
         print("  refused by: " + why.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)" }.joined(separator: "; "))
       }
     }
@@ -94,6 +110,7 @@ final class LabelChurnReplayTests: XCTestCase {
     // Above their peak; below it, near (within 2 of its heights) and far; on the held line (over a quarter of its width);
     // layouts by how many labels are away from their peaks (with an arrow).
     var (aboveLabels, belowNear, belowFar, onTrace) = (0, 0, 0, 0)
+    var farForLeaving = 0
     var awayCounts: [Int: Int] = [:]
     var farTimes: [Int: Int] = [:]
     // CHURN_LAYOUTS: every layout's inputs and labels, a line each, to compare runs (another hash seed, say).
@@ -129,6 +146,16 @@ final class LabelChurnReplayTests: XCTestCase {
           if line.covered(by: rect) > 0 { traceLabels += 1 }
           if CGFloat(line.covered(by: rect)) > rect.width / 4 { onTrace += 1 }
           if PeakLabels.reach(rect, to: p.tops[i]) > 4 * rect.height { farLabels += 1 }
+          // Far (over 2 of its heights) only for the labels leaving: a nearer clean spot for it but for them.
+          if PeakLabels.reach(rect, to: p.tops[i]) > PeakLabels.nearHeights * rect.height {
+            let line = PeakLabels.Line(p.trace, within: p.bounds, words: p.words)
+            func near(_ taken: [PeakLabels.Taken]) -> Bool {
+              PeakLabels.nearestClean(
+                i, size: rect.size, tops: p.tops, places: p.places, within: p.bounds, gap: p.gap, line: line,
+                others: p.others, around: taken) != nil
+            }
+            if !p.taken.isEmpty, !near(p.taken), near([]) { farForLeaving += 1 }
+          }
         }
         awayCounts[shown.filter { p.places[$0].arrowStart != nil }.count, default: 0] += 1
         if shown.contains(where: { p.places[$0].rect.minY < 0 }) { aboveLayouts += 1 }
@@ -190,7 +217,9 @@ final class LabelChurnReplayTests: XCTestCase {
       var overlaps: [String] = []
       // CHURN_DRAWN=111-113: every drawing of that stretch, its labels and those leaving, with their opacities.
       let drawnSpan = env["CHURN_DRAWN"].map { $0.split(separator: "-").compactMap { Double($0) } } ?? []
+      var cutShort = Set<String>()
       PeakOverlay.drewLabels = { labels, leaving, waiting in
+        for l in leaving where l.1.contains("(gave way)") { cutShort.insert(l.1 + NSStringFromRect(l.0)) }
         if drawnSpan.count == 2, now >= drawnSpan[0], now <= drawnSpan[1] {
           print(String(format: "DRAWN %.2f s%@", now, waiting ? " (waiting for its layout)" : ""))
           for l in labels { print("  label " + l.1.replacingOccurrences(of: "\n", with: " / ") + " " + NSStringFromRect(l.0)) }
@@ -328,6 +357,8 @@ final class LabelChurnReplayTests: XCTestCase {
       print("CHURN faults \(faults) in \(probed) layouts, layouts with a label over 4 heights from its peak \(farLayouts), with one above the picture \(aboveLayouts); the picture rescaled or moved for the labels' room \(view.labelRoomChanges) times, at most step \(maxLevel)")
       print(String(format: "CHURN labels in layouts %d: below their peak %d, over the held line %d, over 4 heights from their peak %d; the picture rescaled %d times (%.2f a minute), only moved %d times, in %.0f s", shownLabels, belowLabels, traceLabels, farLabels, rescales, Double(rescales) / max(time, 1) * 60, slides, time))
       print("CHURN the picture's changes: " + frameChanges.joined(separator: ", "))
+      print("CHURN far only for labels leaving \(farForLeaving), labels leaving cut short \(cutShort.count)")
+      farForLeaving = 0
       print(String(format: "CHURN TABLE %@: labels %d, above %d, below near %d, below far %d, on the trace %d, smaller %d, rescales %d, faults %d", url.lastPathComponent, shownLabels, aboveLabels, belowNear, belowFar, onTrace, smaller, rescales, faults))
       print("CHURN labels below and far, by 10 s: " + farTimes.keys.sorted().map { "\($0): \(farTimes[$0]!)" }.joined(separator: ", "))
       farTimes = [:]

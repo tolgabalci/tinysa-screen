@@ -330,18 +330,16 @@ final class PeakPictureTests: XCTestCase {
   func testALabelGoesFurtherRatherThanSmaller() {
     let bounds = CGRect(x: 0, y: 0, width: 480, height: 320)
     let tops = [CGPoint(x: 240, y: 10)]
-    // Labels leaving on both sides, down to 200, with a channel between them too narrow for its whole form.
-    let taken = [
-      PeakLabels.Taken(rect: CGRect(x: 0, y: 0, width: 220, height: 200)),
-      PeakLabels.Taken(rect: CGRect(x: 260, y: 0, width: 220, height: 200)),
-    ]
+    // The analyzer's words on both sides, down to 200, with a channel between them too narrow for its whole form (labels
+    // leaving there would give way to it now).
+    let words = [CGRect(x: 0, y: 0, width: 220, height: 200), CGRect(x: 260, y: 0, width: 220, height: 200)]
     let placed = PeakLabels.place(
       forms: [Self.formSizes], [.full, .compact, .unit, .tag], at: tops, within: bounds, gap: 4,
-      previousForms: [.compact], around: taken)
+      previousForms: [.compact], words: words)
     XCTAssertEqual(placed[0].form, .full)
     XCTAssertGreaterThan(placed[0].place.rect.minY - tops[0].y, 4.5 * 40, "deeper than up to 1.8.0 allowed")
     XCTAssertNotNil(placed[0].place.arrowStart)
-    XCTAssertTrue(taken.allSatisfy { $0.clear(of: placed[0].place.rect, start: placed[0].place.arrowStart, top: tops[0], margin: 2) })
+    XCTAssertFalse(words.contains { $0.intersects(placed[0].place.rect) })
   }
 
   /// Labels go right above their peaks, centred, no arrow; at the graph's edge, shifted to fit with the peak still

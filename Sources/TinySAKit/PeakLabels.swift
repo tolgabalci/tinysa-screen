@@ -977,6 +977,25 @@ public enum PeakLabels {
           break
         }
       }
+      // A label whole but far from its peak (over `nearHeights` of its heights) where a nearer whole spot is clean but
+      // for labels leaving: those go at once and it comes near, the oldest first. Only for a label far or smaller, never
+      // otherwise (the owner, 2026-12-15: "only when it would cause a far or a smaller label").
+      for i in order where i < count && level[i] == 0 && !result.bad.contains(i) {
+        guard let place = result.places[i], place.rect != .zero,
+          reach(place.rect, to: tops[i]) > nearHeights * place.rect.height,
+          let spot = nearestClean(
+            i, size: sizes[i][0], tops: tops, places: result.places.map { $0 ?? Place(rect: .zero) }, within: bounds,
+            gap: gap, line: line, others: others, around: [])
+        else { continue }
+        let blocking = taken.indices.filter {
+          !gone.contains($0) && !taken[$0].clear(of: spot.rect, start: spot.start, top: tops[i], margin: margin)
+        }
+        // Clean of the labels leaving as they are: bringing it near is `nearWhereFree`'s, not theirs to give way for.
+        guard !blocking.isEmpty else { continue }
+        gone.formUnion(blocking)
+        result.places[i] = Place(rect: spot.rect, arrowStart: spot.start)
+        explain?(i, "near its peak, the labels leaving in its way going at once (\(blocking.sorted()))")
+      }
     }
     // Labels mostly new (the hold's start, the editor's In point): laid out once more from this arrangement, as the next
     // picture would lay them out, so this picture shows the settled one, never one that moves on at the next.

@@ -898,6 +898,9 @@ final class PeakOverlay {
       var trace: [CGPoint?]
       var others: [CGPoint]
       var gap: CGFloat
+      /// Each label's whole size, and the forms it was laid out in.
+      var wholes: [CGSize] = []
+      var forms: [PeakLabels.Form] = []
     }
     nonisolated(unsafe) static var probe: ((Probe) -> Void)?
     /// Each drawing of the labels, for a replay to check what's on the screen: the labels' boxes and words, those
@@ -1075,8 +1078,9 @@ final class PeakOverlay {
     #if DEBUG
       probe?(
         Probe(
-          names: names, tops: tops, places: places, taken: taken, bounds: graph, words: words, trace: trace,
-          others: others, gap: CGFloat(gap) * scale))
+          names: names, tops: tops, places: places,
+          taken: taken.indices.filter { !gone.contains($0) }.map { taken[$0] }, bounds: graph, words: words, trace: trace,
+          others: others, gap: CGFloat(gap) * scale, wholes: sizes.map { $0.first ?? .zero }, forms: formed.map(\.form)))
     #endif
     for k in places.indices where k < previous.count {
       guard let was = previous[k], was != .zero else { continue }
