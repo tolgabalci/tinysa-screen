@@ -39,6 +39,12 @@ final class LabelSolver: @unchecked Sendable {
   /// up to these many above its peak, beside it, below it and anywhere else.
   static let shares = [40, 16, 40, 24]
   static let cells = (x: 6.0, y: 4.0)
+  /// What a spot below its peak costs more than its price where there's room above the picture: below comes last, after
+  /// any clean spot above or beside however long its arrow (the owner's order: right above, higher with an arrow, shifted,
+  /// beside, below; and room above before a label goes below its peak). A label below its peak lies on its own line; one
+  /// above with a long arrow leaves the line in sight (LABELS_M10_BELOW, 0 for prices alone).
+  nonisolated(unsafe) static var belowLast =
+    Double(ProcessInfo.processInfo.environment["LABELS_M10_BELOW"] ?? "") ?? 2_000
 
   // What the last layout had.
   private var lastNumbers = Set<Int>()
@@ -200,7 +206,65 @@ final class LabelSolver: @unchecked Sendable {
       place(i, &s)
     }
     grow(&s, event: event, fresh: fresh)
+    lifted = []
+    // Only with room above the picture: with none, tiers above the peaks rarely find room the layout hadn't.
+    if Self.lifts, field.bounds.minY < 0 { lift(&s, fresh: fresh) }
     improveSpots(&s)
+  }
+
+  /// Whether a crowd with a label placed below its peak goes in tiers above its peaks where that leaves fewer below
+  /// (`lift`): off only for a replay's comparison (LABELS_M10_NO_LIFT).
+  nonisolated(unsafe) static var lifts = ProcessInfo.processInfo.environment["LABELS_M10_NO_LIFT"] == nil
+  /// The labels `lift` moved this layout, which stay where it put them.
+  private var lifted = Set<Int>()
+
+  /// Each label placed afresh below its peak, the oldest first: its crowd (peaks closer than their labels' widths) in
+  /// tiers (`Tiers`), each in its form, the labels outside it where they are, taken where fewer of the crowd are below
+  /// their peaks. A crowd whose tops sit within a label's width has no spot above for one label alone, its arrow running
+  /// behind the labels over its neighbours (the owner's room crowd, 917 to 922 MHz), while the crowd in tiers above,
+  /// in the order of its peaks, has every arrow clear. The owner's order: room above before a label goes below its peak.
+  private func lift(_ s: inout State, fresh: Set<Int>) {
+    let field = s.field
+    let g = field.ground
+    func below(_ j: Int) -> Bool {
+      guard let c = s.placed[j] else { return false }
+      return c.box.y0 >= g.ty[j] + g.gap - 0.5
+    }
+    var tried = Set<[Int]>()
+    for i in field.order where fresh.contains(i) && below(i) && !lifted.contains(i) {
+      var members: [Int] = [i]
+      var grown = true
+      while grown {
+        grown = false
+        for j in 0..<field.n where !members.contains(j) {
+          let wj = Double(field.size(j, 0).width)
+          if members.contains(where: { abs(g.tx[$0] - g.tx[j]) < Double(field.size($0, 0).width) + wj }) {
+            members.append(j)
+            grown = true
+          }
+        }
+      }
+      members.sort { field.rank[$0] < field.rank[$1] }
+      guard tried.insert(members).inserted, members.allSatisfy({ s.placed[$0] != nil }) else { continue }
+      let now = members.filter(below).count
+      let forms = members.map { s.placed[$0]!.form }
+      var saved: [Int: Cand] = [:]
+      for m in members {
+        saved[m] = s.placed[m]
+        s.placed[m] = nil
+      }
+      let staying = s
+      var tiers = Tiers(field: field, fits: { staying.fits($0, $1) })
+      if let found = tiers.run(members, forms: forms) {
+        let after = members.indices.filter { found[$0].box.y0 >= g.ty[members[$0]] + g.gap - 0.5 }.count
+        if after < now {
+          for (k, m) in members.enumerated() { s.placed[m] = found[k] }
+          lifted.formUnion(members)
+          continue
+        }
+      }
+      for (m, c) in saved { s.placed[m] = c }
+    }
   }
 
   /// Label `i` placed: whole at its cheapest clean spot, else whole with its neighbourhood laid out again, else its crowd
@@ -335,7 +399,7 @@ final class LabelSolver: @unchecked Sendable {
   private func stayPut(_ s: inout State) {
     let field = s.field
     var back: [Int: Cand] = [:]
-    for i in field.order {
+    for i in field.order where !lifted.contains(i) {
       guard let c = s.placed[i], let k = field.kept(i, c.form), k.box != c.box else { continue }
       if !c.arrow && k.arrow { continue }
       back[i] = k
@@ -884,8 +948,14 @@ final class LabelSolver: @unchecked Sendable {
     let high: [Double]
     let taken: [PeakLabels.Taken]
     let takenBoxes: [Box]
+    /// What a spot below its peak costs more (`LabelSolver.belowLast`): only with room above the picture, which the
+    /// labels go up into (the window's bounds above the picture's top; a GIF's room shifts its picture down instead, so a
+    /// GIF's labels are priced as the shared prices have it). Without it, below is where a crowd goes before a label is
+    /// smaller.
+    let belowLast: Double
 
     init(_ input: Input, line: PeakLabels.Line) {
+      belowLast = input.bounds.minY < 0 ? LabelSolver.belowLast : 0
       bounds = Box(input.bounds)
       words = input.words.map(Box.init)
       tx = input.tops.map { Double($0.x) }
@@ -967,7 +1037,7 @@ final class LabelSolver: @unchecked Sendable {
           cost = Double(PeakLabels.Price.shiftedArrow) + length * (1 + 2 * lean * lean) + shift / 2
         }
       } else if r.y0 >= topY + gap - 0.5 {
-        cost = Double(PeakLabels.Price.below) + length * (1 + 2 * lean * lean)
+        cost = Double(PeakLabels.Price.below) + length * (1 + 2 * lean * lean) + belowLast
       } else {
         let level = topY >= r.y0 + gap && topY <= r.y1 - gap
         let across = topX < r.x0 ? r.x0 - topX : topX - r.x1
