@@ -1619,6 +1619,9 @@ public enum PeakLabels {
         /// Its box and arrow together, a margin wider: two spots whose extents don't meet are apart.
         let extent: Edges
         let parent: Int
+        /// The right edge furthest right of its extent and those of every label before it in the arrangement: a spot
+        /// whose extent starts there or right of it meets none of them.
+        let rightmost: CGFloat
       }
       /// A rectangle's edges, to tell whether two meet without a call into CoreGraphics for each (as `intersects`:
       /// rectangles that only touch don't meet).
@@ -1715,6 +1718,8 @@ public enum PeakLabels {
                 var clear = true
                 while node >= 0 {
                   let other = nodes[node]
+                  // Every label from here back lies left of it: none meets it.
+                  if other.rightmost <= reach.minX { break }
                   if reach.meets(other.extent), !Self.apart(spot, tops[i], other.spot, other.top, margin: margin) {
                     clear = false
                     break
@@ -1722,7 +1727,10 @@ public enum PeakLabels {
                   node = other.parent
                 }
                 guard clear else { continue }
-                nodes.append(Node(spot: spot, top: tops[i], extent: reach, parent: partial.last))
+                nodes.append(
+                  Node(
+                    spot: spot, top: tops[i], extent: reach, parent: partial.last,
+                    rightmost: max(reach.maxX, partial.last >= 0 ? nodes[partial.last].rightmost : -.infinity)))
                 var grown = partial
                 grown.last = nodes.count - 1
                 grown.count += 1
