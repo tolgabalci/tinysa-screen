@@ -2036,13 +2036,15 @@ public final class PeakHold: @unchecked Sendable {
   static func together(_ peaks: [Peak], in state: State) -> [Peak] {
     guard let scale = state.scale, scale.perRow != 0 else { return peaks }
     let graph = state.graph
-    func megahertz(_ column: Int) -> Int {
-      Int((Double(scale.frequency(column: column, of: graph)) / 1e6).rounded())
-    }
-    func decibels(_ row: Int) -> Int { Int(scale.level(atRow: Double(row)).rounded()) }
-    var groups: [(megahertz: Int, decibels: Int, peaks: [Peak])] = []
+    // As a label writes them (`Peak.label`): its frequency to three figures and its level to the decibel, rounded as
+    // the words are. Rounded otherwise, 2.50 dBm grouped as 3 while both labels read "2 dBm", and one signal showed
+    // two labels "915 MHz 2 dBm" (1.8.0, an RFID inventory).
+    func megahertz(_ column: Int) -> String { labelFrequency(scale.frequency(column: column, of: graph)) }
+    func decibels(_ row: Int) -> String { levelNumber(scale.level(atRow: Double(row)), resolution: 1) }
+    var groups: [(megahertz: String, decibels: String, peaks: [Peak])] = []
     for peak in peaks {
-      let (mhz, db) = (megahertz(peak.column), decibels(peak.row))
+      let mhz = peak.frequency.map(labelFrequency) ?? megahertz(peak.column)
+      let db = peak.level.map { levelNumber($0, resolution: 1) } ?? decibels(peak.row)
       if let i = groups.firstIndex(where: { $0.megahertz == mhz && $0.decibels == db }) {
         groups[i].peaks.append(peak)
       } else {
