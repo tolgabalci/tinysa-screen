@@ -1643,15 +1643,23 @@ public enum PeakLabels {
       }
       // Nearest first: once an arrangement is found, a couple further out at most (they only cost more, mostly).
       var foundAt: Int?
+      // Each label's shifts either way, worked out once; the arrangements grown at each label, kept from one label and
+      // start to the next (their room, not their contents).
+      let shiftsOf = across.map { i in
+        (1...6).flatMap { k in [CGFloat(k) * sizes[i].width / 4, -CGFloat(k) * sizes[i].width / 4] }
+      }
+      var next: [Partial] = []
+      var beam: [Partial] = []
       for (s, start) in starts.enumerated() {
         if let foundAt, s > foundAt + 3 { break }
         nodes.removeAll(keepingCapacity: true)
-        var beam = [Partial()]
-        for i in across {
+        beam.removeAll(keepingCapacity: true)
+        beam.append(Partial())
+        for (a, i) in across.enumerated() {
           let size = sizes[i]
           let ideal = min(max(tops[i].x - size.width / 2, bounds.minX), bounds.maxX - size.width)
-          let shifts = (1...6).flatMap { k in [CGFloat(k) * size.width / 4, -CGFloat(k) * size.width / 4] }
-          var next: [Partial] = []
+          let shifts = shiftsOf[a]
+          next.removeAll(keepingCapacity: true)
           for partial in beam {
             for tier in 0..<tierCount {
               let y = start.down ? start.y + CGFloat(tier) * step : start.y - CGFloat(tier) * step
@@ -1659,9 +1667,16 @@ public enum PeakLabels {
               // Over or under its peak, or shifted either way up to a width and a half, its arrow leaning, so the
               // tiers' arrows find their way between the labels: right of those before it in its tier.
               let first = partial[tier: tier] + spacing
-              var xs = [max(ideal, first)]
-              for d in shifts where ideal + d >= first { xs.append(ideal + d) }
-              for x in xs where x >= bounds.minX - 1e-6 && x + size.width <= bounds.maxX + 1e-6 {
+              // The first place right of those before it, then each shift that is (`xs`, in that order).
+              for n in -1..<shifts.count {
+                let x: CGFloat
+                if n < 0 {
+                  x = max(ideal, first)
+                } else {
+                  guard ideal + shifts[n] >= first else { continue }
+                  x = ideal + shifts[n]
+                }
+                guard x >= bounds.minX - 1e-6 && x + size.width <= bounds.maxX + 1e-6 else { continue }
                 guard let spot = clean(i, CGRect(x: x, y: y, width: size.width, height: size.height)),
                   partial.cost + spot.cost < best?.cost ?? .infinity
                 else { continue }
@@ -1688,7 +1703,9 @@ public enum PeakLabels {
               }
             }
           }
-          beam = Array(next.sorted { $0.cost < $1.cost }.prefix(Self.tiersKept))
+          next.sort { $0.cost < $1.cost }
+          beam.removeAll(keepingCapacity: true)
+          beam.append(contentsOf: next.prefix(Self.tiersKept))
           if beam.isEmpty { break }
         }
         if let found = beam.first, found.count == across.count, found.cost < best?.cost ?? .infinity {
