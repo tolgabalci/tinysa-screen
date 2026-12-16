@@ -297,6 +297,19 @@ public enum PeakLabels {
     others: [CGPoint] = [], words: [CGRect] = [], around taken: [Taken] = [],
     givingWay: ((Set<Int>) -> Void)? = nil, settling: Bool = false
   ) -> [(place: Place, form: Form)] {
+    place(
+      forms: sizes, forms, at: tops, order: order, within: bounds, gap: gap, trace: trace, previous: previous,
+      previousForms: previousForms, others: others, words: words, around: taken, givingWay: givingWay,
+      settling: settling, made: SpotsMade())
+  }
+
+  /// `place(forms:)` with each label's spots near its peak shared with the layouts it calls (`made`): the labels kept
+  /// and laid out together, and laid out again to settle, all go by the same peaks, graph and held line.
+  static func place(
+    forms sizes: [[CGSize]], _ forms: [Form], at tops: [CGPoint], order: [Int]?, within bounds: CGRect,
+    gap: CGFloat, trace: [CGPoint?], previous: [CGRect?], previousForms: [Form?], others: [CGPoint], words: [CGRect],
+    around taken: [Taken], givingWay: ((Set<Int>) -> Void)?, settling: Bool, made: SpotsMade
+  ) -> [(place: Place, form: Form)] {
     // The outermost call's time alone: this layout calls itself again to settle a crowd.
     let outermost = measured != nil && measuring == 0
     let began = outermost ? clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) : 0
@@ -310,7 +323,7 @@ public enum PeakLabels {
       let placed = placeOnce(
         forms: sizes, forms, at: tops, order: order, within: bounds, gap: gap, trace: trace, previous: previous,
         previousForms: previousForms, others: others, words: words, around: taken, givingWay: { given = $0 },
-        settling: settling)
+        settling: settling, made: made)
       gone = given
       return placed
     }
@@ -322,7 +335,8 @@ public enum PeakLabels {
     if cornersAllowed, forms.count > 1, shortfall(placed) > 0 {
       placed = wholeByCorner(
         placed, sizes: sizes, forms: forms, at: tops, order: order ?? Array(0..<min(sizes.count, tops.count)),
-        within: bounds, gap: gap, trace: trace, words: words, previous: previous, others: others, around: taken)
+        within: bounds, gap: gap, trace: trace, words: words, previous: previous, others: others, around: taken,
+        made: made)
     }
     if !gone.isEmpty { givingWay?(gone) }
     return placed
@@ -397,7 +411,7 @@ public enum PeakLabels {
   static func wholeByCorner(
     _ placed: [(place: Place, form: Form)], sizes: [[CGSize]], forms: [Form], at tops: [CGPoint], order: [Int],
     within bounds: CGRect, gap: CGFloat, trace: [CGPoint?], words: [CGRect], previous: [CGRect?], others: [CGPoint],
-    around taken: [Taken]
+    around taken: [Taken], made: SpotsMade? = nil
   ) -> [(place: Place, form: Form)] {
     var out = placed
     let count = min(out.count, tops.count, sizes.count)
@@ -434,7 +448,7 @@ public enum PeakLabels {
         }
         let candidates =
           tried.compactMap { Self.spot($0, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others) }
-          + Self.spots(i, size: size, tops: tops, within: bounds, gap: gap, line: line, others: others).all
+          + Self.spots(i, size: size, tops: tops, within: bounds, gap: gap, line: line, others: others, made: made).all
         for spot in candidates where fits(i, spot) {
           explain?(i, "\(forms[k]) with its arrow under a corner, not \(forms[now])")
           out[i] = (Place(rect: spot.rect, arrowStart: spot.start), forms[k])
@@ -464,14 +478,14 @@ public enum PeakLabels {
     forms sizes: [[CGSize]], _ forms: [Form], at tops: [CGPoint], order: [Int]? = nil, within bounds: CGRect,
     gap: CGFloat, trace: [CGPoint?] = [], previous: [CGRect?] = [], previousForms: [Form?] = [],
     others: [CGPoint] = [], words: [CGRect] = [], around taken: [Taken] = [],
-    givingWay: ((Set<Int>) -> Void)? = nil, settling: Bool = false
+    givingWay: ((Set<Int>) -> Void)? = nil, settling: Bool = false, made: SpotsMade? = nil
   ) -> [(place: Place, form: Form)] {
     let count = min(sizes.count, tops.count)
     func arrange(_ pinned: [Int: Place], givingWay: ((Set<Int>) -> Void)?) -> [(place: Place, form: Form)] {
       place(
         forms: sizes, forms, at: tops, order: order, within: bounds, gap: gap, trace: trace, previous: previous,
         previousForms: previousForms, others: others, words: words, around: taken, givingWay: givingWay,
-        settling: settling, pinned: pinned)
+        settling: settling, pinned: pinned, made: made)
     }
     let pins = Self.pins(
       sizes, forms, tops: tops, order: order ?? Array(0..<count), within: bounds, gap: gap, trace: trace,
@@ -793,7 +807,8 @@ public enum PeakLabels {
   static func place(
     forms sizes: [[CGSize]], _ forms: [Form], at tops: [CGPoint], order: [Int]?, within bounds: CGRect,
     gap: CGFloat, trace: [CGPoint?], previous: [CGRect?], previousForms: [Form?], others: [CGPoint], words: [CGRect],
-    around taken: [Taken], givingWay: ((Set<Int>) -> Void)?, settling: Bool, pinned: [Int: Place]
+    around taken: [Taken], givingWay: ((Set<Int>) -> Void)?, settling: Bool, pinned: [Int: Place],
+    made: SpotsMade? = nil
   ) -> [(place: Place, form: Form)] {
     let count = min(sizes.count, tops.count)
     // Every label shows, in its smallest form at least.
@@ -835,11 +850,11 @@ public enum PeakLabels {
     var spotsMade: [Int: (all: [Spot], kept: Spot?)] = [:]
     func spots(_ i: Int, _ k: Int) -> (all: [Spot], kept: Spot?) {
       if let made = spotsMade[i * 8 + k] { return made }
-      let made = Self.spots(
+      let found = Self.spots(
         i, size: sizes[i][k], tops: tops, within: bounds, gap: gap, line: line,
-        was: i < previous.count ? previous[i] : nil, others: others)
-      spotsMade[i * 8 + k] = made
-      return made
+        was: i < previous.count ? previous[i] : nil, others: others, made: made)
+      spotsMade[i * 8 + k] = found
+      return found
     }
     func layout(
       _ level: [Int], settles: Bool = false
@@ -1096,7 +1111,7 @@ public enum PeakLabels {
       let again = place(
         forms: sizes, forms, at: tops, order: order, within: bounds, gap: gap, trace: trace,
         previous: first.map { $0.0.rect }, previousForms: first.map(\.1), others: others, words: words,
-        around: kept.map { taken[$0] }, givingWay: { goneAgain = $0 }, settling: true)
+        around: kept.map { taken[$0] }, givingWay: { goneAgain = $0 }, settling: true, made: made ?? SpotsMade())
       gone.formUnion(goneAgain.map { kept[$0] })
       if !gone.isEmpty { givingWay?(gone) }
       explain?(-1, String(format: "all, settled: %.0f ms", 1000 * Date().timeIntervalSince(began)))
@@ -1664,8 +1679,32 @@ public enum PeakLabels {
   /// `byPeak`: only the spots right by its peak, with no arrow, the same as the others' leaving them out.
   static func spots(
     _ i: Int, size: CGSize, tops: [CGPoint], within bounds: CGRect, gap: CGFloat, line: Line, was: CGRect? = nil,
-    others: [CGPoint] = [], deepest: CGFloat = .infinity, byPeak: Bool = false
+    others: [CGPoint] = [], deepest: CGFloat = .infinity, byPeak: Bool = false, made: SpotsMade? = nil
   ) -> (all: [Spot], kept: Spot?) {
+    if let made, !byPeak, deepest == .infinity {
+      return made.spots(
+        i, size: size, was: was,
+        make: {
+          Self.spots(i, size: size, tops: tops, within: bounds, gap: gap, line: line, was: nil, others: others, keys: true)
+        },
+        keep: { rect in
+          guard var spot = Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others)
+          else { return nil }
+          spot.cost -= Price.staying
+          return spot
+        })
+    }
+    return spots(
+      i, size: size, tops: tops, within: bounds, gap: gap, line: line, was: was, others: others, deepest: deepest,
+      byPeak: byPeak, keys: false
+    ).0
+  }
+
+  /// `spots`, and with `keys`, each spot's key (`SpotsMade.key`), for a call's spots made once.
+  private static func spots(
+    _ i: Int, size: CGSize, tops: [CGPoint], within bounds: CGRect, gap: CGFloat, line: Line, was: CGRect?,
+    others: [CGPoint], deepest: CGFloat = .infinity, byPeak: Bool = false, keys: Bool
+  ) -> ((all: [Spot], kept: Spot?), [Int64]) {
     let top = tops[i]
     let (width, height) = (size.width, size.height)
     let shortest = gap * 5
@@ -1675,9 +1714,7 @@ public enum PeakLabels {
     spots.reserveCapacity(1500)
     // A label's spots considered: a thousand or two.
     var seen = KeyTable<Void>(capacity: 2048)
-    func key(_ rect: CGRect) -> Int64 {
-      (Int64((rect.minX * 4).rounded()) << 32) ^ (Int64((rect.minY * 4).rounded()) & 0xFFFF_FFFF)
-    }
+    func key(_ rect: CGRect) -> Int64 { SpotsMade.key(rect) }
     func consider(_ rect: CGRect) {
       guard seen.insert(key(rect), ()) else { return }
       if let spot = Self.spot(
@@ -1751,7 +1788,60 @@ public enum PeakLabels {
     }
     // Cheapest first; of equal ones, the first considered (its place of last time, then the nearer).
     let sorted = spots.enumerated().sorted { ($0.element.cost, $0.offset) < ($1.element.cost, $1.offset) }
-    return (sorted.map(\.element), kept)
+    return ((sorted.map(\.element), kept), keys ? sorted.map { key($0.element.rect) } : [])
+  }
+
+  /// Each label's spots near its peak (`spots`), made once for a call's every layout: the labels kept and laid out
+  /// together, and laid out again to settle (`place(forms:)`), go by the same peaks, graph and held line, and only a
+  /// label's place of last time differs. Each label's spots are made once without it, and its place of last time put
+  /// among them as `spots` would: first of those that cost as much, and a spot made at its key left out.
+  final class SpotsMade {
+    private struct Label: Hashable {
+      let i: Int
+      let width: CGFloat
+      let height: CGFloat
+    }
+    private var made: [Label: (spots: [Spot], keys: [Int64])] = [:]
+
+    /// A spot's key, where `spots` takes each box once.
+    static func key(_ rect: CGRect) -> Int64 {
+      (Int64((rect.minX * 4).rounded()) << 32) ^ (Int64((rect.minY * 4).rounded()) & 0xFFFF_FFFF)
+    }
+
+    /// Label `i`'s spots at `size` with its place of last time `was`: `make`, `spots` itself without a place of last
+    /// time, and `keep`, its spot at its place of last time, as `spots` prices it.
+    func spots(
+      _ i: Int, size: CGSize, was: CGRect?, make: () -> ((all: [Spot], kept: Spot?), [Int64]),
+      keep: (CGRect) -> Spot?
+    ) -> (all: [Spot], kept: Spot?) {
+      let label = Label(i: i, width: size.width, height: size.height)
+      let base: (spots: [Spot], keys: [Int64])
+      if let known = made[label] {
+        base = known
+      } else {
+        let fresh = make()
+        base = (fresh.0.all, fresh.1)
+        made[label] = base
+      }
+      guard let was else { return (base.spots, nil) }
+      // Its place of last time alone, as `spots` makes it (its key taken first, kept or not).
+      let rect = CGRect(
+        x: was.midX - size.width / 2, y: was.midY - size.height / 2, width: size.width, height: size.height)
+      let kept = keep(rect)
+      let left = Self.key(rect)
+      var all: [Spot] = []
+      all.reserveCapacity(base.spots.count + 1)
+      var waiting = kept
+      for (k, spot) in base.spots.enumerated() where base.keys[k] != left {
+        if let first = waiting, spot.cost >= first.cost {
+          all.append(first)
+          waiting = nil
+        }
+        all.append(spot)
+      }
+      if let last = waiting { all.append(last) }
+      return (all, kept)
+    }
   }
 
   /// The spot `rect` for label `i`, priced; nil where it can't go: outside the graph, over a peak's top (with a label
