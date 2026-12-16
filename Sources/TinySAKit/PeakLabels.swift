@@ -814,7 +814,7 @@ public enum PeakLabels {
         let spot = nearestClean(
           i, size: rect.size, tops: tops, places: out.map(\.place), within: bounds, gap: gap, line: line, others: others,
           around: taken, avoiding: rooms(but: i), reaching: max(bounds.height, bounds.width),
-          allowing: { $0.maxY <= top.y - gap + 0.5 })
+          allowing: { $0.maxY <= top.y - gap + 0.5 }, bottomAtMost: top.y - gap + 0.5)
       else { continue }
       explain?(i, "up above its peak from far below: a clean spot there")
       out[i].place = Place(rect: spot.rect, arrowStart: spot.start)
@@ -828,7 +828,7 @@ public enum PeakLabels {
   static func nearestClean(
     _ i: Int, size: CGSize, tops: [CGPoint], places: [Place], within bounds: CGRect, gap: CGFloat, line: Line,
     others: [CGPoint], around taken: [Taken], avoiding: [CGRect] = [], reaching: CGFloat? = nil,
-    allowing: ((CGRect) -> Bool)? = nil
+    allowing: ((CGRect) -> Bool)? = nil, bottomAtMost: CGFloat? = nil
   ) -> Spot? {
     let top = tops[i]
     // As far as `reaching` from its peak where given, else `nearHeights` of its heights.
@@ -838,18 +838,24 @@ public enum PeakLabels {
     var best: Spot?
     var y = max(bounds.minY, top.y - near - size.height)
     while y <= min(bounds.maxY - size.height, top.y + near) + 1e-6 {
+      // `bottomAtMost`, where `allowing` takes only spots whose bottom is at most that: the rows from here down have
+      // none.
+      if let bottomAtMost, CGRect(x: 0, y: y, width: size.width, height: size.height).maxY > bottomAtMost { break }
       var x = max(bounds.minX, top.x - near - size.width)
       while x <= min(bounds.maxX - size.width, top.x + near) + 1e-6 {
         defer { x += stepX }
         let rect = CGRect(x: x, y: y, width: size.width, height: size.height)
-        guard reach(rect, to: top) <= near, !avoiding.contains(where: { $0.intersects(rect) }), allowing?(rect) ?? true,
-          let spot = Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others),
+        // The cheapest tests first; a spot priced only where it could beat the best (`spot(_:under:)`).
+        guard allowing?(rect) ?? true, reach(rect, to: top) <= near, !avoiding.contains(where: { $0.meets(rect) }),
+          let spot = Self.spot(
+            rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others,
+            under: best?.cost ?? .infinity),
           spot.cost < best?.cost ?? .infinity
         else { continue }
         let clear = places.indices.allSatisfy { j in
           guard j != i, places[j].rect != .zero else { return true }
           let other = places[j]
-          return !rect.insetBy(dx: -margin, dy: -margin).intersects(other.rect)
+          return !rect.grown(by: margin).meets(other.rect)
             && Layout.apart(spot, top, Spot(rect: other.rect, start: other.arrowStart, cost: 0), tops[j], margin: margin)
         }
         guard clear, taken.allSatisfy({ $0.clear(of: rect, start: spot.start, top: top, margin: margin) }) else { continue }
