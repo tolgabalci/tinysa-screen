@@ -1073,7 +1073,9 @@ final class PeakOverlay {
     if more.contains(where: { $0 > above + 0.5 }) {
       let whole = forms.first ?? .full
       let g = CGFloat(gap) * scale
-      let now = LabelRoom.need(formed, tops: tops, whole: whole, gap: g, trace: trace, within: graph)
+      // The second layout asks for room as the owner weighed it (`LabelRoom.weighedNeed`); this one as it was.
+      let need = PeakLabels.engine == .m10 ? LabelRoom.weighedNeed : LabelRoom.need
+      let now = need(formed, tops, whole, g, trace, graph)
       if now.weight > 0 {
         var tried: [LabelRoom.Need?] = []
         var last = above
@@ -1094,8 +1096,7 @@ final class PeakOverlay {
             tried.append(nil)
             continue
           }
-          let need = LabelRoom.need(placed, tops: tops, whole: whole, gap: g, trace: trace, within: roomier)
-          tried.append(need)
+          tried.append(need(placed, tops, whole, g, trace, roomier))
         }
         wants = LabelRoom.stepsWanted(now, tried)
       }

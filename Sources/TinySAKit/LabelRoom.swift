@@ -127,6 +127,38 @@ public struct LabelRoom: Equatable, Sendable {
     return need
   }
 
+  /// `need` as the owner weighed requirement 5 (2026-12-15): room above where it's free, below near and clean before the
+  /// picture shrinks for it, and shrunk for a crowd or where below would be far or ugly. A label below its peak counts
+  /// only where it's far, on the held line, its arrow across the line, or in a crowd (`crowd` labels or more away from
+  /// their peaks); one near below its peak and clean is fine as it is. The second layout (`LabelSolver`) asks for room by
+  /// it, through the same steps (`stepsWanted`).
+  public static func weighedNeed(
+    _ placed: [(place: PeakLabels.Place, form: PeakLabels.Form)], tops: [CGPoint], whole: PeakLabels.Form,
+    gap: CGFloat, trace: [CGPoint?], within bounds: CGRect
+  ) -> Need {
+    let line = PeakLabels.Line(trace, within: bounds)
+    let shown = placed.indices.filter { $0 < tops.count && placed[$0].place.rect != .zero }
+    let crowded = shown.filter { placed[$0].place.away }.count >= crowd
+    var need = Need()
+    for i in shown {
+      let (rect, form) = (placed[i].place.rect, placed[i].form)
+      let far = PeakLabels.reach(rect, to: tops[i]) > PeakLabels.nearHeights * rect.height
+      let onLine = CGFloat(line.covered(by: rect)) > rect.width / 4
+      if form != whole { need.smaller += 1 }
+      if far { need.far += 1 }
+      if onLine { need.overLine += 1 }
+      guard rect.minY >= tops[i].y + gap - 0.5 else { continue }
+      let across = placed[i].place.arrowStart.map { line.crosses(from: $0, to: tops[i], spared: 3 * gap) } ?? false
+      if crowded || far || onLine || across { need.below += 1 }
+    }
+    return need
+  }
+
+  /// How many labels away from their peaks (with an arrow) make a layout a crowd (`weighedNeed`). On four RFID
+  /// inventories replayed at the owner's window (2001 × 1358 points), layouts with no crowd had 0 to 3 labels away and
+  /// crowds 12 to 20.
+  public static let crowd = 4
+
   /// Whether a layout wants a step of room above the picture: laid out again with it, the labels give up less
   /// (`more` against `now`).
   public static func wants(_ now: Need, _ more: Need) -> Bool { more.weight < now.weight }

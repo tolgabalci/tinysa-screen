@@ -2717,6 +2717,23 @@ public enum PeakLabels {
     /// How often a row is asked in a row before its count up to each column is made (a pass across the graph).
     private static let rowAfter = 8
 
+    /// Whether the line runs across an arrow from `start` to `top`, but for its last `spared` before the top, where a
+    /// peak's own sides meet it.
+    func crosses(from start: CGPoint, to top: CGPoint, spared: CGFloat) -> Bool {
+      guard !low.isEmpty else { return false }
+      let length = hypot(top.x - start.x, top.y - start.y)
+      guard length > spared else { return false }
+      let steps = Int((length - spared).rounded(.up))
+      for k in 0...steps {
+        let t = CGFloat(k) / length
+        let (x, y) = (start.x + (top.x - start.x) * t, start.y + (top.y - start.y) * t)
+        let column = Int(x.rounded(.down)) - left
+        guard column >= 0, column < low.count else { continue }
+        if low[column] <= y && high[column] >= y { return true }
+      }
+      return false
+    }
+
     /// The columns where the line passes through `rect`.
     func covered(by rect: CGRect) -> Int {
       guard !low.isEmpty else { return 0 }

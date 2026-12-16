@@ -140,6 +140,64 @@ final class LabelChurnReplayTests: XCTestCase {
     defer { PeakLabels.measured = nil }
     if env["CHURN_PROBE"] == nil {
       PeakOverlay.probe = { p in
+        // CHURN_FRAME=111.08: every label of the layout at that moment, its box, its peak, its form and its price; and
+        // CHURN_SCAN="918 MHz#1:full:x0,y0,x1,y1;…", that label's spots in that region (its form's size, 4 points apart),
+        // what refuses each by the hard rules with the others where they are, and the cheapest clean one.
+        if let at = env["CHURN_FRAME"].flatMap(Double.init), abs(now - at) < 0.03 {
+          let line = PeakLabels.Line(p.trace, within: p.bounds, words: p.words)
+          print(String(format: "FRAME %.2f s, bounds %@, gap %.1f", now, NSStringFromRect(p.bounds), p.gap))
+          for i in p.places.indices where p.places[i].rect != .zero {
+            let place = p.places[i]
+            let cost = PeakLabels.spot(place.rect, for: i, tops: p.tops, within: p.bounds, gap: p.gap, line: line, others: p.others)?.cost
+            print(String(format: "  #%d %@ %@ top (%.0f, %.0f) box (%.0f, %.0f, %.0f × %.0f) arrow %@ reach %.1f heights, price %@, whole %.0f × %.0f",
+              i, p.names[i], i < p.forms.count ? "\(p.forms[i])" : "?", p.tops[i].x, p.tops[i].y, place.rect.minX, place.rect.minY,
+              place.rect.width, place.rect.height, place.arrowStart.map { String(format: "from (%.0f, %.0f)", $0.x, $0.y) } ?? "none",
+              PeakLabels.reach(place.rect, to: p.tops[i]) / place.rect.height, cost.map { String(format: "%.0f", $0) } ?? "refused",
+              i < p.wholes.count ? p.wholes[i].width : 0, i < p.wholes.count ? p.wholes[i].height : 0))
+          }
+          for t in p.taken {
+            print(String(format: "  leaving: box (%.0f, %.0f, %.0f × %.0f) arrow %@", t.rect.minX, t.rect.minY, t.rect.width,
+              t.rect.height, t.arrow.map { String(format: "from (%.0f, %.0f) to (%.0f, %.0f)", $0.from.x, $0.from.y, $0.to.x, $0.to.y) } ?? "none"))
+          }
+          for ask in (env["CHURN_SCAN"] ?? "").split(separator: ";") {
+            let parts = ask.split(separator: ":")
+            guard parts.count >= 3, let hash = parts[0].firstIndex(of: "#"), let k = Int(parts[0][parts[0].index(after: hash)...])
+            else { continue }
+            let name = String(parts[0][..<hash])
+            let indices = p.names.indices.filter { p.names[$0] == name }
+            guard k < indices.count else { continue }
+            let i = indices[k]
+            let size = parts[1] == "full" && i < p.wholes.count ? p.wholes[i] : p.places[i].rect.size
+            let box = parts[2].split(separator: ",").compactMap { Double($0) }.map { CGFloat($0) }
+            guard box.count == 4 else { continue }
+            let step = parts.count > 3 ? CGFloat(Double(parts[3]) ?? 4) : 4
+            var reasons: [String: Int] = [:]
+            var best: (CGFloat, CGRect)?
+            var y = box[1]
+            while y <= box[3] {
+              var x = box[0]
+              while x <= box[2] {
+                let rect = CGRect(x: x, y: y, width: size.width, height: size.height)
+                let why = PeakLabels.refusals(
+                  i, rect: rect, tops: p.tops, places: p.places, names: p.names, taken: p.taken, within: p.bounds,
+                  words: p.words, trace: p.trace, others: p.others, gap: p.gap)
+                if why.isEmpty, let spot = PeakLabels.spot(rect, for: i, tops: p.tops, within: p.bounds, gap: p.gap, line: line, others: p.others) {
+                  if spot.cost < best?.0 ?? .infinity { best = (spot.cost, rect) }
+                  reasons["clean", default: 0] += 1
+                } else if why.isEmpty {
+                  reasons["refused by its own rules (spot)", default: 0] += 1
+                } else {
+                  for r in Set(why) { reasons[r, default: 0] += 1 }
+                }
+                x += step
+              }
+              y += step
+            }
+            print(String(format: "SCAN #%d %@ at %.0f × %.0f in (%.0f…%.0f, %.0f…%.0f): ", i, name, size.width, size.height, box[0], box[2], box[1], box[3])
+              + (best.map { String(format: "cheapest clean at (%.0f, %.0f), price %.0f", $0.1.minX, $0.1.minY, $0.0) } ?? "none clean"))
+            for (r, n) in reasons.sorted(by: { $0.value > $1.value }) { print("    \(n) \(r)") }
+          }
+        }
         probed += 1
         cpu.append(pending)
         pending = 0
@@ -199,10 +257,21 @@ final class LabelChurnReplayTests: XCTestCase {
           defer {
             // CHURN_SCENES: a row for each layout, to pick scenes where two layouts differ.
             let smallerNow = shown.filter { $0 < p.forms.count && p.forms[$0] != .full }.count
+            // Above its peak, below it near (within 2 of its heights) and far, and on the held line (over a quarter of
+            // its width), as the replay's table counts them.
+            var (up, near, deep, on) = (0, 0, 0, 0)
+            for i in shown {
+              let (rect, top) = (p.places[i].rect, p.tops[i])
+              if rect.maxY <= top.y - p.gap + 0.5 { up += 1 }
+              if rect.minY >= top.y + p.gap - 0.5 {
+                if PeakLabels.reach(rect, to: top) > 2 * rect.height { deep += 1 } else { near += 1 }
+              }
+              if CGFloat(line.covered(by: rect)) > rect.width / 4 { on += 1 }
+            }
             sceneRows.append(
               String(
-                format: "%.2f %d %d %d %d %d %d", now, shown.count, smallerNow, below - before.0, overLine - before.1,
-                far - before.2, farFree - before.3))
+                format: "%.2f %d %d %d %d %d %d %d %d %d %d", now, shown.count, smallerNow, below - before.0,
+                overLine - before.1, far - before.2, farFree - before.3, up, near, deep, on))
           }
           for i in shown {
             let (rect, top) = (p.places[i].rect, p.tops[i])
@@ -490,7 +559,7 @@ final class LabelChurnReplayTests: XCTestCase {
       (shownLabels, belowLabels, traceLabels, farLabels) = (0, 0, 0, 0)
       (faults, farLayouts, aboveLayouts, probed, cornerLayouts) = (0, 0, 0, 0, 0)
       if let out = env["CHURN_SCENES"] {
-        try (["time labels smaller below overLine far farNearFree"] + sceneRows).joined(separator: "\n")
+        try (["time labels smaller below overLine far farNearFree above belowNear belowFar onTrace"] + sceneRows).joined(separator: "\n")
           .write(toFile: out, atomically: true, encoding: .utf8)
         sceneRows = []
       }
