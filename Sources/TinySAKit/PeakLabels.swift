@@ -992,7 +992,7 @@ public enum PeakLabels {
         func clean(_ k: Int, among placed: [Place?]) -> Spot? {
           Self.spot(
             for: i, size: sizes[i][k], tops: tops, among: placed, within: bounds, gap: gap, line: line, was: was,
-            others: others, around: taken)
+            others: others, around: taken, near: spots(i, k).all)
         }
         if let found = (0..<level[i]).lazy.compactMap({ k in clean(k, among: result.places).map { (k, $0) } }).first {
           let (k, spot) = found
@@ -1109,9 +1109,10 @@ public enum PeakLabels {
 
   /// The cheapest clean spot for label `i` in a box of `size`, the other labels where they are (`placed`, nil for
   /// those not placed): its spots near its peak first, then any in the graph, a gap apart, however far from it.
+  /// `near`: its spots near its peak, where the caller has them already (`spots` for the same label, size and `was`).
   static func spot(
     for i: Int, size: CGSize, tops: [CGPoint], among placed: [Place?], within bounds: CGRect, gap: CGFloat,
-    line: Line, was: CGRect?, others: [CGPoint], around taken: [Taken]
+    line: Line, was: CGRect?, others: [CGPoint], around taken: [Taken], near made: [Spot]? = nil
   ) -> Spot? {
     var layout = Layout(tops: tops, gap: gap, count: tops.count)
     layout.taken = taken
@@ -1119,7 +1120,8 @@ public enum PeakLabels {
       guard let place else { continue }
       layout.chosen[j] = Spot(rect: place.rect, start: place.arrowStart, cost: 0)
     }
-    let near = spots(i, size: size, tops: tops, within: bounds, gap: gap, line: line, was: was, others: others).all
+    let near =
+      made ?? spots(i, size: size, tops: tops, within: bounds, gap: gap, line: line, was: was, others: others).all
     if let spot = near.first(where: { layout.fits($0, for: i) }) { return spot }
     var best: Spot?
     let step = max(2, gap)
@@ -1139,7 +1141,9 @@ public enum PeakLabels {
       for x in xs {
         let rect = CGRect(x: x, y: y, width: size.width, height: size.height)
         guard
-          let spot = Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others),
+          let spot = Self.spot(
+            rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others,
+            under: best?.cost ?? .infinity),
           spot.cost < best?.cost ?? .infinity, layout.fits(spot, for: i)
         else { continue }
         best = spot
@@ -1753,9 +1757,12 @@ public enum PeakLabels {
   /// The spot `rect` for label `i`, priced; nil where it can't go: outside the graph, over a peak's top (with a label
   /// or without, `others`), too far from its peak to be its own and too near for an arrow, or its arrow by another
   /// peak's top. `byPeak`: nil too where it would need an arrow.
+  ///
+  /// `under`: nil too where it would cost that or more (the held line's share left to measure only for a spot cheaper
+  /// without it), for a search that takes only a spot cheaper than the best so far.
   static func spot(
     _ rect: CGRect, for i: Int, tops: [CGPoint], within bounds: CGRect, gap: CGFloat, line: Line,
-    others: [CGPoint] = [], deepest: CGFloat = .infinity, byPeak: Bool = false
+    others: [CGPoint] = [], deepest: CGFloat = .infinity, byPeak: Bool = false, under limit: CGFloat = .infinity
   ) -> Spot? {
     // The box's edges, read once.
     let (minX, minY, maxX, maxY) = (rect.lowX, rect.lowY, rect.highX, rect.highY)
@@ -1853,6 +1860,8 @@ public enum PeakLabels {
         }
       }
     }
+    // The held line only adds to the price.
+    guard cost < limit else { return nil }
     cost += Price.covering * CGFloat(line.covered(by: rect))
     return Spot(rect: rect, start: touching ? nil : start, cost: cost)
   }
