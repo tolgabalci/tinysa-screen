@@ -1266,7 +1266,10 @@ public enum PeakLabels {
     /// Each chosen label's reach (`Reach`), kept with `chosen`: a spot whose reach meets none of them is apart from all.
     private(set) var reaches: [Reach?]
     /// Labels leaving, still on the screen: taken space, kept clear of as of the labels chosen.
-    var taken: [Taken] = []
+    var taken: [Taken] = [] { didSet { takenReaches = taken.map(\.reach) } }
+    /// Each label leaving's reach (`Taken.reach`), kept with `taken`: a spot far from one is clear of it, with nothing
+    /// of it copied or measured.
+    private var takenReaches: [(CGFloat, CGFloat, CGFloat, CGFloat)] = []
 
     init(tops: [CGPoint], gap: CGFloat, count: Int) {
       self.tops = tops
@@ -1354,12 +1357,19 @@ public enum PeakLabels {
     func clearOfTaken(_ spot: Spot, for i: Int) -> Bool {
       guard !taken.isEmpty else { return true }
       let (top, margin) = (tops[i], margin)
-      return taken.withUnsafeBufferPointer { taken in
-        for k in taken.indices where !taken[k].clear(of: spot.rect, start: spot.start, top: top, margin: margin) {
-          return false
-        }
-        return true
+      // As `Taken.clear` tells first, without it: the spot's box and arrow more than a margin and two points from all of
+      // a label leaving.
+      var (x0, y0, x1, y1) = (spot.rect.lowX, spot.rect.lowY, spot.rect.highX, spot.rect.highY)
+      if let start = spot.start {
+        (x0, y0, x1, y1) = (min(x0, start.x, top.x), min(y0, start.y, top.y), max(x1, start.x, top.x), max(y1, start.y, top.y))
       }
+      let apart = margin + 2
+      for k in takenReaches.indices {
+        let reach = takenReaches[k]
+        if x1 + apart < reach.0 || reach.2 + apart < x0 || y1 + apart < reach.1 || reach.3 + apart < y0 { continue }
+        if !taken[k].clear(of: spot.rect, start: spot.start, top: top, margin: margin) { return false }
+      }
+      return true
     }
 
     func clearOfLabels(_ spot: Spot, for i: Int) -> Bool {
