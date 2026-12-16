@@ -1688,6 +1688,8 @@ public enum PeakLabels {
       }
       var next: [Partial] = []
       var beam: [Partial] = []
+      // The costs of the cheapest `tiersKept` arrangements grown at a label so far, cheapest first.
+      var cheapest: [CGFloat] = []
       for (s, start) in starts.enumerated() {
         if let foundAt, s > foundAt + 3 { break }
         nodes.removeAll(keepingCapacity: true)
@@ -1698,6 +1700,7 @@ public enum PeakLabels {
           let ideal = min(max(tops[i].x - size.width / 2, bounds.minX), bounds.maxX - size.width)
           let shifts = shiftsOf[a]
           next.removeAll(keepingCapacity: true)
+          cheapest.removeAll(keepingCapacity: true)
           for partial in beam {
             for tier in 0..<tierCount {
               let y = start.down ? start.y + CGFloat(tier) * step : start.y - CGFloat(tier) * step
@@ -1718,6 +1721,9 @@ public enum PeakLabels {
                 guard let spot = clean(i, CGRect(x: x, y: y, width: size.width, height: size.height)),
                   partial.cost + spot.cost < best?.cost ?? .infinity
                 else { continue }
+                // Already `tiersKept` arrangements grown that cost as little: this one, after them, would never be kept.
+                let cost = partial.cost + spot.cost
+                if cheapest.count == Self.tiersKept, cost >= cheapest[cheapest.count - 1] { continue }
                 let reach = Edges(extent(spot, i))
                 // Apart from every label before it in the arrangement.
                 var node = partial.last
@@ -1743,6 +1749,9 @@ public enum PeakLabels {
                 grown[tier: tier] = spot.rect.maxX
                 grown.cost += spot.cost
                 next.append(grown)
+                let at = cheapest.firstIndex { $0 > cost } ?? cheapest.count
+                cheapest.insert(cost, at: at)
+                if cheapest.count > Self.tiersKept { cheapest.removeLast() }
               }
             }
           }
