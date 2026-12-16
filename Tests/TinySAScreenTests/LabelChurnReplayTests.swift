@@ -107,6 +107,10 @@ final class LabelChurnReplayTests: XCTestCase {
     // free (any, and one in no other peak's near zone), and each layout's CPU time; no assertions.
     let scoring = env["CHURN_SCORE"] != nil
     var (seen, below, overLine, far, farFree, farFreeZoned) = (0, 0, 0, 0, 0, 0)
+    // Labels drawn smaller in a layout with a whole spot clean anywhere, the others where they are (CHURN_SCORE).
+    var wholeFirst = 0
+    // Pairs of arrows running close, over every layout (CHURN_SCORE).
+    var closeArrows = 0
     // A window's layout calls the layout more than once (with the room the next step would give, `LabelRoom.wants`):
     // its CPU time is theirs together, counted as its probe comes.
     var cpu: [Double] = []
@@ -274,10 +278,59 @@ final class LabelChurnReplayTests: XCTestCase {
               }
               if CGFloat(line.covered(by: rect)) > rect.width / 4 { on += 1 }
             }
+            // Pairs of arrows running close: one within 2 gaps of the other for 3 gaps or more of its length, but for
+            // the last 2 gaps by its own top, where close tops bring arrows together.
+            var close = 0
+            for i in shown {
+              guard let a = p.places[i].arrowStart else { continue }
+              let (ti, length) = (p.tops[i], hypot(p.tops[i].x - a.x, p.tops[i].y - a.y))
+              let counted = length - 2 * p.gap
+              guard counted > 0 else { continue }
+              for j in shown where j > i {
+                guard let b = p.places[j].arrowStart else { continue }
+                var run: CGFloat = 0
+                var t: CGFloat = 0
+                while t <= counted {
+                  let q = CGPoint(x: a.x + (ti.x - a.x) * t / length, y: a.y + (ti.y - a.y) * t / length)
+                  if PeakLabels.distance(q, from: b, to: p.tops[j]) < 2 * p.gap { run += 2 }
+                  t += 2
+                }
+                if run >= 3 * p.gap { close += 1 }
+              }
+            }
+            closeArrows += close
+            var corners = 0
+            for i in shown {
+              guard let start = p.places[i].arrowStart else { continue }
+              for j in shown where j != i {
+                let box = p.places[j].rect.insetBy(dx: -max(1, p.gap / 2) / 2, dy: -max(1, p.gap / 2) / 2)
+                if PeakLabels.crosses(start, p.tops[i], box), PeakLabels.throughCorner(start, p.tops[i], box) { corners += 1 }
+              }
+            }
             sceneRows.append(
               String(
-                format: "%.2f %d %d %d %d %d %d %d %d %d %d", now, shown.count, smallerNow, below - before.0,
-                overLine - before.1, far - before.2, farFree - before.3, up, near, deep, on))
+                format: "%.2f %d %d %d %d %d %d %d %d %d %d %.2f %d %d", now, shown.count, smallerNow, below - before.0,
+                overLine - before.1, far - before.2, farFree - before.3, up, near, deep, on, cpu.last ?? 0, corners, close))
+          }
+          for i in shown where env["CHURN_NO_WHOLE_FIRST"] == nil && i < p.forms.count && p.forms[i] != .full && i < p.wholes.count {
+            let whole = p.wholes[i]
+            let step = max(4, p.gap / 2)
+            var y = p.bounds.minY
+            search: while y + whole.height <= p.bounds.maxY {
+              var x = p.bounds.minX
+              while x + whole.width <= p.bounds.maxX {
+                let spot = CGRect(x: x, y: y, width: whole.width, height: whole.height)
+                x += step
+                if PeakLabels.refusals(
+                  i, rect: spot, tops: p.tops, places: p.places, names: p.names, taken: p.taken, within: p.bounds,
+                  words: p.words, trace: p.trace, others: p.others, gap: p.gap
+                ).isEmpty {
+                  wholeFirst += 1
+                  break search
+                }
+              }
+              y += step
+            }
           }
           for i in shown {
             let (rect, top) = (p.places[i].rect, p.tops[i])
@@ -337,6 +390,8 @@ final class LabelChurnReplayTests: XCTestCase {
     for url in urls {
       said = []
       (seen, below, overLine, far, farFree, farFreeZoned, faults, probed) = (0, 0, 0, 0, 0, 0, 0, 0)
+      wholeFirst = 0
+      closeArrows = 0
       cpu = []
       pending = 0
       let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
@@ -610,7 +665,7 @@ final class LabelChurnReplayTests: XCTestCase {
             + " below=\(below) overLine=\(overLine) far=\(far) farNearFree=\(farFree) farNearFreeZoned=\(farFreeZoned)"
             + " pictureLabels=\(labelled) smaller=\(smaller) moves=\(moves.count) quiet=\(quiet.count) back=\(back.count)"
             + " backClean=\(backClean) offClean=\(clean.count) rescales=\(view.labelRoomChanges) rescaled=\(rescales) slid=\(slides) maxStep=\(maxLevel)"
-            + " corners=\(cornerLayouts) drawnOver=\(overlaps.count) cpuLayouts=\(cpu.count)"
+            + " corners=\(cornerLayouts) drawnOver=\(overlaps.count) wholeFirst=\(wholeFirst) closeArrows=\(closeArrows) seconds=\(Int(time)) cpuLayouts=\(cpu.count)"
             + String(
               format: " cpuMedian=%.2f cpuP95=%.2f cpuMax=%.1f cpuTotal=%.0f wallMean=%.2f", at(0.5), at(0.95),
               sorted.last ?? 0, cpu.reduce(0, +), layoutTime / Double(max(1, layouts)) * 1000))
@@ -618,7 +673,7 @@ final class LabelChurnReplayTests: XCTestCase {
       (shownLabels, belowLabels, traceLabels, farLabels) = (0, 0, 0, 0)
       (faults, farLayouts, aboveLayouts, probed, cornerLayouts) = (0, 0, 0, 0, 0)
       if let out = env["CHURN_SCENES"] {
-        try (["time labels smaller below overLine far farNearFree above belowNear belowFar onTrace"] + sceneRows).joined(separator: "\n")
+        try (["time labels smaller below overLine far farNearFree above belowNear belowFar onTrace cpuMs corners closeArrows"] + sceneRows).joined(separator: "\n")
           .write(toFile: out, atomically: true, encoding: .utf8)
         sceneRows = []
       }
