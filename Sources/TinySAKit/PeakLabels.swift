@@ -988,6 +988,7 @@ public enum PeakLabels {
           } else {
             var trial = Layout(tops: tops, gap: gap, count: count)
             trial.taken = taken
+            trial.made = made
             for (j, place) in outside.enumerated() {
               guard let place else { continue }
               trial.chosen[j] = Spot(rect: place.rect, start: place.arrowStart, cost: 0)
@@ -1279,6 +1280,9 @@ public enum PeakLabels {
     /// Each label leaving's reach (`Taken.reach`), kept with `taken`: a spot far from one is clear of it, with nothing
     /// of it copied or measured.
     private var takenReaches: [(CGFloat, CGFloat, CGFloat, CGFloat)] = []
+    /// What the call's layouts share (`SpotsMade`), where this layout goes by the call's own peaks: the prices of spots
+    /// its rows try.
+    var made: SpotsMade?
 
     init(tops: [CGPoint], gap: CGFloat, count: Int) {
       self.tops = tops
@@ -1517,8 +1521,7 @@ public enum PeakLabels {
           let rect = CGRect(x: x, y: top, width: sizes[i].width, height: sizes[i].height)
           x += sizes[i].width + spacing
           guard
-            let spot = PeakLabels.spot(
-              rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others, deepest: deepest),
+            let spot = price(i, rect, line: line, others: others, deepest: deepest, within: bounds),
             fits(spot, for: i)
           else { break }
           chosen[i] = spot
@@ -1535,6 +1538,18 @@ public enum PeakLabels {
     static let tiersAtMost = 3
     static let tierStarts = 8
     static let tiersKept = 32
+
+    /// Label `i`'s spot at `rect` by its own rules (`PeakLabels.spot`), from the call's prices where it shares them.
+    func price(
+      _ i: Int, _ rect: CGRect, line: Line, others: [CGPoint], deepest: CGFloat, within bounds: CGRect
+    ) -> Spot? {
+      guard let made else {
+        return PeakLabels.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others, deepest: deepest)
+      }
+      return made.price(i, rect, deepest: deepest) {
+        PeakLabels.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others, deepest: deepest)
+      }
+    }
 
     /// The labels of `group` in up to `tiersAtMost` tiers close above or below their peaks, each label in a tier as
     /// near over or under its own peak as the labels before it there leave room for, by a search of which label goes
@@ -1617,9 +1632,8 @@ public enum PeakLabels {
       func clean(_ i: Int, _ rect: CGRect) -> Spot? {
         let key = (Int64((rect.lowX * 4).rounded()) << 32) ^ (Int64((rect.lowY * 4).rounded()) & 0xFFFF_FFFF)
         if let known = made[i][key] { return known }
-        let spot = PeakLabels.spot(
-          rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others, deepest: deepest
-        ).flatMap { fits($0, for: i, blocker: &blockers[i]) ? $0 : nil }
+        let spot = price(i, rect, line: line, others: others, deepest: deepest, within: bounds)
+          .flatMap { fits($0, for: i, blocker: &blockers[i]) ? $0 : nil }
         _ = made[i].insert(key, spot)
         return spot
       }
@@ -1880,6 +1894,23 @@ public enum PeakLabels {
       let grid = Grid(xs: xs, ys: ys, spots: spots)
       grids[label] = grid
       return grid
+    }
+
+    /// Spots by their own rules (`PeakLabels.spot`) that rows and tiers priced, by label, box and depth exactly.
+    private struct Priced: Hashable {
+      let i: Int
+      let x: UInt, y: UInt, width: UInt, height: UInt, deepest: UInt
+    }
+    private var prices: [Priced: Spot?] = [:]
+
+    func price(_ i: Int, _ rect: CGRect, deepest: CGFloat, make: () -> Spot?) -> Spot? {
+      let key = Priced(
+        i: i, x: rect.origin.x.bitPattern, y: rect.origin.y.bitPattern, width: rect.size.width.bitPattern,
+        height: rect.size.height.bitPattern, deepest: deepest.bitPattern)
+      if let known = prices[key] { return known }
+      let spot = make()
+      prices[key] = .some(spot)
+      return spot
     }
 
     /// A row's try (`Layout.row`) for labels `members`, by the labels outside it and those leaving: the members' spots,
