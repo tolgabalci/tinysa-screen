@@ -171,6 +171,7 @@ public enum PeakLabels {
     }
     var layout = Layout(tops: tops, gap: gap, count: count)
     layout.taken = taken
+    layout.takenClear = TakenClear(spots)
     for group in groups(labels, tops: tops, sizes: sizes) {
       var best: (cost: CGFloat, chosen: [Spot?])?
       // First, the labels where they were (those still clear of each other), the new ones placed around them: what
@@ -1270,6 +1271,13 @@ public enum PeakLabels {
     return all
   }
 
+  /// Whether each label's spots (a layout's lists, by index) are clear of the labels leaving: 0 not told yet, 1 clear,
+  /// 2 not.
+  final class TakenClear {
+    var known: [[Int8]]
+    init(_ spots: [[Spot]]) { known = spots.map { [Int8](repeating: 0, count: $0.count) } }
+  }
+
   /// The labels placed so far, and what a spot must keep clear of them.
   struct Layout {
     let tops: [CGPoint]
@@ -1287,6 +1295,9 @@ public enum PeakLabels {
     /// What the call's layouts share (`SpotsMade`), where this layout goes by the call's own peaks: the prices of spots
     /// its rows try.
     var made: SpotsMade?
+    /// Whether each label's own spots are clear of the labels leaving, told once a layout (`clearOfTaken(_:at:for:)`):
+    /// `taken` stays the same through a layout and the copies it tries, and a spot is tested again and again.
+    var takenClear: TakenClear?
 
     init(tops: [CGPoint], gap: CGFloat, count: Int) {
       self.tops = tops
@@ -1323,16 +1334,17 @@ public enum PeakLabels {
 
     /// Puts label `i` at its cheapest spot clear of those placed, and says what it cost. With none clear, the
     /// cheapest clear of the other labels at least, priced high so that any spot clear later replaces it.
+    /// `spots`: label `i`'s own (`takenClear`'s).
     mutating func choose(_ i: Int, from spots: [Spot], size: CGSize, within bounds: CGRect) -> CGFloat {
       var blocker = -1
-      if let spot = spots.first(where: { fits($0, for: i, blocker: &blocker) }) {
-        chosen[i] = spot
-        return spot.cost
+      if let n = spots.indices.first(where: { fits(spots[$0], at: $0, for: i, blocker: &blocker) }) {
+        chosen[i] = spots[n]
+        return spots[n].cost
       }
       let above = CGRect(
         x: tops[i].x - size.width / 2, y: tops[i].y - gap - size.height, width: size.width, height: size.height)
       var spot =
-        spots.first(where: { clearOfLabels($0, for: i) }) ?? spots.first
+        spots.indices.first(where: { clearOfLabels(spots[$0], at: $0, for: i) }).map { spots[$0] } ?? spots.first
         ?? Spot(rect: inside(above, bounds), start: nil, cost: 0)
       spot.cost += Price.unplaced
       chosen[i] = spot
@@ -1352,8 +1364,8 @@ public enum PeakLabels {
 
     /// `fits`, asking first the label that kept the last spot out (`blocker`, -1 for none), and noting the one that
     /// keeps this one out: the same answer, found sooner along a list of spots near each other.
-    func fits(_ spot: Spot, for i: Int, blocker: inout Int) -> Bool {
-      guard clearOfTaken(spot, for: i) else { return false }
+    func fits(_ spot: Spot, at n: Int? = nil, for i: Int, blocker: inout Int) -> Bool {
+      guard clearOfTaken(spot, at: n, for: i) else { return false }
       let reach = Reach(spot, tops[i], margin: margin)
       let first = blocker
       if first >= 0, first != i, first < chosen.count, let other = chosen[first], let near = reaches[first],
@@ -1369,6 +1381,18 @@ public enum PeakLabels {
         }
       }
       return true
+    }
+
+    /// `clearOfTaken` for label `i`'s spot `n` of its own (`takenClear`'s), told once a layout.
+    func clearOfTaken(_ spot: Spot, at n: Int?, for i: Int) -> Bool {
+      guard let n, let memo = takenClear, i < memo.known.count, n < memo.known[i].count else {
+        return clearOfTaken(spot, for: i)
+      }
+      let known = memo.known[i][n]
+      if known != 0 { return known == 1 }
+      let clear = clearOfTaken(spot, for: i)
+      memo.known[i][n] = clear ? 1 : 2
+      return clear
     }
 
     func clearOfTaken(_ spot: Spot, for i: Int) -> Bool {
@@ -1389,8 +1413,8 @@ public enum PeakLabels {
       return true
     }
 
-    func clearOfLabels(_ spot: Spot, for i: Int) -> Bool {
-      guard clearOfTaken(spot, for: i) else { return false }
+    func clearOfLabels(_ spot: Spot, at n: Int? = nil, for i: Int) -> Bool {
+      guard clearOfTaken(spot, at: n, for: i) else { return false }
       for j in chosen.indices where j != i {
         if let other = chosen[j], spot.rect.meets(other.rect) { return false }
       }
@@ -1428,10 +1452,12 @@ public enum PeakLabels {
           // so the first that fits past them costs as much at least, and is never taken.
           let under = current.cost - 0.01
           var blocker = -1
-          if let spot = spots[i].first(where: { $0.cost >= under || fits($0, for: i, blocker: &blocker) }),
-            spot.cost < under
+          if let n = spots[i].indices.first(where: {
+            spots[i][$0].cost >= under || fits(spots[i][$0], at: $0, for: i, blocker: &blocker)
+          }),
+            spots[i][n].cost < under
           {
-            chosen[i] = spot
+            chosen[i] = spots[i][n]
             better = true
           } else {
             chosen[i] = current
@@ -1464,7 +1490,7 @@ public enum PeakLabels {
       for step in 0..<(labels.count * 8) {
         guard let i = labels.first(where: { (chosen[$0]?.cost ?? 0) >= Price.unplaced }) else { return }
         var best: (blocked: [Int], spot: Spot)?
-        for spot in spots[i].prefix(600) where clearOfTaken(spot, for: i) {
+        for (n, spot) in spots[i].prefix(600).enumerated() where clearOfTaken(spot, at: n, for: i) {
           var blocked: [Int] = []
           let reach = Reach(spot, tops[i], margin: margin)
           for j in chosen.indices where j != i {
@@ -1737,9 +1763,9 @@ public enum PeakLabels {
       func fitting(_ k: Int, other: CGFloat) -> [Spot] {
         var found: [Spot] = []
         var blocker = -1
-        for spot in spots[k] {
+        for (n, spot) in spots[k].enumerated() {
           guard spot.cost + other < limit else { break }
-          guard fits(spot, for: k, blocker: &blocker) else { continue }
+          guard fits(spot, at: n, for: k, blocker: &blocker) else { continue }
           found.append(spot)
           if found.count == most { break }
         }
