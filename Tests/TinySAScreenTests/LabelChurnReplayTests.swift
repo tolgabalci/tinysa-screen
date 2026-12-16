@@ -326,6 +326,7 @@ final class LabelChurnReplayTests: XCTestCase {
                   words: p.words, trace: p.trace, others: p.others, gap: p.gap
                 ).isEmpty {
                   wholeFirst += 1
+                  print(String(format: "CHURN WHOLE-FIRST %.2f s: %@ %@ at (%.0f, %.0f, %.0f × %.0f), a whole spot clean at (%.0f, %.0f)", now, p.names[i], "\(p.forms[i])", p.places[i].rect.minX, p.places[i].rect.minY, p.places[i].rect.width, p.places[i].rect.height, spot.minX, spot.minY))
                   break search
                 }
               }
