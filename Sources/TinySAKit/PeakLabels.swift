@@ -149,7 +149,7 @@ public enum PeakLabels {
     _ sizes: [CGSize], at tops: [CGPoint], order: [Int]? = nil, within bounds: CGRect, gap: CGFloat,
     trace: [CGPoint?] = [], previous: [CGRect?] = [], others: [CGPoint] = [], words: [CGRect] = [],
     below deepest: CGFloat = .infinity, settles: Bool = true, settleAtMost: Int = .max, around taken: [Taken] = [],
-    spotsOf: ((Int) -> (all: [Spot], kept: Spot?))?
+    spotsOf: ((Int) -> (all: [Spot], kept: Spot?))?, prices: SpotsMade.Prices? = nil
   ) -> [Place] {
     let count = min(sizes.count, tops.count)
     var labels: [Int] = []
@@ -172,6 +172,7 @@ public enum PeakLabels {
     var layout = Layout(tops: tops, gap: gap, count: count)
     layout.taken = taken
     layout.takenClear = TakenClear(spots)
+    layout.prices = prices
     for group in groups(labels, tops: tops, sizes: sizes) {
       var best: (cost: CGFloat, chosen: [Spot?])?
       // First, the labels where they were (those still clear of each other), the new ones placed around them: what
@@ -874,7 +875,7 @@ public enum PeakLabels {
         shown.map { sizes[$0][level[$0]] }, at: shown.map { tops[$0] }, within: bounds, gap: gap, trace: trace,
         previous: shown.map { $0 < previous.count ? previous[$0] : nil }, others: others, words: words,
         settles: settles || tries == 1, settleAtMost: settleAtMost, around: taken + keptClear,
-        spotsOf: { spots(shown[$0], level[shown[$0]]) })
+        spotsOf: { spots(shown[$0], level[shown[$0]]) }, prices: made?.prices(for: shown))
       for (k, i) in shown.enumerated() { places[i] = placed[k] }
       var bad = Set<Int>()
       for (k, i) in shown.enumerated() {
@@ -989,7 +990,7 @@ public enum PeakLabels {
           } else {
             var trial = Layout(tops: tops, gap: gap, count: count)
             trial.taken = taken
-            trial.made = made
+            trial.prices = made?.prices(for: Array(0..<count))
             for (j, place) in outside.enumerated() {
               guard let place else { continue }
               trial.chosen[j] = Spot(rect: place.rect, start: place.arrowStart, cost: 0)
@@ -1292,9 +1293,8 @@ public enum PeakLabels {
     /// Each label leaving's reach (`Taken.reach`), kept with `taken`: a spot far from one is clear of it, with nothing
     /// of it copied or measured.
     private var takenReaches: [(CGFloat, CGFloat, CGFloat, CGFloat)] = []
-    /// What the call's layouts share (`SpotsMade`), where this layout goes by the call's own peaks: the prices of spots
-    /// its rows try.
-    var made: SpotsMade?
+    /// The prices of spots its rows try, shared by the call's layouts that go by the same peaks (`SpotsMade.prices`).
+    var prices: SpotsMade.Prices?
     /// Whether each label's own spots are clear of the labels leaving, told once a layout (`clearOfTaken(_:at:for:)`):
     /// `taken` stays the same through a layout and the copies it tries, and a spot is tested again and again.
     var takenClear: TakenClear?
@@ -1573,10 +1573,10 @@ public enum PeakLabels {
     func price(
       _ i: Int, _ rect: CGRect, line: Line, others: [CGPoint], deepest: CGFloat, within bounds: CGRect
     ) -> Spot? {
-      guard let made else {
+      guard let prices else {
         return PeakLabels.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others, deepest: deepest)
       }
-      return made.price(i, rect, deepest: deepest) {
+      return prices.price(i, rect, deepest: deepest) {
         PeakLabels.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others, deepest: deepest)
       }
     }
@@ -1943,21 +1943,34 @@ public enum PeakLabels {
       return grid
     }
 
-    /// Spots by their own rules (`PeakLabels.spot`) that rows and tiers priced, by label, box and depth exactly.
-    private struct Priced: Hashable {
-      let i: Int
-      let x: UInt, y: UInt, width: UInt, height: UInt, deepest: UInt
-    }
-    private var prices: [Priced: Spot?] = [:]
+    /// Spots by their own rules (`PeakLabels.spot`) that rows and tiers priced, by label, box and depth exactly, for
+    /// layouts of the same labels: the call's own (all its labels, its peaks as they are), or a layout of some of them
+    /// (`place(_:at:)`, its peaks those labels' alone, in their order).
+    final class Prices {
+      private struct Priced: Hashable {
+        let i: Int
+        let x: UInt, y: UInt, width: UInt, height: UInt, deepest: UInt
+      }
+      private var table: [Priced: Spot?] = [:]
 
-    func price(_ i: Int, _ rect: CGRect, deepest: CGFloat, make: () -> Spot?) -> Spot? {
-      let key = Priced(
-        i: i, x: rect.origin.x.bitPattern, y: rect.origin.y.bitPattern, width: rect.size.width.bitPattern,
-        height: rect.size.height.bitPattern, deepest: deepest.bitPattern)
-      if let known = prices[key] { return known }
-      let spot = make()
-      prices[key] = .some(spot)
-      return spot
+      func price(_ i: Int, _ rect: CGRect, deepest: CGFloat, make: () -> Spot?) -> Spot? {
+        let key = Priced(
+          i: i, x: rect.origin.x.bitPattern, y: rect.origin.y.bitPattern, width: rect.size.width.bitPattern,
+          height: rect.size.height.bitPattern, deepest: deepest.bitPattern)
+        if let known = table[key] { return known }
+        let spot = make()
+        table[key] = .some(spot)
+        return spot
+      }
+    }
+    private var prices: [[Int]: Prices] = [:]
+
+    /// The prices for layouts of `labels`, the call's labels by number in that order (their peaks).
+    func prices(for labels: [Int]) -> Prices {
+      if let known = prices[labels] { return known }
+      let made = Prices()
+      prices[labels] = made
+      return made
     }
 
     /// A row's try (`Layout.row`) for labels `members`, by the labels outside it and those leaving: the members' spots,
