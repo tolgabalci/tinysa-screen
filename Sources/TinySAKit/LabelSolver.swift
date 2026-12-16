@@ -90,6 +90,28 @@ final class LabelSolver: @unchecked Sendable {
   nonisolated(unsafe) static var cooldown =
     Double(ProcessInfo.processInfo.environment["LABELS_M10_COOLDOWN"] ?? "") ?? 0
 
+  /// When each peak, by its number, gained its label; and how long a peak's room stays its new label's (`freshAge`,
+  /// LABELS_M10_FRESH, seconds; off by default): no label is brought nearer into it meanwhile, since a crowd's next new
+  /// label needs room there, and one brought nearer into it was pushed back within 1 to 3 s (the flight recorder's
+  /// out-and-backs). Tried at 5 s on five raw captures: with the overflow off, out-and-backs 15 -> 14 but labels drawn
+  /// smaller 45 -> 59 and far 2,491 -> 2,570; with it on, out-and-backs 7 -> 6 and far 1,299 -> 1,341. Not taken.
+  private var labelSince: [Int: Date] = [:]
+  nonisolated(unsafe) static var freshAge = Double(ProcessInfo.processInfo.environment["LABELS_M10_FRESH"] ?? "") ?? 0
+
+  /// The rooms of the peaks other than `i`'s that gained their labels within `freshAge` (`PeakLabels.nearZone`).
+  private func freshRooms(but i: Int, _ field: Field) -> [Box] {
+    guard Self.freshAge > 0, let now else { return [] }
+    let numbers = field.input.numbers
+    let g = field.ground
+    return (0..<field.n).compactMap { j -> Box? in
+      guard j != i, j < numbers.count, let since = labelSince[numbers[j]], now.timeIntervalSince(since) < Self.freshAge
+      else { return nil }
+      let whole = field.size(j, 0)
+      let (ww, wh) = (Double(whole.width), Double(whole.height))
+      return Box(x0: g.tx[j] - 2 * wh - ww, y0: g.ty[j] - 3 * wh, x1: g.tx[j] + 2 * wh + ww, y1: g.ty[j] + 3 * wh)
+    }
+  }
+
   /// Whether label `i` may come nearer its peak now (`cooldown`).
   private func mayComeNearer(_ i: Int, _ numbers: [Int]) -> Bool {
     guard Self.cooldown > 0, let now, i < numbers.count, let at = nearerAt[numbers[i]] else { return true }
@@ -116,6 +138,7 @@ final class LabelSolver: @unchecked Sendable {
       lastWords = []
       lastAllTops = []
       nearerAt = [:]
+      labelSince = [:]
     }
   }
 
@@ -130,8 +153,8 @@ final class LabelSolver: @unchecked Sendable {
     lock.locked {
       (lastNumbers, lastLeaving, lastExtents, lastFar, lastTops, lastTaken, lastOthers, lastWords, lastAllTops) = had
     }
-    let nearer = other.lock.locked { other.nearerAt }
-    lock.locked { nearerAt = nearer }
+    let (nearer, since) = other.lock.locked { (other.nearerAt, other.labelSince) }
+    lock.locked { (nearerAt, labelSince) = (nearer, since) }
   }
 
   struct Input {
@@ -185,6 +208,11 @@ final class LabelSolver: @unchecked Sendable {
     var s = State(field: field)
     // Labels came or went (or began or stopped leaving): the room changed, so labels drawn smaller search again for
     // room to grow. Otherwise only a clean spot with the others where they are is looked for.
+    if let now {
+      for number in input.numbers where !lastNumbers.contains(number) && labelSince[number] == nil { labelSince[number] = now }
+      let present = Set(input.numbers)
+      labelSince = labelSince.filter { present.contains($0.key) }
+    }
     let event = input.numbers.isEmpty || Set(input.numbers) != lastNumbers || input.taken.count != lastLeaving
     roomChanged = event
     run(&s, event: event)
@@ -460,7 +488,11 @@ final class LabelSolver: @unchecked Sendable {
           let (tx, ty) = (field.ground.tx[i], field.ground.ty[i])
           let reachOf = { (b: Box) in hypot(max(b.x0 - tx, 0, tx - b.x1), max(b.y0 - ty, 0, ty - b.y1)) }
           if reachOf(b.box) <= reachOf(c.box) - c.box.h {
-            if mayComeNearer(i, field.input.numbers) { cameNearer(i, field.input.numbers) } else { better = nil }
+            if !mayComeNearer(i, field.input.numbers) || freshRooms(but: i, field).contains(where: { $0.meets(b.box) }) {
+              better = nil
+            } else {
+              cameNearer(i, field.input.numbers)
+            }
           }
         }
         if let better {
@@ -586,6 +618,7 @@ final class LabelSolver: @unchecked Sendable {
         let (ww, wh) = (Double(whole.width), Double(whole.height))
         return Box(x0: g.tx[j] - 2 * wh - ww, y0: g.ty[j] - 3 * wh, x1: g.tx[j] + 2 * wh + ww, y1: g.ty[j] + 3 * wh)
       }
+      let fresh = freshRooms(but: i, field)
       var found: Cand?
       // With room above the picture, a label comes nearer only above or beside its peak (the owner's weighing: room above
       // where it's free, before below).
@@ -598,6 +631,7 @@ final class LabelSolver: @unchecked Sendable {
         if offLine, Double(g.covered(b)) > w / 4 { continue }
         if boxes.contains(where: { $0.meets(b) }) { continue }
         if zones.contains(where: { $0.meets(b) }) { continue }
+        if fresh.contains(where: { $0.meets(b) }) { continue }
         guard let n = field.cand(i, c.form, b), staying.fits(n, i) else { continue }
         found = n
         break
@@ -623,6 +657,7 @@ final class LabelSolver: @unchecked Sendable {
           if roomAbove, b.y0 >= ty + g.gap - 0.5 { continue }
           if offLine, Double(g.covered(b)) > w / 4 { continue }
           if boxes.contains(where: { $0.meets(b) }) { continue }
+          if fresh.contains(where: { $0.meets(b) }) { continue }
           guard let n = field.cand(i, c.form, b), staying.fits(n, i) else { continue }
           found = n
           break
