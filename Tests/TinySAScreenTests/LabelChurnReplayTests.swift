@@ -407,6 +407,7 @@ final class LabelChurnReplayTests: XCTestCase {
             view.layoutSubtreeIfNeeded()
             view.displayIfNeeded()
             Showcase.save(Showcase.picture(of: window), url)
+            print(String(format: "CHURN PICTURE %.2f s: room step %d, the picture at %@ in a view of %@", time, view.labelRoomLevel, NSStringFromRect(view.pictureArea), NSStringFromRect(view.bounds)))
           }
         }
         maxLevel = max(maxLevel, view.labelRoomLevel)
