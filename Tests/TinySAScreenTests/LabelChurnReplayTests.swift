@@ -128,6 +128,26 @@ final class LabelChurnReplayTests: XCTestCase {
     var farForLeaving = 0
     // Arrows by where they end against the held line: more than a gap above or below it at the top's column, and the most.
     var (arrows, offLine, worstOff) = (0, 0, CGFloat(0))
+    // Arrows of the rightmost signal [0] and of the others [1]: all, left at the middle of joined tips, ending off the
+    // line, and ending more than 4 points from the nearest real tip of the held line (`tipMiss`).
+    var aimTally = [(arrows: 0, middle: 0, offLine: 0, missed: 0), (arrows: 0, middle: 0, offLine: 0, missed: 0)]
+    // Pairs of neighbouring labels, one or both with an arrow, whose arrows cross or that sit in the opposite left and
+    // right order to their peaks by more than a gap each way: they read as crossed (the owner, raw-929 at 186.13 s).
+    var (crossedPairs, reversedPairs) = (0, 0)
+    // How far an arrow's end is from the nearest real tip of the held line: from the column under it, uphill to the top
+    // it stands on (a plateau's every column a tip); zero where the end is at its column's level and that column is a
+    // top. The tip too.
+    func tipMiss(_ end: CGPoint, _ trace: [CGPoint?]) -> (off: CGFloat, tip: CGPoint)? {
+      guard var k = trace.indices.filter({ trace[$0] != nil }).min(by: { abs(trace[$0]!.x - end.x) < abs(trace[$1]!.x - end.x) })
+      else { return nil }
+      while true {
+        let near = (max(0, k - 2)...min(trace.count - 1, k + 2)).filter { trace[$0] != nil }
+        guard let up = near.min(by: { trace[$0]!.y < trace[$1]!.y }), trace[up]!.y < trace[k]!.y - 0.01 else { break }
+        k = up
+      }
+      let tip = trace[k]!
+      return (abs(end.x - tip.x) < 0.5 ? abs(end.y - tip.y) : hypot(end.x - tip.x, end.y - tip.y), tip)
+    }
     var awayCounts: [Int: Int] = [:]
     var farTimes: [Int: Int] = [:]
     // CHURN_LAYOUTS: every layout's inputs and labels, a line each, to compare runs (another hash seed, say).
@@ -237,9 +257,33 @@ final class LabelChurnReplayTests: XCTestCase {
           if p.places[i].arrowStart != nil {
             let top = p.tops[i]
             let ys = p.trace.compactMap { $0 }.filter { abs($0.x - top.x) <= 1 }.map { abs($0.y - top.y) }
+            // The rightmost signal against the others (the owner: "the very last arrow points to the space"): its arrows
+            // left at the middle of its joined tips, and ending off the held line.
+            let rightmost = shown.allSatisfy { p.tops[$0].x <= top.x }
+            let middle = i < p.tips.count && p.tips[i].map { abs($0.x - top.x) > 0.5 } == true
+            aimTally[rightmost ? 0 : 1].arrows += 1
+            if let miss = tipMiss(top, p.trace), miss.off > 4 { aimTally[rightmost ? 0 : 1].missed += 1 }
+            for j in shown where j != i && (j > i || p.places[j].arrowStart == nil) {
+              let (a, b) = (p.places[i].rect, p.places[j].rect)
+              guard abs(a.midX - b.midX) < 2 * (a.width + b.width), abs(a.midY - b.midY) < 6 * (a.height + b.height)
+              else { continue }
+              let (ti, tj) = (p.tops[i], p.tops[j])
+              if let si = p.places[i].arrowStart, let sj = p.places[j].arrowStart {
+                func side(_ p0: CGPoint, _ p1: CGPoint, _ q: CGPoint) -> CGFloat { (p1.x - p0.x) * (q.y - p0.y) - (p1.y - p0.y) * (q.x - p0.x) }
+                if side(si, ti, sj) * side(si, ti, tj) < 0 && side(sj, tj, si) * side(sj, tj, ti) < 0 { crossedPairs += 1; continue }
+              }
+              let (boxes, peaks) = (a.midX - b.midX, ti.x - tj.x)
+              if abs(boxes) > p.gap && abs(peaks) > p.gap && (boxes > 0) != (peaks > 0) { reversedPairs += 1 }
+            }
+            if middle {
+              aimTally[rightmost ? 0 : 1].middle += 1
+              if env["CHURN_MIDDLES"] != nil {
+                print(String(format: "CHURN MIDDLE %.2f s: %@ arrow at (%.0f, %.0f), its tip at (%.0f, %.0f)%@", now, p.names[i], top.x, top.y, p.tips[i]!.x, p.tips[i]!.y, rightmost ? ", the rightmost" : ""))
+              }
+            }
             if let off = ys.min() {
               arrows += 1
-              if off > p.gap { offLine += 1 }
+              if off > p.gap { offLine += 1; aimTally[rightmost ? 0 : 1].offLine += 1 }
               worstOff = max(worstOff, off)
             }
           }
@@ -554,6 +598,15 @@ final class LabelChurnReplayTests: XCTestCase {
             Showcase.save(picture, url)
             var onlyLeaving: [String] = []
             if let p = lastProbe {
+              for i in p.places.indices where p.places[i].rect != .zero && p.places[i].arrowStart != nil {
+                guard let miss = tipMiss(p.tops[i], p.trace) else { continue }
+                let rightmost = p.places.indices.filter { p.places[$0].rect != .zero }.allSatisfy { p.tops[$0].x <= p.tops[i].x }
+                print(String(format: "CHURN TIP %.2f s: %@ arrow to (%.0f, %.0f), the nearest tip (%.0f, %.0f), off %.1f%@%@", time, p.names[i], p.tops[i].x, p.tops[i].y, miss.tip.x, miss.tip.y, miss.off, miss.off > 4 ? " MISS" : "", rightmost ? ", the rightmost" : ""))
+              }
+              for t in p.taken {
+                guard let arrow = t.arrow, let miss = tipMiss(arrow.to, p.trace) else { continue }
+                print(String(format: "CHURN TIP %.2f s: leaving, arrow to (%.0f, %.0f), the nearest tip (%.0f, %.0f), off %.1f", time, arrow.to.x, arrow.to.y, miss.tip.x, miss.tip.y, miss.off))
+              }
               let leavingReasons: Set<String> = [
                 "over a leaving label", "a leaving label's arrow through it", "arrow through a leaving label",
                 "arrow across a leaving label's arrow", "arrow across a leaving label's peak in the held line",
@@ -620,6 +673,10 @@ final class LabelChurnReplayTests: XCTestCase {
       print("CHURN the picture's changes: " + frameChanges.joined(separator: ", "))
       print("CHURN far only for labels leaving \(farForLeaving), labels leaving cut short \(cutShort.count)")
       print(String(format: "CHURN arrows %d, ending over a gap off the held line %d, the most %.0f points; aims refused %d", arrows, offLine, worstOff, PeakLabels.aimsRefused))
+      print("CHURN AIM rightmost: arrows \(aimTally[0].arrows), at the middle \(aimTally[0].middle), off the line \(aimTally[0].offLine), off its tip \(aimTally[0].missed); others: arrows \(aimTally[1].arrows), at the middle \(aimTally[1].middle), off the line \(aimTally[1].offLine), off its tip \(aimTally[1].missed)")
+      aimTally = [(0, 0, 0, 0), (0, 0, 0, 0)]
+      print("CHURN CROSSED pairs crossing \(crossedPairs), in reversed order \(reversedPairs)")
+      (crossedPairs, reversedPairs) = (0, 0)
       PeakLabels.aimsRefused = 0
       (arrows, offLine, worstOff) = (0, 0, 0)
       farForLeaving = 0

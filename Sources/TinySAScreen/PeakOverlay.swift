@@ -909,6 +909,8 @@ final class PeakOverlay {
       /// Each label's whole size, and the forms it was laid out in.
       var wholes: [CGSize] = []
       var forms: [PeakLabels.Form] = []
+      /// Each peak's real tip where its signal's tips are joined (`PeakHold.Peak.tip`).
+      var tips: [CGPoint?] = []
     }
     nonisolated(unsafe) static var probe: ((Probe) -> Void)?
     /// Each drawing of the labels, for a replay to check what's on the screen: the labels' boxes and words, those
@@ -1115,7 +1117,8 @@ final class PeakOverlay {
         Probe(
           names: names, tops: aimedTops, places: places,
           taken: taken.indices.filter { !gone.contains($0) }.map { taken[$0] }, bounds: graph, words: words, trace: trace,
-          others: others, gap: CGFloat(gap) * scale, wholes: sizes.map { $0.first ?? .zero }, forms: formed.map(\.form)))
+          others: others, gap: CGFloat(gap) * scale, wholes: sizes.map { $0.first ?? .zero }, forms: formed.map(\.form),
+          tips: tips))
     #endif
     for k in places.indices where k < previous.count {
       guard let was = previous[k], was != .zero else { continue }
