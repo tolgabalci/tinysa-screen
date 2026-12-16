@@ -681,19 +681,6 @@ final class LabelSolver: @unchecked Sendable {
         }
         if !moved { continue }
       }
-      var places: [(d: Double, x: Double, y: Double)] = []
-      let step = max(2, g.gap / 3)
-      var y = max(g.bounds.y0, ty - 3 * h)
-      while y <= min(g.bounds.y1 - h, ty + 2 * h) + 1e-6 {
-        var x = max(g.bounds.x0, tx - 2 * h - w)
-        while x <= min(g.bounds.x1 - w, tx + 2 * h) + 1e-6 {
-          let d = reach(Box(x: x, y: y, w: w, h: h))
-          if d <= 2 * h { places.append((d, x, y)) }
-          x += step
-        }
-        y += step
-      }
-      places.sort { ($0.d, $0.y, $0.x) < ($1.d, $1.y, $1.x) }
       s.placed[i] = nil
       let staying = s
       let boxes = (0..<field.n).compactMap { staying.placed[$0]?.box.grown(g.margin) }
@@ -717,13 +704,29 @@ final class LabelSolver: @unchecked Sendable {
       let roomAbove = Self.fix1 && g.belowLast > 0
       // Nor onto the held line (over a quarter of its width), where it wasn't: nearer isn't worth that.
       let offLine = Self.fix1 && Double(g.covered(c.box)) <= w / 4
+      // The box tests as the positions are made, and only those left sorted: the same spots are tried in the same
+      // order, so the same one is found, at a fraction of the sorting and testing.
+      var places: [(d: Double, x: Double, y: Double)] = []
+      let step = max(2, g.gap / 3)
+      var y = max(g.bounds.y0, ty - 3 * h)
+      while y <= min(g.bounds.y1 - h, ty + 2 * h) + 1e-6 {
+        var x = max(g.bounds.x0, tx - 2 * h - w)
+        while x <= min(g.bounds.x1 - w, tx + 2 * h) + 1e-6 {
+          let b = Box(x: x, y: y, w: w, h: h)
+          let d = reach(b)
+          if d <= 2 * h, !(roomAbove && b.y0 >= ty + g.gap - 0.5), !boxes.contains(where: { $0.meets(b) }),
+            !zones.contains(where: { $0.meets(b) }), !fresh.contains(where: { $0.meets(b) })
+          {
+            places.append((d, x, y))
+          }
+          x += step
+        }
+        y += step
+      }
+      places.sort { ($0.d, $0.y, $0.x) < ($1.d, $1.y, $1.x) }
       for p in places {
         let b = Box(x: p.x, y: p.y, w: w, h: h)
-        if roomAbove, b.y0 >= ty + g.gap - 0.5 { continue }
         if offLine, Double(g.covered(b)) > w / 4 { continue }
-        if boxes.contains(where: { $0.meets(b) }) { continue }
-        if zones.contains(where: { $0.meets(b) }) { continue }
-        if fresh.contains(where: { $0.meets(b) }) { continue }
         guard let n = field.cand(i, c.form, b), staying.fits(n, i) else { continue }
         found = n
         break
@@ -737,8 +740,13 @@ final class LabelSolver: @unchecked Sendable {
         while y <= min(g.bounds.y1 - h, ty + far) + 1e-6 {
           var x = max(g.bounds.x0, tx - far - w)
           while x <= min(g.bounds.x1 - w, tx + far) + 1e-6 {
-            let d = reach(Box(x: x, y: y, w: w, h: h))
-            if d > 2 * h, d <= now - h { further.append((d, x, y)) }
+            let b = Box(x: x, y: y, w: w, h: h)
+            let d = reach(b)
+            if d > 2 * h, d <= now - h, !(roomAbove && b.y0 >= ty + g.gap - 0.5), !boxes.contains(where: { $0.meets(b) }),
+              !fresh.contains(where: { $0.meets(b) })
+            {
+              further.append((d, x, y))
+            }
             x += g.gap
           }
           y += g.gap
@@ -746,10 +754,7 @@ final class LabelSolver: @unchecked Sendable {
         further.sort { ($0.d, $0.y, $0.x) < ($1.d, $1.y, $1.x) }
         for p in further {
           let b = Box(x: p.x, y: p.y, w: w, h: h)
-          if roomAbove, b.y0 >= ty + g.gap - 0.5 { continue }
           if offLine, Double(g.covered(b)) > w / 4 { continue }
-          if boxes.contains(where: { $0.meets(b) }) { continue }
-          if fresh.contains(where: { $0.meets(b) }) { continue }
           guard let n = field.cand(i, c.form, b), staying.fits(n, i) else { continue }
           found = n
           break
