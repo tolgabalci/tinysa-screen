@@ -2070,6 +2070,18 @@ public enum PeakLabels {
       }
     }
 
+    /// The last row asked (a box's top and bottom), how often in a row, and once asked often, the columns covered up
+    /// to each column across it: a search's spots go along a row a step at a time, and each counted its columns again.
+    private final class Row {
+      var top = CGFloat.nan
+      var bottom = CGFloat.nan
+      var asked = 0
+      var upTo: [Int32] = []
+    }
+    private let row = Row()
+    /// How often a row is asked in a row before its count up to each column is made (a pass across the graph).
+    private static let rowAfter = 8
+
     /// The columns where the line passes through `rect`.
     func covered(by rect: CGRect) -> Int {
       guard !low.isEmpty else { return 0 }
@@ -2077,6 +2089,25 @@ public enum PeakLabels {
       let last = min(Int(rect.highX.rounded(.up)) - left - 1, low.count - 1)
       guard first <= last else { return 0 }
       let (top, bottom) = (rect.lowY, rect.highY)
+      if top == row.top, bottom == row.bottom {
+        if !row.upTo.isEmpty { return Int(row.upTo[last + 1] - row.upTo[first]) }
+        row.asked += 1
+        if row.asked >= Self.rowAfter {
+          var upTo = [Int32](repeating: 0, count: low.count + 1)
+          low.withUnsafeBufferPointer { low in
+            high.withUnsafeBufferPointer { high in
+              for column in low.indices {
+                upTo[column + 1] = upTo[column] + (low[column] <= bottom && high[column] >= top ? 1 : 0)
+              }
+            }
+          }
+          row.upTo = upTo
+          return Int(upTo[last + 1] - upTo[first])
+        }
+      } else {
+        (row.top, row.bottom, row.asked) = (top, bottom, 1)
+        row.upTo = []
+      }
       return low.withUnsafeBufferPointer { low in
         high.withUnsafeBufferPointer { high in
           var count = 0
