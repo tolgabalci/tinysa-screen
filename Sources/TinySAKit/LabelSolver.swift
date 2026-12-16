@@ -233,7 +233,19 @@ final class LabelSolver: @unchecked Sendable {
         findMissed(&s, in: Field(rest))
       }
     }
-    for i in field.order where s.placed[i] == nil { gone.formUnion(giveWay(i, &s)) }
+    var gaveWay = false
+    for i in field.order where s.placed[i] == nil {
+      gone.formUnion(giveWay(i, &s))
+      gaveWay = true
+    }
+    // A label with no spot at all is placed by giving way (`giveWay`), after the search for whole spots missed: one placed
+    // smaller there, or kept smaller, looks again with the labels that gave way gone (raw-958 at 102.85 s with the
+    // overflow on, a new label drawn as a tag with a whole spot clean in the room above).
+    if Self.finds, gaveWay, s.placed.contains(where: { ($0?.form ?? 0) > 0 }) {
+      var rest = input
+      rest.taken = input.taken.indices.filter { !gone.contains($0) }.map { input.taken[$0] }
+      findMissed(&s, in: Field(rest))
+    }
     var out: [(place: PeakLabels.Place, form: PeakLabels.Form)] = input.sizes.indices.map { i in
       guard i < field.n else { return (PeakLabels.Place(rect: .zero), forms[0]) }
       if let c = s.placed[i] { return (PeakLabels.Place(rect: c.rect, arrowStart: c.start), forms[c.form]) }
