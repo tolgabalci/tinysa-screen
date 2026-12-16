@@ -2149,6 +2149,9 @@ public enum PeakLabels {
   /// The most an arrow may lean off square from the side it leaves: 50°, so one leaving the bottom never runs along
   /// the graph, nor one leaving a side straight up or down.
   static let steepest: CGFloat = 50 * .pi / 180
+  /// The cosine of an angle a millionth of a radian past `steepest`: a side whose cosine to the top is under it leans
+  /// past `steepest` by more than `leaving`'s own test allows.
+  static let leastAlong = CGFloat(cos(Double(steepest) + 1e-6))
 
   /// Where an arrow from a label to a peak's top starts: the middle of the side it leaves most squarely (out of the
   /// label, within `steepest` of square), the bottom's or top's when that's as square as a side's; with how far off
@@ -2219,6 +2222,9 @@ public enum PeakLabels {
       guard length > 0 else { return }
       let along = (dx * out.dx + dy * out.dy) / length  // the cosine of its angle off square
       guard along > 0 else { return }  // back into the label
+      // Further off square than `steepest` by a millionth of a radian at least: past the test below, no arccosine
+      // needed.
+      guard along >= leastAlong else { return }
       let angle = CGFloat(acos(Double(min(along, 1))))
       guard angle <= steepest + 1e-9 else { return }
       let lean = angle / steepest
