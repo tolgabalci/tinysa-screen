@@ -711,6 +711,23 @@ public enum PeakLabels {
       explain?(i, "near its peak: a clean spot there")
       out[i].place = Place(rect: spot.rect, arrowStart: spot.start)
     }
+    // A label below its peak and far from it, or on the held line, goes up to a clean whole spot above its peak where
+    // one is free, however far: the owner's weighing (c), far below goes to the top, as room above the picture grows
+    // and once it has. One placed below while the room was smaller stayed there after it grew (1.8.0, RFID inventories:
+    // more far below). A label near below its peak and clean stays.
+    for i in order where i >= 0 && i < count && out[i].place.rect != .zero {
+      let rect = out[i].place.rect
+      let top = tops[i]
+      guard rect.minY >= top.y + gap - 0.5,
+        reach(rect, to: top) > nearHeights * rect.height || CGFloat(line.covered(by: rect)) > rect.width / 4,
+        let spot = nearestClean(
+          i, size: rect.size, tops: tops, places: out.map(\.place), within: bounds, gap: gap, line: line, others: others,
+          around: taken, avoiding: rooms(but: i), reaching: max(bounds.height, bounds.width),
+          allowing: { $0.maxY <= top.y - gap + 0.5 })
+      else { continue }
+      explain?(i, "up above its peak from far below: a clean spot there")
+      out[i].place = Place(rect: spot.rect, arrowStart: spot.start)
+    }
     return out
   }
 
@@ -719,10 +736,12 @@ public enum PeakLabels {
   /// apart around its peak. Nil where none is.
   static func nearestClean(
     _ i: Int, size: CGSize, tops: [CGPoint], places: [Place], within bounds: CGRect, gap: CGFloat, line: Line,
-    others: [CGPoint], around taken: [Taken], avoiding: [CGRect] = []
+    others: [CGPoint], around taken: [Taken], avoiding: [CGRect] = [], reaching: CGFloat? = nil,
+    allowing: ((CGRect) -> Bool)? = nil
   ) -> Spot? {
     let top = tops[i]
-    let near = nearHeights * size.height
+    // As far as `reaching` from its peak where given, else `nearHeights` of its heights.
+    let near = reaching ?? nearHeights * size.height
     let margin = max(1, gap / 2)
     let (stepX, stepY) = (max(2, size.width / 8), max(2, size.height / 8))
     var best: Spot?
@@ -732,7 +751,7 @@ public enum PeakLabels {
       while x <= min(bounds.maxX - size.width, top.x + near) + 1e-6 {
         defer { x += stepX }
         let rect = CGRect(x: x, y: y, width: size.width, height: size.height)
-        guard reach(rect, to: top) <= near, !avoiding.contains(where: { $0.intersects(rect) }),
+        guard reach(rect, to: top) <= near, !avoiding.contains(where: { $0.intersects(rect) }), allowing?(rect) ?? true,
           let spot = Self.spot(rect, for: i, tops: tops, within: bounds, gap: gap, line: line, others: others),
           spot.cost < best?.cost ?? .infinity
         else { continue }
