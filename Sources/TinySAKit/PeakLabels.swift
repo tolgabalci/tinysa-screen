@@ -1251,16 +1251,37 @@ public enum PeakLabels {
     }
     xs += flush.0.filter { $0 >= bounds.minX - 1e-6 && $0 + size.width <= bounds.maxX + 1e-6 }
     ys += flush.1.filter { $0 >= bounds.minY - 1e-6 && $0 + size.height <= bounds.maxY + 1e-6 }
+    // The columns flush against the labels placed, over the grid's rows, from the grid where it keeps them.
+    let flushColumns = grid.map { grid in xs[steps.0...].map { grid.column($0) } } ?? []
     for (row, y) in ys.enumerated() {
-      // A row of the grid: its spots on the steps, those that are spots by their own rules alone, in order.
-      let fromGrid = grid != nil && row < steps.1
-      if let grid, fromGrid {
+      // A row of the grid: its spots on the steps, those that are spots by their own rules alone, in order; then the
+      // columns flush against the labels placed.
+      if let grid, row < steps.1 {
         for spot in grid.rows[row]
         where spot.cost < best?.cost ?? .infinity && layout.fits(spot, for: i, blocker: &blocker) {
           best = spot
         }
+        for column in flushColumns.indices {
+          guard let spot = flushColumns[column][row], spot.cost < best?.cost ?? .infinity,
+            layout.fits(spot, for: i, blocker: &blocker)
+          else { continue }
+          best = spot
+        }
+        continue
       }
-      for column in (fromGrid ? steps.0 : 0)..<xs.count {
+      // A row flush against a label placed: on the grid's columns from the grid where it keeps it.
+      var first = 0
+      if let grid {
+        let spots = grid.row(y)
+        for column in 0..<steps.0 {
+          guard let spot = spots[column], spot.cost < best?.cost ?? .infinity,
+            layout.fits(spot, for: i, blocker: &blocker)
+          else { continue }
+          best = spot
+        }
+        first = steps.0
+      }
+      for column in first..<xs.count {
         let found = Self.spot(
           CGRect(x: xs[column], y: y, width: size.width, height: size.height), for: i, tops: tops, within: bounds,
           gap: gap, line: line, others: others, under: best?.cost ?? .infinity)
@@ -2055,20 +2076,49 @@ public enum PeakLabels {
 
     /// A label's spots on the steps across the graph (`steps`), by row, each by its own rules alone, priced in full:
     /// in each row only the steps that are spots, in order.
-    struct Grid {
+    ///
+    /// The columns and rows flush against the labels placed (`spot(for:)`) are kept too as they're asked for, by where
+    /// they are exactly: the labels placed change little from one search to the next.
+    final class Grid {
       let xs: [CGFloat]
       let ys: [CGFloat]
       let rows: [[Spot]]
+      private let size: CGSize
+      private let price: (CGRect) -> Spot?
+      private var columns: [UInt: [Spot?]] = [:]
+      private var flushRows: [UInt: [Spot?]] = [:]
+
+      init(xs: [CGFloat], ys: [CGFloat], size: CGSize, price: @escaping (CGRect) -> Spot?) {
+        (self.xs, self.ys, self.size, self.price) = (xs, ys, size, price)
+        rows = ys.map { y in xs.compactMap { x in price(CGRect(x: x, y: y, width: size.width, height: size.height)) } }
+      }
+
+      /// The spots at `x` on each of the grid's rows.
+      func column(_ x: CGFloat) -> [Spot?] {
+        if let known = columns[x.bitPattern] { return known }
+        let made = ys.map { y in price(CGRect(x: x, y: y, width: size.width, height: size.height)) }
+        columns[x.bitPattern] = made
+        return made
+      }
+
+      /// The spots at `y` on each of the grid's columns.
+      func row(_ y: CGFloat) -> [Spot?] {
+        if let known = flushRows[y.bitPattern] { return known }
+        let made = xs.map { x in price(CGRect(x: x, y: y, width: size.width, height: size.height)) }
+        flushRows[y.bitPattern] = made
+        return made
+      }
     }
     private var grids: [Label: Grid] = [:]
 
     /// Label `i`'s grid at `size`, its spots from `price` (`PeakLabels.spot`), made the first time it's asked.
-    func grid(_ i: Int, size: CGSize, within bounds: CGRect, gap: CGFloat, price: (CGRect) -> Spot?) -> Grid {
+    func grid(
+      _ i: Int, size: CGSize, within bounds: CGRect, gap: CGFloat, price: @escaping (CGRect) -> Spot?
+    ) -> Grid {
       let label = Label(i: i, width: size.width, height: size.height)
       if let known = grids[label] { return known }
       let (xs, ys) = PeakLabels.steps(size, within: bounds, gap: gap)
-      let rows = ys.map { y in xs.compactMap { x in price(CGRect(x: x, y: y, width: size.width, height: size.height)) } }
-      let grid = Grid(xs: xs, ys: ys, rows: rows)
+      let grid = Grid(xs: xs, ys: ys, size: size, price: price)
       grids[label] = grid
       return grid
     }
