@@ -977,18 +977,27 @@ public enum PeakLabels {
           guard !members.contains(where: { result.bad.contains($0) || pinned[$0] != nil }),
             !runsTried.failed.contains(members)
           else { continue }
-          var trial = Layout(tops: tops, gap: gap, count: count)
-          trial.taken = taken
-          for (j, place) in places.enumerated() where !members.contains(j) {
-            guard let place else { continue }
-            trial.chosen[j] = Spot(rect: place.rect, start: place.arrowStart, cost: 0)
-          }
           // In tiers, the runs with it in their middle: the search is long, and a run off to one side is mostly in
           // another's room.
-          trial.row(
-            members, sizes: (0..<count).map { sizes[$0][0] }, within: bounds, line: line, others: others,
-            tiered: Self.growsInTiers && abs((at - first) * 2 - (length - 1)) <= 1)
-          let spots = members.compactMap { trial.chosen[$0] }
+          let tiered = Self.growsInTiers && abs((at - first) * 2 - (length - 1)) <= 1
+          var outside = places
+          for j in members where j < outside.count { outside[j] = nil }
+          let spots: [Spot]
+          if let made, let known = made.rowTried(members, tiered: tiered, outside: outside, around: taken) {
+            spots = known
+          } else {
+            var trial = Layout(tops: tops, gap: gap, count: count)
+            trial.taken = taken
+            for (j, place) in outside.enumerated() {
+              guard let place else { continue }
+              trial.chosen[j] = Spot(rect: place.rect, start: place.arrowStart, cost: 0)
+            }
+            trial.row(
+              members, sizes: (0..<count).map { sizes[$0][0] }, within: bounds, line: line, others: others,
+              tiered: tiered)
+            spots = members.compactMap { trial.chosen[$0] }
+            made?.noteRow(spots, members, tiered: tiered, outside: outside, around: taken)
+          }
           guard spots.count == members.count else {
             runsTried.failed.insert(members)
             continue
@@ -1871,6 +1880,28 @@ public enum PeakLabels {
       let grid = Grid(xs: xs, ys: ys, spots: spots)
       grids[label] = grid
       return grid
+    }
+
+    /// A row's try (`Layout.row`) for labels `members`, by the labels outside it and those leaving: the members' spots,
+    /// fewer than the members where it found none.
+    private struct RowTry {
+      let tiered: Bool
+      let outside: [Place?]
+      let taken: [Taken]
+      let spots: [Spot]
+    }
+    private var rowTries: [[Int]: [RowTry]] = [:]
+
+    func rowTried(_ members: [Int], tiered: Bool, outside: [Place?], around taken: [Taken]) -> [Spot]? {
+      for row in rowTries[members] ?? []
+      where row.tiered == tiered && row.outside == outside && Self.same(row.taken, taken) {
+        return row.spots
+      }
+      return nil
+    }
+
+    func noteRow(_ spots: [Spot], _ members: [Int], tiered: Bool, outside: [Place?], around taken: [Taken]) {
+      rowTries[members, default: []].append(RowTry(tiered: tiered, outside: outside, taken: taken, spots: spots))
     }
 
     /// A search's answer (`spot(for:)`), by what it went by besides the call's peaks, graph and held line.
