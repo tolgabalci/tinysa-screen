@@ -111,16 +111,10 @@ final class LabelChurnReplayTests: XCTestCase {
     var wholeFirst = 0
     // Pairs of arrows running close, over every layout (CHURN_SCORE).
     var closeArrows = 0
-    // A window's layout calls the layout more than once (with the room the next step would give, `LabelRoom.wants`):
-    // its CPU time is theirs together, counted as its probe comes.
-    var cpu: [Double] = []
     var sceneRows: [String] = []
     // The last layout's probe, and the labels leaving that layouts kept clear of, with when (CHURN_PICTURES' marks).
     var lastProbe: PeakOverlay.Probe?
     var recentTaken: [(Double, CGRect)] = []
-    var pending = 0.0
-    PeakLabels.measured = { pending += $0 }
-    defer { PeakLabels.measured = nil }
     // Faults (labels over each other, arrows crossing, an arrow behind a label not by its corner), layouts with a label
     // over 4 of its heights from its peak, and with one above the picture.
     var (faults, farLayouts, aboveLayouts, probed) = (0, 0, 0, 0)
@@ -660,16 +654,20 @@ final class LabelChurnReplayTests: XCTestCase {
         let sorted = cpu.sorted()
         func at(_ q: Double) -> Double { sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, Int(Double(sorted.count) * q))] }
         let backClean = back.filter { clean.contains($0) && !said[$0].contains("came right by its peak") }.count
-        print(
-          "CHURN SCORE engine=\(PeakLabels.engine.rawValue) file=\(url.lastPathComponent) width=\(width)"
-            + " height=\(env["CHURN_HEIGHT"] ?? "-") room=\(PeakOverlay.roomAbove ? "on" : "off") layouts=\(probed) labels=\(seen) faults=\(faults)"
-            + " below=\(below) overLine=\(overLine) far=\(far) farNearFree=\(farFree) farNearFreeZoned=\(farFreeZoned)"
-            + " pictureLabels=\(labelled) smaller=\(smaller) moves=\(moves.count) quiet=\(quiet.count) back=\(back.count)"
-            + " backClean=\(backClean) offClean=\(clean.count) rescales=\(view.labelRoomChanges) rescaled=\(rescales) slid=\(slides) maxStep=\(maxLevel)"
-            + " corners=\(cornerLayouts) drawnOver=\(overlaps.count) wholeFirst=\(wholeFirst) closeArrows=\(closeArrows) seconds=\(Int(time)) cpuLayouts=\(cpu.count)"
-            + String(
-              format: " cpuMedian=%.2f cpuP95=%.2f cpuMax=%.1f cpuTotal=%.0f wallMean=%.2f", at(0.5), at(0.95),
-              sorted.last ?? 0, cpu.reduce(0, +), layoutTime / Double(max(1, layouts)) * 1000))
+        var score = "CHURN SCORE engine=\(PeakLabels.engine.rawValue) file=\(url.lastPathComponent) width=\(width)"
+        score += " height=\(env["CHURN_HEIGHT"] ?? "-") room=\(PeakOverlay.roomAbove ? "on" : "off")"
+        score += " layouts=\(probed) labels=\(seen) faults=\(faults)"
+        score += " below=\(below) overLine=\(overLine) far=\(far) farNearFree=\(farFree) farNearFreeZoned=\(farFreeZoned)"
+        score += " pictureLabels=\(labelled) smaller=\(smaller) moves=\(moves.count) quiet=\(quiet.count) back=\(back.count)"
+        score += " backClean=\(backClean) offClean=\(clean.count) rescales=\(view.labelRoomChanges)"
+        score += " rescaled=\(rescales) slid=\(slides) maxStep=\(maxLevel)"
+        score += " corners=\(cornerLayouts) drawnOver=\(overlaps.count) wholeFirst=\(wholeFirst) closeArrows=\(closeArrows)"
+        score += " seconds=\(Int(time)) cpuLayouts=\(cpu.count)"
+        let wall = layoutTime / Double(max(1, layouts)) * 1000
+        score += String(
+          format: " cpuMedian=%.2f cpuP95=%.2f cpuMax=%.1f cpuTotal=%.0f wallMean=%.2f", at(0.5), at(0.95),
+          sorted.last ?? 0, cpu.reduce(0, +), wall)
+        print(score)
       }
       (shownLabels, belowLabels, traceLabels, farLabels) = (0, 0, 0, 0)
       (faults, farLayouts, aboveLayouts, probed, cornerLayouts) = (0, 0, 0, 0, 0)

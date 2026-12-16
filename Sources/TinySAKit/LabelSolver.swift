@@ -81,6 +81,25 @@ final class LabelSolver: @unchecked Sendable {
   private var failed = Set<[Int]>()
   private var tiersTried = Set<[Int]>()
   private var keptNow = Set<Int>()
+  /// The hold's newest sweep at this layout, and when each label, by its peak's number, last came nearer its peak: with
+  /// a `cooldown` (LABELS_M10_COOLDOWN, seconds; off by default), one that came nearer doesn't again for that long. Tried
+  /// at 10 s on five raw captures with the overflow off: out-and-backs 15 -> 11 and arrows running close 59 -> 36, but
+  /// labels drawn smaller 45 -> 57 and far 2,491 -> 2,573; with it on, out-and-backs 7 -> 8. Not taken.
+  private var now: Date?
+  private var nearerAt: [Int: Date] = [:]
+  nonisolated(unsafe) static var cooldown =
+    Double(ProcessInfo.processInfo.environment["LABELS_M10_COOLDOWN"] ?? "") ?? 0
+
+  /// Whether label `i` may come nearer its peak now (`cooldown`).
+  private func mayComeNearer(_ i: Int, _ numbers: [Int]) -> Bool {
+    guard Self.cooldown > 0, let now, i < numbers.count, let at = nearerAt[numbers[i]] else { return true }
+    return now.timeIntervalSince(at) >= Self.cooldown
+  }
+
+  private func cameNearer(_ i: Int, _ numbers: [Int]) {
+    guard let now, i < numbers.count else { return }
+    nearerAt[numbers[i]] = now
+  }
 
   init() {}
 
@@ -96,6 +115,7 @@ final class LabelSolver: @unchecked Sendable {
       lastOthers = []
       lastWords = []
       lastAllTops = []
+      nearerAt = [:]
     }
   }
 
@@ -110,6 +130,8 @@ final class LabelSolver: @unchecked Sendable {
     lock.locked {
       (lastNumbers, lastLeaving, lastExtents, lastFar, lastTops, lastTaken, lastOthers, lastWords, lastAllTops) = had
     }
+    let nearer = other.lock.locked { other.nearerAt }
+    lock.locked { nearerAt = nearer }
   }
 
   struct Input {
@@ -133,7 +155,7 @@ final class LabelSolver: @unchecked Sendable {
   static func place(
     forms sizes: [[CGSize]], _ forms: [PeakLabels.Form], at tops: [CGPoint], order: [Int]?, within bounds: CGRect,
     gap: CGFloat, trace: [CGPoint?], previous: [CGRect?], previousForms: [PeakLabels.Form?], others: [CGPoint],
-    words: [CGRect], around taken: [PeakLabels.Taken], numbers: [Int], solver: LabelSolver?,
+    words: [CGRect], around taken: [PeakLabels.Taken], numbers: [Int], solver: LabelSolver?, now: Date? = nil,
     givingWay: ((Set<Int>) -> Void)?
   ) -> [(place: PeakLabels.Place, form: PeakLabels.Form)] {
     let count = min(sizes.count, tops.count)
@@ -144,7 +166,10 @@ final class LabelSolver: @unchecked Sendable {
       previousForms: previousForms.map { $0.flatMap { forms.firstIndex(of: $0) } }, others: others, words: words,
       taken: taken, forms: forms.count)
     let solver = solver ?? LabelSolver()
-    let (placed, gone) = solver.lock.locked { solver.layout(input, forms: forms) }
+    let (placed, gone) = solver.lock.locked { () -> ([(place: PeakLabels.Place, form: PeakLabels.Form)], Set<Int>) in
+      solver.now = now
+      return solver.layout(input, forms: forms)
+    }
     if !gone.isEmpty { givingWay?(gone) }
     return placed
   }
@@ -430,6 +455,14 @@ final class LabelSolver: @unchecked Sendable {
             })
           }
         }
+        // A move nearer by a label's height or more, held back while it came nearer within `cooldown`.
+        if let b = better, Self.fix1, b.box != c.box {
+          let (tx, ty) = (field.ground.tx[i], field.ground.ty[i])
+          let reachOf = { (b: Box) in hypot(max(b.x0 - tx, 0, tx - b.x1), max(b.y0 - ty, 0, ty - b.y1)) }
+          if reachOf(b.box) <= reachOf(c.box) - c.box.h {
+            if mayComeNearer(i, field.input.numbers) { cameNearer(i, field.input.numbers) } else { better = nil }
+          }
+        }
         if let better {
           s.placed[i] = better
           if better.box != c.box {
@@ -507,7 +540,7 @@ final class LabelSolver: @unchecked Sendable {
       @inline(__always) func reach(_ b: Box) -> Double {
         hypot(max(b.x0 - tx, 0, tx - b.x1), max(b.y0 - ty, 0, ty - b.y1))
       }
-      guard reach(c.box) > 2 * h else { continue }
+      guard reach(c.box) > 2 * h, mayComeNearer(i, numbers) else { continue }
       let region = Box(
         x0: tx - 2 * h - w - g.margin, y0: ty - 3 * h - g.margin, x1: tx + 2 * h + w + g.margin,
         y1: ty + 3 * h + g.margin)
@@ -595,6 +628,7 @@ final class LabelSolver: @unchecked Sendable {
           break
         }
       }
+      if let found, found.box != c.box { cameNearer(i, numbers) }
       s.placed[i] = found ?? c
     }
   }

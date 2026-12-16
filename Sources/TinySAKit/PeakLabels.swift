@@ -299,13 +299,14 @@ public enum PeakLabels {
   /// tip, never at the valley between a signal's humps.
   ///
   /// `numbers`, the peaks' numbers, and `memory`, what the window or a GIF keeps of its labels: the second layout
-  /// (`LabelSolver`, LABELS_ENGINE=m10) goes by them to know labels that came or went.
+  /// (`LabelSolver`, LABELS_ENGINE=m10) goes by them to know labels that came or went; `now`, the hold's newest sweep,
+  /// by which it times how often a label comes nearer.
   public static func place(
     forms sizes: [[CGSize]], _ forms: [Form], at tops: [CGPoint], order: [Int]? = nil, within bounds: CGRect,
     gap: CGFloat, trace: [CGPoint?] = [], previous: [CGRect?] = [], previousForms: [Form?] = [],
     others: [CGPoint] = [], words: [CGRect] = [], around taken: [Taken] = [],
     givingWay: ((Set<Int>) -> Void)? = nil, settling: Bool = false, tips: [CGPoint?] = [], numbers: [Int] = [],
-    memory: LabelMemory? = nil
+    memory: LabelMemory? = nil, now: Date? = nil
   ) -> [(place: Place, form: Form)] {
     if engine == .m10 {
       let outermost = measured != nil && measuring == 0
@@ -316,7 +317,7 @@ public enum PeakLabels {
       return LabelSolver.place(
         forms: sizes, forms, at: tops, order: order, within: bounds, gap: gap, trace: trace, previous: previous,
         previousForms: previousForms, others: others, words: words, around: taken, numbers: numbers,
-        solver: memory?.solver, givingWay: givingWay)
+        solver: memory?.solver, now: now, givingWay: givingWay)
     }
     let (placed, gone) = toTips(
       tops, tips, within: bounds, gap: gap, trace: trace, words: words, others: others, around: taken

@@ -1055,7 +1055,7 @@ final class PeakOverlay {
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
       previous: previous, previousForms: memory.previousForms(for: state), others: others,
       words: words, around: taken, givingWay: { gone = $0 }, tips: tips, numbers: state.peaks.map(\.number),
-      memory: memory)
+      memory: memory, now: state.times.compactMap { $0 }.max())
     let staying = taken.indices.filter { !gone.contains($0) }.map { taken[$0] }
     // Labels right above their peaks where that's free (`PeakLabels.homed`), then arrows at real tips.
     let settled = PeakLabels.homed(
