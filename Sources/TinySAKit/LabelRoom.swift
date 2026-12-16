@@ -132,16 +132,17 @@ public struct LabelRoom: Equatable, Sendable {
   public static func wants(_ now: Need, _ more: Need) -> Bool { more.weight < now.weight }
 
   /// How many steps more a layout wants (0 none): `now`, what it gives up with the room it has, and `more`, what it
-  /// gives up laid out again with each further step's room, the next first (nil for a step that gives no more room).
-  /// The step that spares the most, and of those that spare as much the one with the most room: a crowd builds a peak at
-  /// a time, and the smallest step that would do grew the room three times in 17 s on an RFID inventory, where the
-  /// owner wants "maybe 1 or 2 jumps". Any layout engine answers it the same way, laying out once with the room it has
-  /// and once with each further step's (`ScreenView`'s `roomsAbove`), and the window makes the room (`laidOut`).
+  /// gives up laid out again with each further step's room, the next first (nil for a step that gives no more room, or
+  /// whose layout puts no label in the room it adds). The smallest step that spares the most: a bigger one only where it
+  /// spares a label the smaller ones don't (the owner, 2026-12-16: "only shrink as much as you need"). Any layout engine
+  /// answers it the same way, laying out once with the room it has and once with each further step's (`ScreenView`'s
+  /// `roomsAbove`), and the window makes the room (`laidOut`): the window's free room first, then a slide, then a shrink
+  /// with a slide (`place`).
   public static func stepsWanted(_ now: Need, _ more: [Need?]) -> Int {
     var best = (steps: 0, need: now)
     for (k, need) in more.enumerated() {
-      guard let need else { continue }
-      if need.weight < best.need.weight || (best.steps > 0 && need.weight == best.need.weight) { best = (k + 1, need) }
+      guard let need, need.weight < best.need.weight else { continue }
+      best = (k + 1, need)
     }
     return best.steps
   }

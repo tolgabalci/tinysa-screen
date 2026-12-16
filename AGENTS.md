@@ -334,9 +334,10 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 - **Room for labels is the app's to make.** Labels never change the analyzer's settings. The window's empty space
   above the picture is theirs, as higher spots with an arrow. Room above is the normal place for a crowd: where more
   room would leave fewer labels smaller, below their peaks, far from them or on the held line (`LabelRoom.need`,
-  `stepsWanted`: the layout laid out once more with each further step's room), the picture slides down, then shrinks,
-  in one move to the step that spares the most (three at most), and grows back in one move to the smallest step still
-  in use once the rest has gone unused for a minute (`LabelRoom`). The owner wants "maybe 1 or 2 jumps". Settings ›
+  `stepsWanted`: the layout laid out once more with each further step's room), the window takes the smallest step that
+  spares the most, never one whose layout leaves the room it adds empty (three at most): its free room first, then a
+  slide, then a shrink with a slide. It grows back in one move to the smallest step still in use once the rest has gone
+  unused for a minute (`LabelRoom`). The owner: "only shrink as much as you need", never in anticipation. Settings ›
   Peaks › Allow label overflow (on by default) keeps labels on the picture when off, and Settings › GIFs has its own,
   which `record` and `capture` follow (`GIFOptions.labelsAbove`, `--no-label-overflow`). `LABELS_NO_ROOM` turns the
   room off for a replay or a comparison of layouts, whatever Settings say. A GIF is as tall as the most room the window's labels took in it, a screenshot as

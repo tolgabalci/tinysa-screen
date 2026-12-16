@@ -105,6 +105,8 @@ final class LabelChurnReplayTests: XCTestCase {
     // Faults (labels over each other, arrows crossing, an arrow behind a label not by its corner), layouts with a label
     // over 4 of its heights from its peak, and with one above the picture.
     var (faults, farLayouts, aboveLayouts, probed) = (0, 0, 0, 0)
+    var emptyBand = 0
+    var roomLevel: () -> Int = { 0 }
     // Labels in every layout: all shown, below their peak, over the held line, over 4 of their heights from their peak.
     var (shownLabels, belowLabels, traceLabels, farLabels) = (0, 0, 0, 0)
     // Above their peak; below it, near (within 2 of its heights) and far; on the held line (over a quarter of its width);
@@ -180,6 +182,7 @@ final class LabelChurnReplayTests: XCTestCase {
         }
         awayCounts[shown.filter { p.places[$0].arrowStart != nil }.count, default: 0] += 1
         if shown.contains(where: { p.places[$0].rect.minY < 0 }) { aboveLayouts += 1 }
+        if roomLevel() > 0, !shown.contains(where: { p.places[$0].rect.minY < 0 }) { emptyBand += 1 }
         if shown.contains(where: { PeakLabels.reach(p.places[$0].rect, to: p.tops[$0]) > 4 * p.places[$0].rect.height }) {
           farLayouts += 1
         }
@@ -219,6 +222,7 @@ final class LabelChurnReplayTests: XCTestCase {
       let size = NSRect(x: 0, y: 0, width: width, height: env["CHURN_HEIGHT"].flatMap(Double.init) ?? width * 2 / 3)
       let window = NSWindow(contentRect: size, styleMask: [.titled], backing: .buffered, defer: false)
       let view = ScreenView(frame: size)
+      roomLevel = { view.labelRoomLevel }
       view.peakReadouts = .labels
       window.contentView = view
       now = 0
@@ -266,6 +270,9 @@ final class LabelChurnReplayTests: XCTestCase {
       var maxLevel = 0
       // The picture's frame after each picture: how often it was scaled, and how often only moved.
       var (frameWas, rescales, slides) = (view.pictureArea, 0, 0)
+      // Time at each step of the labels' room, and layouts at a step with no label in the room above the picture.
+      var stepTime = [Double](repeating: 0, count: LabelRoom.steps + 1)
+      var lastTime = 0.0
       var frameChanges: [String] = []
       var (smaller, labelled, layoutTime, layouts) = (0, 0, 0.0, 0)
       // Labels that left, a copy fading where they were, while their peak's number went on: how many, how far it moved.
@@ -353,6 +360,8 @@ final class LabelChurnReplayTests: XCTestCase {
           }
         }
         maxLevel = max(maxLevel, view.labelRoomLevel)
+        stepTime[min(view.labelRoomLevel, LabelRoom.steps)] += time - lastTime
+        lastTime = time
         let frame = view.pictureArea
         if abs(frame.width - frameWas.width) > 0.5 { rescales += 1 } else if abs(frame.minY - frameWas.minY) > 0.5 { slides += 1 }
         if frame != frameWas { frameChanges.append(String(format: "%.1f s step %d", time, view.labelRoomLevel)) }
@@ -385,6 +394,8 @@ final class LabelChurnReplayTests: XCTestCase {
       PeakLabels.aimsRefused = 0
       (arrows, offLine, worstOff) = (0, 0, 0)
       farForLeaving = 0
+      print(String(format: "CHURN ROOM %@: shrinks %d, slides %d, seconds at steps 0-3: %@; layouts at a step with no label above the picture %d", url.lastPathComponent, rescales, slides, stepTime.map { String(format: "%.0f", $0) }.joined(separator: "/"), emptyBand))
+      emptyBand = 0
       print(String(format: "CHURN TABLE %@: labels %d, above %d, below near %d, below far %d, on the trace %d, smaller %d, rescales %d, faults %d", url.lastPathComponent, shownLabels, aboveLabels, belowNear, belowFar, onTrace, smaller, rescales, faults))
       print("CHURN labels below and far, by 10 s: " + farTimes.keys.sorted().map { "\($0): \(farTimes[$0]!)" }.joined(separator: ", "))
       farTimes = [:]

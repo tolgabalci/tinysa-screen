@@ -71,9 +71,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   must be. A signal's tips that began within a second, reading the same megahertz or within one RBW of each other, get
   one label, on the highest, as they get one row in the side list.
 - Labels of peaks near the top go above the picture, in the window's empty space there. When a crowd needs more room
-  at the top, even in a window the picture fills, the picture slides down, then shrinks to make room, in one move, before
-  any label goes below its peak, onto the trace, far from it or smaller. It grows back in one move once the room has
-  gone unused for a minute. The tinySA's own settings never change for labels. With Settings › Peaks › Allow label
+  at the top, even in a window the picture fills, the picture slides down, then shrinks to make room, only as much as
+  the labels need and only when a label goes into it, before any label goes below its peak, onto the trace, far from it
+  or smaller. It grows back in one move once the room has gone unused for a minute. The tinySA's own settings never change for labels. With Settings › Peaks › Allow label
   overflow off, labels stay on the screen as before. Settings › GIFs has a switch of the same name for GIFs, which
   `record` and `capture` follow unless given `--label-overflow` or `--no-label-overflow`. A GIF or a screenshot has the
   same room above the picture, as much as the labels used.

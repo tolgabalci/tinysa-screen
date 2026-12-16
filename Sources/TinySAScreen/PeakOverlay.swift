@@ -1075,6 +1075,12 @@ final class PeakOverlay {
           let placed = PeakLabels.place(
             forms: sizes, forms, at: tops, order: order, within: roomier, gap: g, trace: trace, previous: previous,
             previousForms: memory.previousForms(for: state), others: others, words: words, around: taken)
+          // A step whose layout puts no label in the room it adds is no use (the owner: a full shrink with the room above
+          // empty).
+          guard placed.contains(where: { $0.place.rect != .zero && $0.place.rect.minY < graph.minY - 0.5 }) else {
+            tried.append(nil)
+            continue
+          }
           let need = LabelRoom.need(placed, tops: tops, whole: whole, gap: g, trace: trace, within: roomier)
           tried.append(need)
         }

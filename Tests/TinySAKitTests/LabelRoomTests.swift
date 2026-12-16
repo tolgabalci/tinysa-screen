@@ -57,11 +57,11 @@ final class LabelRoomTests: XCTestCase {
     XCTAssertEqual(room.level, 0)
   }
 
-  func testTheStepThatSparesTheMostWithTheMostRoom() {
+  func testTheSmallestStepThatSparesTheMost() {
     let now = LabelRoom.Need(below: 3)
-    XCTAssertEqual(LabelRoom.stepsWanted(now, [LabelRoom.Need(below: 2), LabelRoom.Need(), LabelRoom.Need()]), 3)
-    XCTAssertEqual(LabelRoom.stepsWanted(now, [LabelRoom.Need(), LabelRoom.Need(below: 1)]), 1)
-    XCTAssertEqual(LabelRoom.stepsWanted(now, [nil, LabelRoom.Need(below: 1)]), 2, "a step that gives no room is skipped")
+    XCTAssertEqual(LabelRoom.stepsWanted(now, [LabelRoom.Need(below: 2), LabelRoom.Need(), LabelRoom.Need()]), 2)
+    XCTAssertEqual(LabelRoom.stepsWanted(now, [LabelRoom.Need(), LabelRoom.Need(), LabelRoom.Need()]), 1, "never more")
+    XCTAssertEqual(LabelRoom.stepsWanted(now, [nil, LabelRoom.Need(below: 1)]), 2, "a step of no use is skipped")
     XCTAssertEqual(LabelRoom.stepsWanted(now, [now, now]), 0, "none for room that spares nothing")
   }
 
