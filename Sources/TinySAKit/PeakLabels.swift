@@ -1170,7 +1170,10 @@ public enum PeakLabels {
     }
     let near =
       made ?? spots(i, size: size, tops: tops, within: bounds, gap: gap, line: line, was: was, others: others).all
-    if let spot = near.first(where: { layout.fits($0, for: i) }) { return spot }
+    // The label that kept the spot before out asked first (`Layout.fits(_:for:blocker:)`): the same answers, found
+    // sooner along steps next to each other.
+    var blocker = -1
+    if let spot = near.first(where: { layout.fits($0, for: i, blocker: &blocker) }) { return spot }
     var best: Spot?
     // A gap apart across and down, and flush against each label placed, either side and above or below it, where a
     // tight room between two of them is that the steps would pass over (1.8.0: a whole spot 2 pixels wider than the
@@ -1196,7 +1199,8 @@ public enum PeakLabels {
             CGRect(x: x, y: y, width: size.width, height: size.height), for: i, tops: tops, within: bounds, gap: gap,
             line: line, others: others, under: best?.cost ?? .infinity)
         }
-        guard let spot = found, spot.cost < best?.cost ?? .infinity, layout.fits(spot, for: i) else { continue }
+        guard let spot = found, spot.cost < best?.cost ?? .infinity, layout.fits(spot, for: i, blocker: &blocker)
+        else { continue }
         best = spot
       }
     }
