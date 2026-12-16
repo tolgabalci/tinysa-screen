@@ -314,10 +314,26 @@ public enum PeakLabels {
       defer {
         if outermost, let measured { measured(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6) }
       }
-      return LabelSolver.place(
-        forms: sizes, forms, at: tops, order: order, within: bounds, gap: gap, trace: trace, previous: previous,
-        previousForms: previousForms, others: others, words: words, around: taken, numbers: numbers,
-        solver: memory?.solver, now: now, givingWay: givingWay)
+      // A label laid out again to its tip (`toTips`) is laid out from what the second layout kept of the last
+      // drawing, as the first time: its memory is put back before each layout after the first.
+      let solver = memory?.solver ?? LabelSolver()
+      let kept = LabelSolver()
+      kept.take(solver)
+      var again = false
+      let (placed, gone) = toTips(
+        tops, tips, within: bounds, gap: gap, trace: trace, words: words, others: others, around: taken
+      ) { at in
+        if again { solver.take(kept) }
+        again = true
+        var given = Set<Int>()
+        let placed = LabelSolver.place(
+          forms: sizes, forms, at: at, order: order, within: bounds, gap: gap, trace: trace, previous: previous,
+          previousForms: previousForms, others: others, words: words, around: taken, numbers: numbers,
+          solver: solver, now: now, givingWay: { given = $0 })
+        return (placed, given)
+      }
+      if !gone.isEmpty { givingWay?(gone) }
+      return placed
     }
     let (placed, gone) = toTips(
       tops, tips, within: bounds, gap: gap, trace: trace, words: words, others: others, around: taken
