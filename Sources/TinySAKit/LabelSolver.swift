@@ -33,6 +33,20 @@ final class LabelSolver: @unchecked Sendable {
   /// A label kept where it was moves to a cheaper spot only for a gain of more than this: small gains, taken and given
   /// back as the room changes, made labels go out and back.
   static let moveGain = 80.0
+  /// The owner's questions on the overflow-off scenes (2026-12-15), fixed one at a time; each is on unless its switch says
+  /// otherwise, for a replay's comparison. 1 (LABELS_M10_NO_FIX1): a label moved nearer or to a better spot keeps it
+  /// (stay-put undoes only a search's side moves), the hysteresis is smaller (`nearerGain`), a far label comes nearer by a
+  /// label's height or more past 2 heights too, and another peak's near zone holds room only while its own label is far
+  /// or smaller. 2 (LABELS_M10_NO_FIX2): arrows running close or nearly parallel cost (`crowding`). 3
+  /// (LABELS_M10_NO_FIX3): a label drawn smaller looks for room with its neighbourhood laid out again at every layout.
+  nonisolated(unsafe) static var fix1 = ProcessInfo.processInfo.environment["LABELS_M10_NO_FIX1"] == nil
+  nonisolated(unsafe) static var fix2 = ProcessInfo.processInfo.environment["LABELS_M10_NO_FIX2"] == nil
+  nonisolated(unsafe) static var fix3 = ProcessInfo.processInfo.environment["LABELS_M10_NO_FIX3"] == nil
+  /// With fix 1: the gain a kept label's move needs, past the price's own discount for staying.
+  static let nearerGain = 40.0
+  /// With fix 2: what a point of an arrow within `crowdGaps` gaps of another arrow costs.
+  nonisolated(unsafe) static var crowdCost = Double(ProcessInfo.processInfo.environment["LABELS_M10_CROWD"] ?? "") ?? 1
+  static let crowdGaps = 2.0
   /// The most labels in a row side by side (`row`).
   static let rowAtMost = 12
   /// A search's spots for a label: the cheapest in each cell of a grid a sixth of its width by a quarter of its height,
@@ -145,6 +159,12 @@ final class LabelSolver: @unchecked Sendable {
     roomChanged = event
     run(&s, event: event)
     var gone = Set<Int>()
+    // A label drawn smaller only because of labels leaving: those go at once, and it takes the biggest form that has a
+    // clean spot without them, the oldest first (the shared rule, as the current layout has it: never smaller for a
+    // label fading out).
+    if !input.taken.isEmpty {
+      gone = growPastLeaving(&s)
+    }
     for i in field.order where s.placed[i] == nil { gone.formUnion(giveWay(i, &s)) }
     var out: [(place: PeakLabels.Place, form: PeakLabels.Form)] = input.sizes.indices.map { i in
       guard i < field.n else { return (PeakLabels.Place(rect: .zero), forms[0]) }
@@ -194,6 +214,7 @@ final class LabelSolver: @unchecked Sendable {
     // Every label whose spot of last time is still clean stays, in its form of last time, the oldest first: one whose
     // arrow `wholeByCorner` let under another's corner, too, while that's all that's in its way.
     keptNow = []
+    deliberate = []
     for i in field.order {
       guard let f = prevForms[i], f < field.forms, let k = field.kept(i, f), s.fits(k, i, corners: PeakLabels.cornersAllowed)
       else { continue }
@@ -244,6 +265,9 @@ final class LabelSolver: @unchecked Sendable {
           }
         }
       }
+      // Only the labels placed afresh or below their peaks: those already settled above stay where they are, in the
+      // way of the others, so a crowd isn't laid out again for each new label.
+      members = members.filter { fresh.contains($0) || below($0) }
       members.sort { field.rank[$0] < field.rank[$1] }
       guard tried.insert(members).inserted, members.allSatisfy({ s.placed[$0] != nil }) else { continue }
       let now = members.filter(below).count
@@ -306,7 +330,7 @@ final class LabelSolver: @unchecked Sendable {
       rounds += 1
       for i in field.order {
         guard let c = s.placed[i], c.form > 0 else { continue }
-        let searching = event || fresh.contains(i) || rounds > 1
+        let searching = Self.fix3 || event || fresh.contains(i) || rounds > 1
         s.placed[i] = nil
         var done = false
         for f in 0..<c.form {
@@ -369,14 +393,37 @@ final class LabelSolver: @unchecked Sendable {
             }
           }
         }
-        let gain = keptNow.contains(i) ? Self.moveGain : 0
-        if let better = home
-          ?? field.nearCands(i, c.form, under: c.cost - gain).first(where: {
-            staying.fits($0, i) && $0.cost < c.cost - gain - 0.01
-          })
-        {
+        let gain = keptNow.contains(i) ? (Self.fix1 ? Self.nearerGain : Self.moveGain) : 0
+        // With fix 2, a spot's arrows crowding others' count with its price; the first few that fit are weighed.
+        let now = c.cost + staying.crowding(c, i)
+        var better = home
+        if better == nil {
+          if Self.fix2 {
+            var best: (Double, Cand)?
+            var looked = 0
+            for n in field.nearCands(i, c.form, under: now - gain) where staying.fits(n, i) {
+              if let b = best, n.cost >= b.0 { break }
+              let total = n.cost + staying.crowding(n, i)
+              if total < now - gain - 0.01, total < best?.0 ?? .infinity { best = (total, n) }
+              looked += 1
+              if looked >= 12 { break }
+            }
+            better = best?.1
+          } else {
+            better = field.nearCands(i, c.form, under: c.cost - gain).first(where: {
+              staying.fits($0, i) && $0.cost < c.cost - gain - 0.01
+            })
+          }
+        }
+        if let better {
           s.placed[i] = better
-          if better.box != c.box { moved = true }
+          if better.box != c.box {
+            moved = true
+            // Kept where it went only where it came nearer its peak by half its height or more: stay-put undoes the rest.
+            let (tx, ty) = (field.ground.tx[i], field.ground.ty[i])
+            func reach(_ b: Box) -> Double { hypot(max(b.x0 - tx, 0, tx - b.x1), max(b.y0 - ty, 0, ty - b.y1)) }
+            if Self.fix1, reach(better.box) <= reach(c.box) - c.box.h / 2 { deliberate.insert(i) }
+          }
         } else {
           s.placed[i] = c
         }
@@ -386,6 +433,9 @@ final class LabelSolver: @unchecked Sendable {
     if Self.staysPut { stayPut(&s) }
     nearWhereFree(&s)
   }
+
+  /// The labels this layout moved on purpose, nearer or to a better spot (fix 1): stay-put leaves them there.
+  private var deliberate = Set<Int>()
 
   /// Whether labels the layout moved go back where they were where that's still clean (`stayPut`): off only for a
   /// replay's comparison (LABELS_M10_MOVES).
@@ -399,7 +449,7 @@ final class LabelSolver: @unchecked Sendable {
   private func stayPut(_ s: inout State) {
     let field = s.field
     var back: [Int: Cand] = [:]
-    for i in field.order where !lifted.contains(i) {
+    for i in field.order where !lifted.contains(i) && !deliberate.contains(i) {
       guard let c = s.placed[i], let k = field.kept(i, c.form), k.box != c.box else { continue }
       if !c.arrow && k.arrow { continue }
       back[i] = k
@@ -474,19 +524,58 @@ final class LabelSolver: @unchecked Sendable {
       s.placed[i] = nil
       let staying = s
       let boxes = (0..<field.n).compactMap { staying.placed[$0]?.box.grown(g.margin) }
-      let zones: [Box] = (0..<field.n).filter { $0 != i }.map { j in
+      let zones: [Box] = (0..<field.n).filter { j in
+        guard j != i else { return false }
+        guard Self.fix1, let o = staying.placed[j] else { return true }
+        let far = hypot(max(o.box.x0 - g.tx[j], 0, g.tx[j] - o.box.x1), max(o.box.y0 - g.ty[j], 0, g.ty[j] - o.box.y1))
+          > 2 * o.box.h
+        return o.form > 0 || far
+      }.map { j in
         let whole = field.size(j, 0)
         let (ww, wh) = (Double(whole.width), Double(whole.height))
         return Box(x0: g.tx[j] - 2 * wh - ww, y0: g.ty[j] - 3 * wh, x1: g.tx[j] + 2 * wh + ww, y1: g.ty[j] + 3 * wh)
       }
       var found: Cand?
+      // With room above the picture, a label comes nearer only above or beside its peak (the owner's weighing: room above
+      // where it's free, before below).
+      let roomAbove = Self.fix1 && g.belowLast > 0
+      // Nor onto the held line (over a quarter of its width), where it wasn't: nearer isn't worth that.
+      let offLine = Self.fix1 && Double(g.covered(c.box)) <= w / 4
       for p in places {
         let b = Box(x: p.x, y: p.y, w: w, h: h)
+        if roomAbove, b.y0 >= ty + g.gap - 0.5 { continue }
+        if offLine, Double(g.covered(b)) > w / 4 { continue }
         if boxes.contains(where: { $0.meets(b) }) { continue }
         if zones.contains(where: { $0.meets(b) }) { continue }
         guard let n = field.cand(i, c.form, b), staying.fits(n, i) else { continue }
         found = n
         break
+      }
+      // Past 2 heights (fix 1): the nearest clean spot a label's height or more nearer than now, a gap apart.
+      if found == nil, Self.fix1 {
+        let now = reach(c.box)
+        let far = now + h
+        var further: [(d: Double, x: Double, y: Double)] = []
+        var y = max(g.bounds.y0, ty - far - h)
+        while y <= min(g.bounds.y1 - h, ty + far) + 1e-6 {
+          var x = max(g.bounds.x0, tx - far - w)
+          while x <= min(g.bounds.x1 - w, tx + far) + 1e-6 {
+            let d = reach(Box(x: x, y: y, w: w, h: h))
+            if d > 2 * h, d <= now - h { further.append((d, x, y)) }
+            x += g.gap
+          }
+          y += g.gap
+        }
+        further.sort { ($0.d, $0.y, $0.x) < ($1.d, $1.y, $1.x) }
+        for p in further {
+          let b = Box(x: p.x, y: p.y, w: w, h: h)
+          if roomAbove, b.y0 >= ty + g.gap - 0.5 { continue }
+          if offLine, Double(g.covered(b)) > w / 4 { continue }
+          if boxes.contains(where: { $0.meets(b) }) { continue }
+          guard let n = field.cand(i, c.form, b), staying.fits(n, i) else { continue }
+          found = n
+          break
+        }
       }
       s.placed[i] = found ?? c
     }
@@ -771,6 +860,63 @@ final class LabelSolver: @unchecked Sendable {
       return nil
     }
     return members.indices.map { (members[$0], domains[$0][found.chosen[$0]]) }
+  }
+
+  /// Each label drawn smaller, the oldest first, in the biggest form with a spot clean of the other labels where the
+  /// labels leaving in its way go at once: the labels leaving that it lets go.
+  private func growPastLeaving(_ s: inout State) -> Set<Int> {
+    let field = s.field
+    var bare = field.input
+    bare.taken = []
+    let free = Field(bare)
+    var gone = Set<Int>()
+    for i in field.order {
+      guard let c = s.placed[i], c.form > 0 else { continue }
+      s.placed[i] = nil
+      let staying = s
+      var took: Cand?
+      for f in 0..<c.form {
+        let spot = free.nearCands(i, f).first(where: { staying.fits($0, i) })
+          ?? free.farCands(i, f).first(where: { staying.fits($0, i) })
+        guard let spot else { continue }
+        let blocking = field.input.taken.indices.filter {
+          !gone.contains($0)
+            && !field.input.taken[$0].clear(of: spot.rect, start: spot.start, top: field.tops[i], margin: field.margin)
+        }
+        guard !blocking.isEmpty else { continue }
+        gone.formUnion(blocking)
+        took = spot
+        break
+      }
+      s.placed[i] = took ?? c
+    }
+    // A label whole but far from its peak (over 2 of its heights) where a nearer whole spot is clean but for labels
+    // leaving: those go at once and it comes near, the oldest first; only for a label far or smaller, never otherwise
+    // (the owner, 2026-12-15, as the current layout has it).
+    let margin = CGFloat(field.ground.margin)
+    for i in field.order {
+      guard let c = s.placed[i], c.form == 0 else { continue }
+      let (tx, ty) = (field.ground.tx[i], field.ground.ty[i])
+      guard hypot(max(c.box.x0 - tx, 0, tx - c.box.x1), max(c.box.y0 - ty, 0, ty - c.box.y1)) > 2 * c.box.h else {
+        continue
+      }
+      let places = (0..<field.n).map { j -> PeakLabels.Place in
+        guard j != i, let o = s.placed[j] else { return PeakLabels.Place(rect: .zero) }
+        return PeakLabels.Place(rect: o.rect, arrowStart: o.start)
+      }
+      guard
+        let spot = PeakLabels.nearestClean(
+          i, size: field.size(i, 0), tops: field.tops, places: places, within: field.bounds, gap: field.gap,
+          line: field.line, others: field.input.others, around: [])
+      else { continue }
+      let blocking = field.input.taken.indices.filter {
+        !gone.contains($0) && !field.input.taken[$0].clear(of: spot.rect, start: spot.start, top: field.tops[i], margin: margin)
+      }
+      guard !blocking.isEmpty else { continue }
+      gone.formUnion(blocking)
+      s.placed[i] = field.bare(i, 0, spot)
+    }
+    return gone
   }
 
   /// Labels leaving in the way of label `i`'s smallest spot (none clean even so): they go at once, and it takes it.
@@ -1413,10 +1559,56 @@ final class LabelSolver: @unchecked Sendable {
       return true
     }
 
-    /// The cheapest spot for `i` in form `f` clean with those placed: near its peak, else anywhere.
+    /// The cheapest spot for `i` in form `f` clean with those placed: near its peak, else anywhere. With fix 2, of the
+    /// first few that fit, the cheapest with its arrow's crowding of the others' (`crowding`).
     func cheapest(_ i: Int, _ f: Int) -> Cand? {
-      if let c = field.nearCands(i, f).first(where: { fits($0, i) }) { return c }
-      return field.farCands(i, f).first(where: { fits($0, i) })
+      for list in [field.nearCands(i, f), field.farCands(i, f)] {
+        guard LabelSolver.fix2 else {
+          if let c = list.first(where: { fits($0, i) }) { return c }
+          continue
+        }
+        var best: (Double, Cand)?
+        var looked = 0
+        for c in list where fits(c, i) {
+          if let b = best, c.cost >= b.0 { break }
+          let total = c.cost + crowding(c, i)
+          if total < best?.0 ?? .infinity { best = (total, c) }
+          looked += 1
+          if looked >= 12 { break }
+        }
+        if let best { return best.1 }
+      }
+      return nil
+    }
+
+    /// What `c`'s arrow running close to the arrows of the labels placed costs (fix 2): for each, the length of `c`'s arrow
+    /// within `crowdGaps` gaps of it, but for the last stretch by its own top, where close tops bring arrows together,
+    /// at `crowdCost` a point. None for a label right by its peak.
+    func crowding(_ c: Cand, _ i: Int) -> Double {
+      guard LabelSolver.fix2, c.arrow else { return 0 }
+      let g = field.ground.gap
+      let near2 = (LabelSolver.crowdGaps * g) * (LabelSolver.crowdGaps * g)
+      let (dx, dy) = (c.tx - c.sx, c.ty - c.sy)
+      let length = (dx * dx + dy * dy).squareRoot()
+      let counted = length - LabelSolver.crowdGaps * g
+      guard counted > 0 else { return 0 }
+      let step = max(2, g / 4)
+      var total = 0.0
+      for j in 0..<field.n where j != i {
+        guard let o = placed[j], o.arrow else { continue }
+        // Arrows whose boxes of reach don't come within the distance can't crowd.
+        let reach = LabelSolver.crowdGaps * g
+        guard min(c.sx, c.tx) - reach < max(o.sx, o.tx), min(o.sx, o.tx) - reach < max(c.sx, c.tx),
+          min(c.sy, c.ty) - reach < max(o.sy, o.ty), min(o.sy, o.ty) - reach < max(c.sy, c.ty)
+        else { continue }
+        var t = 0.0
+        while t <= counted {
+          let (px, py) = (c.sx + dx * t / length, c.sy + dy * t / length)
+          if Fast.distanceSquared(px, py, o.sx, o.sy, o.tx, o.ty) < near2 { total += step }
+          t += step
+        }
+      }
+      return total * LabelSolver.crowdCost
     }
   }
 
