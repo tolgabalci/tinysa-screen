@@ -41,13 +41,29 @@ public enum PeakLabels {
   /// A label leaving, still on the screen (waiting for its sound, or fading out): its box, its arrow and its piece of
   /// the held line are taken, and new labels keep clear of them as of a label shown, never covering one.
   public struct Taken: Sendable {
-    public var rect: CGRect
-    public var arrow: (from: CGPoint, to: CGPoint)?
+    public var rect: CGRect { didSet { reach = Self.reach(rect, arrow, line) } }
+    public var arrow: (from: CGPoint, to: CGPoint)? { didSet { reach = Self.reach(rect, arrow, line) } }
     /// Its piece of the held line, drawn beneath (its runs of points): no new label's arrow crosses it.
-    public var line: [[CGPoint]]
+    public var line: [[CGPoint]] { didSet { reach = Self.reach(rect, arrow, line) } }
+    /// Its box, its arrow and its piece of the held line together, by their edges (left, top, right, bottom): a label
+    /// whose box and arrow keep further than a margin from all of it keeps clear of it (`clear`), with nothing measured.
+    private(set) var reach: (CGFloat, CGFloat, CGFloat, CGFloat)
 
     public init(rect: CGRect, arrow: (from: CGPoint, to: CGPoint)? = nil, line: [[CGPoint]] = []) {
       (self.rect, self.arrow, self.line) = (rect, arrow, line)
+      reach = Self.reach(rect, arrow, line)
+    }
+
+    static func reach(_ rect: CGRect, _ arrow: (from: CGPoint, to: CGPoint)?, _ line: [[CGPoint]]) -> (
+      CGFloat, CGFloat, CGFloat, CGFloat
+    ) {
+      var (x0, y0, x1, y1) = (rect.lowX, rect.lowY, rect.highX, rect.highY)
+      var points = arrow.map { [$0.from, $0.to] } ?? []
+      for run in line { points += run }
+      for p in points {
+        (x0, y0, x1, y1) = (min(x0, p.x), min(y0, p.y), max(x1, p.x), max(y1, p.y))
+      }
+      return (x0, y0, x1, y1)
     }
 
     /// Whether it's over a peak's top shown now, its box or its arrow (`gap` the labels' room by a top): it can't be
@@ -63,6 +79,12 @@ public enum PeakLabels {
 
     /// Whether a label at `rect`, its arrow from `start` to `top` if it has one, keeps clear of this, `margin` apart.
     func clear(of rect: CGRect, start: CGPoint?, top: CGPoint, margin: CGFloat) -> Bool {
+      // The label's box and arrow more than a margin (and two points) from all of this: none of the tests below can
+      // find them meeting.
+      var (x0, y0, x1, y1) = (rect.lowX, rect.lowY, rect.highX, rect.highY)
+      if let start { (x0, y0, x1, y1) = (min(x0, start.x, top.x), min(y0, start.y, top.y), max(x1, start.x, top.x), max(y1, start.y, top.y)) }
+      let apart = margin + 2
+      if x1 + apart < reach.0 || reach.2 + apart < x0 || y1 + apart < reach.1 || reach.3 + apart < y0 { return true }
       if self.rect.grown(by: margin).meets(rect) { return false }
       if let arrow, PeakLabels.crosses(arrow.from, arrow.to, rect.grown(by: margin / 2)) { return false }
       if let start {
@@ -1274,7 +1296,14 @@ public enum PeakLabels {
     }
 
     func clearOfTaken(_ spot: Spot, for i: Int) -> Bool {
-      taken.allSatisfy { $0.clear(of: spot.rect, start: spot.start, top: tops[i], margin: margin) }
+      guard !taken.isEmpty else { return true }
+      let (top, margin) = (tops[i], margin)
+      return taken.withUnsafeBufferPointer { taken in
+        for k in taken.indices where !taken[k].clear(of: spot.rect, start: spot.start, top: top, margin: margin) {
+          return false
+        }
+        return true
+      }
     }
 
     func clearOfLabels(_ spot: Spot, for i: Int) -> Bool {
