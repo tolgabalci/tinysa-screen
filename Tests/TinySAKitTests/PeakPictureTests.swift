@@ -231,6 +231,26 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertFalse(gone.isEmpty, "the labels leaving in the oldest's way go")
   }
 
+  /// An arrow points at a real tip of its signal, never at the valley between its humps: a label whose arrow can't point
+  /// at its tip from where it went is laid out again to the tip (1.8.0, RFID inventories: arrows ended between humps).
+  func testEveryArrowPointsAtARealTip() {
+    let bounds = CGRect(x: 0, y: 0, width: 480, height: 320)
+    let tops = (0..<6).map { CGPoint(x: 150 + CGFloat($0) * 22, y: 30 + CGFloat($0 % 2) * 3) }
+    let tips = tops.indices.map { CGPoint(x: tops[$0].x + ($0 % 2 == 0 ? -9 : 9), y: tops[$0].y) }
+    let forms: [PeakLabels.Form] = [.full, .compact, .unit, .tag]
+    let sizes = Array(repeating: Self.formSizes, count: tops.count)
+    func aimedTops() -> [CGPoint?] {
+      let placed = PeakLabels.place(forms: sizes, forms, at: tops, within: bounds, gap: 4, tips: tips)
+      let aim = PeakLabels.aimed(placed.map(\.place), tops: tops, tips: tips, within: bounds, gap: 4)
+      return placed.indices.map { aim.places[$0].arrowStart == nil ? nil : aim.tops[$0] }
+    }
+    let arrows = aimedTops()
+    XCTAssertTrue(arrows.contains { $0 != nil }, "a crowd with arrows")
+    for (i, end) in arrows.enumerated() {
+      if let end { XCTAssertEqual(end, tips[i], "label \(i)'s arrow at its tip") }
+    }
+  }
+
   /// A hard rule, the owner's: a label is drawn smaller only where no clean spot for a bigger form exists, never because a
   /// layout took long. Each try held up past any time limit there was (50 ms, the window's up to 1.8.0 build 894), a
   /// crowd still takes the same forms and places as on an idle Mac, and is clean.

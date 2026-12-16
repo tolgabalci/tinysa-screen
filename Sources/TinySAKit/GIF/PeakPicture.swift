@@ -624,7 +624,7 @@ struct PeakPicture {
     let formed = PeakLabels.place(
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap * scale), trace: trace,
       previous: memory?.previous(for: state) ?? [], previousForms: memory?.previousForms(for: state) ?? [],
-      others: others, words: words, around: taken, givingWay: givingWay)
+      others: others, words: words, around: taken, givingWay: givingWay, tips: tips)
     let aim = aimed(formed.map(\.place))
     memory?.remember(aim.places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
     memory?.noteLayout(inputs, formed, others: others)

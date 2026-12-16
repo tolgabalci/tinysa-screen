@@ -1054,7 +1054,7 @@ final class PeakOverlay {
     let formed = PeakLabels.place(
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
       previous: previous, previousForms: memory.previousForms(for: state), others: others,
-      words: words, around: taken, givingWay: { gone = $0 })
+      words: words, around: taken, givingWay: { gone = $0 }, tips: tips)
     let staying = taken.indices.filter { !gone.contains($0) }.map { taken[$0] }
     // Labels right above their peaks where that's free (`PeakLabels.homed`), then arrows at real tips.
     let settled = PeakLabels.homed(
@@ -1086,7 +1086,7 @@ final class PeakOverlay {
           let roomier = PeakLabels.bounds(state.graph, scale: scale, above: room)
           let placed = PeakLabels.place(
             forms: sizes, forms, at: tops, order: order, within: roomier, gap: g, trace: trace, previous: previous,
-            previousForms: memory.previousForms(for: state), others: others, words: words, around: taken)
+            previousForms: memory.previousForms(for: state), others: others, words: words, around: taken, tips: tips)
           // A step whose layout puts no label in the room it adds is no use (the owner: a full shrink with the room above
           // empty).
           guard placed.contains(where: { $0.place.rect != .zero && $0.place.rect.minY < graph.minY - 0.5 }) else {

@@ -293,17 +293,73 @@ public enum PeakLabels {
   ///
   /// Then each label left smaller takes a bigger form where its own arrow need only run under another label's corner a
   /// little for it (`wholeByCorner`), before any label is smaller (the owner's requirement, 4).
+  ///
+  /// `tips`: each peak's real tip where its signal's tips are joined, nil for a single top. A label whose arrow can't
+  /// point at its tip from where it went is laid out again to the tip (`toTips`), so the arrows `aimed` gives point at a
+  /// tip, never at the valley between a signal's humps.
   public static func place(
     forms sizes: [[CGSize]], _ forms: [Form], at tops: [CGPoint], order: [Int]? = nil, within bounds: CGRect,
     gap: CGFloat, trace: [CGPoint?] = [], previous: [CGRect?] = [], previousForms: [Form?] = [],
     others: [CGPoint] = [], words: [CGRect] = [], around taken: [Taken] = [],
-    givingWay: ((Set<Int>) -> Void)? = nil, settling: Bool = false
+    givingWay: ((Set<Int>) -> Void)? = nil, settling: Bool = false, tips: [CGPoint?] = []
   ) -> [(place: Place, form: Form)] {
-    place(
-      forms: sizes, forms, at: tops, order: order, within: bounds, gap: gap, trace: trace, previous: previous,
-      previousForms: previousForms, others: others, words: words, around: taken, givingWay: givingWay,
-      settling: settling, made: SpotsMade())
+    let (placed, gone) = toTips(
+      tops, tips, within: bounds, gap: gap, trace: trace, words: words, others: others, around: taken
+    ) { at in
+      var given = Set<Int>()
+      let placed = place(
+        forms: sizes, forms, at: at, order: order, within: bounds, gap: gap, trace: trace, previous: previous,
+        previousForms: previousForms, others: others, words: words, around: taken, givingWay: { given = $0 },
+        settling: settling, made: SpotsMade())
+      return (placed, given)
+    }
+    if !gone.isEmpty { givingWay?(gone) }
+    return placed
   }
+
+  /// The labels laid out by `layOut` to `tops`, and again with the peak's real tip (`tips`) for each label whose arrow
+  /// `aimed` would leave at the middle between a signal's tips, its arrow to the tip not clean from where it went: laid
+  /// out to the tip, its spot is judged by its arrow to the tip, by every rule. Up to three times, as one laid out again
+  /// may move another, and taken only where no label is smaller than laid out first (the owner's order: whole first)
+  /// and no more are on the held line (at 1300 points wide, labels on it rose 286 to 352 with every relayout taken).
+  /// The labels and those leaving that gave way. A label right above its peak stays centred between the tips. Laid out
+  /// once to the middles, up to 1.8.0 build 991, 129 arrows of the window's ended between a signal's humps on five raw
+  /// captures of RFID inventories with the overflow off; every label laid out to its tip drew more labels smaller (121
+  /// to 141), and every relayout taken, too (121 to 151).
+  static func toTips(
+    _ tops: [CGPoint], _ tips: [CGPoint?], within bounds: CGRect, gap: CGFloat, trace: [CGPoint?], words: [CGRect],
+    others: [CGPoint], around taken: [Taken],
+    layOut: ([CGPoint]) -> (placed: [(place: Place, form: Form)], gone: Set<Int>)
+  ) -> (placed: [(place: Place, form: Form)], gone: Set<Int>) {
+    var laid = layOut(tops)
+    guard relaysToTips, tips.contains(where: { $0 != nil }) else { return laid }
+    let first = laid.placed.map(\.form)
+    let line = Line(trace, within: bounds, words: words)
+    func onLine(_ placed: [(place: Place, form: Form)]) -> Int {
+      placed.filter { $0.place.rect != .zero && CGFloat(line.covered(by: $0.place.rect)) > $0.place.rect.width / 4 }.count
+    }
+    let firstOnLine = onLine(laid.placed)
+    var at = tops
+    for _ in 0..<3 {
+      let staying = taken.indices.filter { !laid.gone.contains($0) }.map { taken[$0] }
+      let aim = aimed(
+        laid.placed.map(\.place), tops: at, tips: tips, within: bounds, gap: gap, trace: trace, words: words,
+        others: others, around: staying)
+      let short = at.indices.filter { i in
+        i < tips.count && i < aim.places.count && tips[i] != nil && aim.places[i].arrowStart != nil
+          && aim.tops[i] != tips[i]
+      }
+      guard !short.isEmpty else { break }
+      for i in short { at[i] = tips[i]! }
+      let again = layOut(at)
+      guard zip(again.placed, first).allSatisfy({ $0.form <= $1 }), onLine(again.placed) <= firstOnLine else { break }
+      laid = again
+    }
+    return laid
+  }
+  /// Whether a label whose arrow can't point at its tip is laid out again to it (`toTips`): off only for a replay's
+  /// comparison (LABELS_NO_TIPS).
+  nonisolated(unsafe) static var relaysToTips = ProcessInfo.processInfo.environment["LABELS_NO_TIPS"] == nil
 
   /// `place(forms:)` with each label's spots near its peak shared with the layouts it calls (`made`): the labels kept
   /// and laid out together, and laid out again to settle, all go by the same peaks, graph and held line.
