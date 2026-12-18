@@ -4,8 +4,8 @@ import XCTest
 
 @testable import TinySAKit
 
-/// The held line as it's drawn (`PeakHold.State.lineRows`): flat at the level a top must reach to be a peak wherever
-/// nothing held reaches it, with what does standing out of it. Only the line's look: the peaks, the list and what
+/// The held line as it's drawn (`PeakHold.State.lineRows`): flat 1 dB under the level a top must reach to be a peak
+/// wherever nothing held reaches it, with what does standing out of it. Only the line's look: the peaks, the list and what
 /// programs read go by the held rows. A custom label goes only on a top at or above the line. All with Settings ›
 /// Peaks › Line at peak minimum on (`PeakHold.flatLine`), but the last, which has it off, as it is by default.
 final class HeldLineTests: XCTestCase {
@@ -79,11 +79,11 @@ final class HeldLineTests: XCTestCase {
     XCTAssertNil(state(Array(repeating: nil, count: 450)).threshold)
   }
 
-  /// Where nothing reaches a peak's height the line is flat at the threshold, and a signal rises out of it with
-  /// its own shape. The held rows themselves are as they were.
+  /// Where nothing reaches a peak's height the line is flat 1 dB under the threshold, and a signal rises out of it
+  /// with its own shape. The held rows themselves are as they were.
   func testTheLineIsFlatWhereNothingReachesAPeaksHeight() {
     let quiet = state(rows())
-    XCTAssertEqual(Set(quiet.lineRows), [187], "no signal: one flat line, 6 dB over the floor")
+    XCTAssertEqual(Set(quiet.lineRows), [190], "no signal: one flat line, 3 rows (1.25 dB) under 6 dB over the floor")
     XCTAssertEqual(Set(quiet.rows.compactMap { $0 }).count, 8, "the held rows keep the floor's shape")
     let held = state(rows(peaks: [(100, 60), (300, 150), (400, 190)]))
     let line = held.lineRows
@@ -91,13 +91,13 @@ final class HeldLineTests: XCTestCase {
     XCTAssertEqual(line[300 - 30], 150)
     XCTAssertEqual(line[98 - 30], held.rows[98 - 30], "and with its own sides, down to the line")
     XCTAssertEqual(held.threshold, 186)
-    XCTAssertEqual(line[400 - 30], 186, "a bump under a peak's height is under the line")
-    XCTAssertEqual(line[200 - 30], 186)
+    XCTAssertEqual(line[400 - 30], 189, "a bump under a peak's height is under the line")
+    XCTAssertEqual(line[200 - 30], 189)
     XCTAssertTrue(zip(line, held.rows).allSatisfy { $0! <= $1! }, "never lower than what's held")
-    XCTAssertTrue(line.allSatisfy { $0! <= 186 }, "nor lower than the threshold")
+    XCTAssertTrue(line.allSatisfy { $0! <= 189 }, "nor lower than 1 dB under the threshold")
     // It follows the floor as it moves: 20 rows lower, the line is too.
     let lower = state(rows().map { $0.map { $0 + 20 } })
-    XCTAssertEqual(Set(lower.lineRows), [207])
+    XCTAssertEqual(Set(lower.lineRows), [210])
     // Nothing seen in a column (under the tinySA's menu) stays nothing, and a state no rule has judged is as held.
     var covered = rows()
     for i in 400..<450 { covered[i] = nil }
@@ -116,8 +116,8 @@ final class HeldLineTests: XCTestCase {
     XCTAssertEqual(held.threshold, 186)
     XCTAssertEqual(PeakHold.handTops([.init(column: 400, row: 190)], in: held), [], "under the line: let go")
     held.peaks = PeakHold.adding([.init(column: 400, row: 190)], to: held.peaks, in: held)
-    XCTAssertEqual(held.lineRows[400 - 30], 186, "the line flat over it all the same, no V")
-    XCTAssertEqual(held.lineRows.compactMap { $0 }.max(), 186, "nowhere under the line")
+    XCTAssertEqual(held.lineRows[400 - 30], 189, "the line flat over it all the same, no V")
+    XCTAssertEqual(held.lineRows.compactMap { $0 }.max(), 189, "nowhere under the line")
     XCTAssertEqual(held.lineRows[100 - 30], 60, "the peaks over the line as they were")
   }
 
@@ -129,14 +129,44 @@ final class HeldLineTests: XCTestCase {
     XCTAssertEqual(held.threshold, 186)
     XCTAssertEqual(Set(held.peaks.map(\.column)), [100, 250, 400], "all three are peaks by the rule")
     let line = held.lineRows
-    XCTAssertEqual(line.compactMap { $0 }.max(), 186, "flat at the threshold, nowhere under it")
+    XCTAssertEqual(line.compactMap { $0 }.max(), 189, "flat 1 dB under the threshold, nowhere under that")
     let risen = try XCTUnwrap(PeakHold.risen(held))
     XCTAssertTrue(risen[100 - 30], "a strong peak at full strength")
-    XCTAssertTrue(risen[400 - 30], "one a row over the line too")
-    XCTAssertFalse(risen[250 - 30], "one just at the line is on the faint line")
+    XCTAssertTrue(risen[400 - 30], "one a row over the threshold too")
+    XCTAssertTrue(risen[250 - 30], "and one just at it: it rises 1 dB out of the line")
     XCTAssertFalse(risen[20], "the flat part faint")
     PeakHold.flatLine = false
     XCTAssertNil(PeakHold.risen(held), "off: one line at full strength")
+  }
+
+  /// A label only for a peak that punches through the line as drawn: one exactly at a peak's level rises at least
+  /// 1 dB out of it at full strength, and a top at the line gets no label. A peak drawn at the line's own row had a
+  /// label with nothing to see under it: "923 MHz −68 dBm" over a flat line (1.8.0 build 1028).
+  func testAPeakAtItsLevelRisesADecibelOutOfTheLine() throws {
+    // The threshold and the line where a small bump at 300 is under them: the same floor as with a top there.
+    let quiet = state(rows(peaks: [(100, 150), (300, 195)]))
+    let threshold = try XCTUnwrap(quiet.threshold)
+    let line = try XCTUnwrap(quiet.lineRows[300 - 30])
+    XCTAssertEqual(line - threshold, 3, "1 dB at 10 dB a division of 24 rows, rounded up: 1.25 dB")
+    let at = state(rows(peaks: [(100, 150), (300, threshold)]))
+    XCTAssertEqual(at.threshold, threshold)
+    XCTAssertEqual(at.peaks.map(\.column), [100, 300], "at the level: a peak")
+    XCTAssertEqual(at.lineRows[300 - 30], threshold, "drawn at its own height")
+    XCTAssertGreaterThanOrEqual(Double(line - threshold) * abs(scale.perRow), PeakHold.lineGap, "1 dB over the line")
+    XCTAssertTrue(try XCTUnwrap(PeakHold.risen(at))[300 - 30], "at full strength")
+    let on = state(rows(peaks: [(100, 150), (300, line)]))
+    XCTAssertEqual(on.peaks.map(\.column), [100], "a top at the line: no label")
+    XCTAssertFalse(try XCTUnwrap(PeakHold.risen(on))[300 - 30], "and nothing risen there")
+    // Never under 1 dB, and a row at least, at another scale or before the labels are read.
+    var coarse = quiet
+    coarse.scale = GraphScale(level0: 10, perRow: -20.0 / 24, start: 902_000_000, stop: 928_000_000)
+    XCTAssertEqual(PeakHold.gapRows(in: coarse), 2, "20 dB a division: 1.67 dB")
+    coarse.scale = GraphScale(level0: 10, perRow: -0.5, start: 902_000_000, stop: 928_000_000)
+    XCTAssertEqual(PeakHold.gapRows(in: coarse), 2, "a whole 1 dB in 2 rows")
+    coarse.scale = GraphScale(level0: 10, perRow: -2, start: 902_000_000, stop: 928_000_000)
+    XCTAssertEqual(PeakHold.gapRows(in: coarse), 1, "a row at least")
+    coarse.scale = nil
+    XCTAssertEqual(PeakHold.gapRows(in: coarse), 3, "a division of 24 rows taken as 10 dB")
   }
 
   /// A custom label goes only on a true peak, a top at or above the line. A ⌘-click on a top under it labels
@@ -194,8 +224,9 @@ final class HeldLineTests: XCTestCase {
     let top = try XCTUnwrap(tops.min { $0.row < $1.row })
     held.peaks = PeakHold.adding([top], to: held.peaks, in: held)
     for i in held.peaks.indices { held.peaks[i].number = i + 1 }
-    XCTAssertEqual(held.lineRows[top.column - held.graph.left], threshold, "the line stays flat over it")
-    XCTAssertEqual(held.lineRows[10], threshold)
+    let flat = threshold + PeakHold.gapRows(in: held)
+    XCTAssertEqual(held.lineRows[top.column - held.graph.left], flat, "the line stays flat over it")
+    XCTAssertEqual(held.lineRows[10], flat)
     guard let folder = ProcessInfo.processInfo.environment["TINYSA_SCREEN_TEST_PICTURES"] else { return }
     let still = GIF.still(
       screen, caption: Caption(clock: start),

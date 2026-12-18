@@ -58,8 +58,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 - Click a peak to give it a custom label, and click the label or its peak to take it away. **Settings › Peaks ›
   Custom labels need ⌘-click** keeps plain clicks for the tinySA, as in 1.7. **Peaks › Custom Labels…** shows how.
-- **Settings › Peaks › Line at peak minimum** draws the held line at the level a signal must reach to be a peak, so
-  what stands as a peak rises out of it. It's off unless you turn it on.
+- **Settings › Peaks › Line at peak minimum** draws the held line 1 dB below the level a signal must reach to be a
+  peak, so every peak rises out of it and what's at the line gets no label. It's off unless you turn it on.
 - Changing Number of peaks or Peak hold time keeps what's held. More peaks add the next highest, fewer drop those
   past the count, and a hold time counts from when each level was last reached.
 - An RBW change, a MEASURE mode or a new waterfall size keeps the held peaks too. A new span starts the hold over at

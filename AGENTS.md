@@ -320,11 +320,13 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   focus ring, menus' highlights and an alert's default button have no colour a program can set, and stay the Mac's.
 - **The held line.** It follows the held levels, as an analyzer's max hold does, unless Settings › Peaks › Line at peak
   minimum is on (`PeakHold.flatLine`, off by default, as up to 1.7). With it on, it's drawn no lower than
-  the level a top must reach to be a peak, the rule's Minimum height over the held line's floor
-  (`PeakHold.State.threshold`, `lineRows`), so it's flat where nothing stands and signals rise out of it. Its flat part
+  1 dB below the level a top must reach to be a peak, the rule's Minimum height over the held line's floor
+  (`PeakHold.State.threshold`, `lineRows`, `flatRow`: whole rows rounded up, a row at least), so it's flat where
+  nothing stands and every peak rises out of it. A top at the line is no peak (1.8.0 build 1028: a peak drawn on the
+  line's own row had a label with nothing under it). Its flat part
   is drawn faint (`PeakHold.flatOpacity`) and what rises above it at full strength (`risen`). That's the line's look
   alone, in the window, GIFs and screenshots: the peaks, the side list, `peaks` and MCP go by the held rows. A custom
-  label goes only on a top at or above it (`handPick`'s `underLine`), and lets go once its top falls under it
+  label goes only on a top at or above that level (`handPick`'s `underLine`), and lets go once its top falls under it
   (`handTops`), so no label points at something the line covers. Nothing cuts into the line: drawn from valley to valley
   around a labelled peak, it dived into the noise (1.8.0).
 - **Under the tinySA's menu the hold carries on.** The menu covers the levels at the graph's right edge, which the

@@ -13,7 +13,8 @@ final class PeakOverlay {
   /// (`ScreenView.wordsOnTop`).
   static let zPosition: CGFloat = 5
   private let line = CAShapeLayer()
-  /// The line's flat part with Line at peak minimum on: faint, under `line`, which has what rises above it.
+  /// The line's flat part with Line at peak minimum on, 1 dB below the level a peak must reach: faint, under `line`,
+  /// which has what rises above it.
   private let faint = CAShapeLayer()
   private let marks = CALayer()
   private(set) var state: PeakHold.State?

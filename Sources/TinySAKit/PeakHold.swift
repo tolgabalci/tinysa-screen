@@ -103,12 +103,13 @@ public final class PeakHold: @unchecked Sendable {
     public var resolution: Double?
 
     /// The row of the level a top must reach to be a peak: the rule's Minimum height over the held line's floor
-    /// (`PeakHold.thresholdRow`). The held line is drawn no lower than it (`lineRows`), and a custom label goes
-    /// only on a top at or above it. Nil before a rule has judged the state: the line as it's held.
+    /// (`PeakHold.thresholdRow`). The held line is drawn no lower than 1 dB under it (`lineRows`), so every peak
+    /// rises out of it, and a custom label goes only on a top at or above it. Nil before a rule has judged the
+    /// state: the line as it's held.
     public var threshold: Int?
 
-    /// The held line as it's drawn: each column's held level, or the threshold where that's higher, so where
-    /// nothing reaches a peak's height the line is flat, and what does stands out of it. Around a labelled peak
+    /// The held line as it's drawn: each column's held level, or 1 dB under the threshold where that's higher, so
+    /// where nothing reaches a peak's height the line is flat, and what does stands out of it. Around a labelled peak
     /// that's under the threshold (one labelled by hand whose floor has risen since), or barely over it, the line
     /// is the held one from valley to valley, so the label never points at something the line covers. Only how the line looks: the
     /// peaks, the list and what programs read go by `rows`.
@@ -1876,8 +1877,8 @@ public final class PeakHold: @unchecked Sendable {
     return why
   }
 
-  /// Settings › Peaks › Line at peak minimum: the held line drawn flat at the threshold where nothing reaches a peak's
-  /// height, and custom labels only on a top over it. Off (the default), the line follows the held
+  /// Settings › Peaks › Line at peak minimum: the held line drawn flat 1 dB below the threshold where nothing reaches
+  /// a peak's height (`flatRow`), and custom labels only on a top at the threshold or over it. Off (the default), the line follows the held
   /// levels as an analyzer's max hold does, and a custom label goes on any top that stands as a peak, as up to 1.7.
   /// Read as each line is drawn, so the window, GIFs and programs' pictures follow it at once.
   nonisolated(unsafe) public static var flatLine = false
@@ -1888,26 +1889,55 @@ public final class PeakHold: @unchecked Sendable {
   public static let flatOpacity = 0.45
 
   /// The rows the line rises above its flat part, as drawn (`lineRows`): each segment from one column to the next
-  /// that has an end above the threshold, drawn at full strength over the faint line. Nil without the flat line.
-  /// `rows`: the line as drawn, if not `state`'s own (the peaks of labels leaving kept in it: `line(_:keeping:)`).
+  /// that has an end at the threshold or above, over the flat part, drawn at full strength over the faint line. Nil
+  /// without the flat line. `rows`: the line as drawn, if not `state`'s own (the peaks of labels leaving kept in it:
+  /// `line(_:keeping:)`).
   public static func risen(_ state: State, rows: [Int?]? = nil) -> [Bool]? {
     guard flatLine, let threshold = state.threshold else { return nil }
     let rows = rows ?? lineRows(of: state)
+    let flat = flatRow(threshold, in: state)
     return rows.indices.map { i in
-      let here = rows[i].map { $0 < threshold } ?? false
-      let before = i > 0 ? rows[i - 1].map { $0 < threshold } ?? false : false
+      let here = rows[i].map { $0 < flat } ?? false
+      let before = i > 0 ? rows[i - 1].map { $0 < flat } ?? false : false
       return here || before
     }
+  }
+
+  /// The row the line's flat part is drawn on: `lineGap` under the threshold, so every peak, even one that only
+  /// just reaches a peak's height, rises out of the line, and what's at the line is no peak. Drawn at the threshold
+  /// itself, a peak that only just reached it was labelled with nothing to see under its label: "923 MHz −68 dBm"
+  /// over a flat line (1.8.0 build 1028, a tinySA Ultra+ ZS406 on v1.4-345).
+  static func flatRow(_ threshold: Int, in state: State) -> Int {
+    max(threshold, min(threshold + gapRows(in: state), state.graph.bottom))
+  }
+
+  /// How far, in dB, the line's flat part is drawn under a peak's level (`flatRow`).
+  static let lineGap = 1.0
+
+  /// `lineGap` in the graph's rows, rounded up so it's never less, and a row at least: 3 rows at 10 dB a division of
+  /// 24 rows (1.25 dB), 2 at 20 dB (1.67 dB). At the labels' scale, or a grid division as 10 dB before they're read,
+  /// as `minimumRows` reckons the rule's height.
+  static func gapRows(in state: State) -> Int {
+    let perRow: Double
+    if let scale = state.scale, scale.perRow != 0 {
+      perRow = abs(scale.perRow)
+    } else {
+      let division = state.graph.gridRows.count > 1 ? state.graph.gridRows[1] - state.graph.gridRows[0] : 10
+      perRow = 10 / Double(max(1, division))
+    }
+    // A hair under a whole row counts as that row: 1 dB at 0.5 dB a row is 2 rows, not 3.
+    return max(1, Int((lineGap / perRow - 1e-9).rounded(.up)))
   }
 
   /// `state`'s held line as it's drawn (`State.lineRows`).
   static func lineRows(of state: State) -> [Int?] {
     guard flatLine, let threshold = state.threshold else { return state.rows }
-    // Flat at the threshold, what rises above it as it is. Nothing cuts into it: a labelled peak that barely reaches
-    // it shows at full strength over the faint flat part (`risen`), and one under it has let go of its label
-    // (`handTops`). Drawn from valley to valley around such a peak, the line dived into the noise, a V 18 rows deep
-    // on a tinySA Ultra+ (1.8.0, custom labels at -66 dBm).
-    return state.rows.map { row in row.map { min($0, threshold) } }
+    // Flat 1 dB under the threshold (`flatRow`), what rises above it as it is. Nothing cuts into it: a labelled peak
+    // that barely reaches it shows at full strength over the faint flat part (`risen`), and one under it has let go of
+    // its label (`handTops`). Drawn from valley to valley around such a peak, the line dived into the noise, a V 18
+    // rows deep on a tinySA Ultra+ (1.8.0, custom labels at -66 dBm).
+    let flat = flatRow(threshold, in: state)
+    return state.rows.map { row in row.map { min($0, flat) } }
   }
 
   /// A labelled peak this many rows over the threshold or fewer has the held line drawn around it (`lineRows`):

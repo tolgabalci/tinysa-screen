@@ -494,9 +494,10 @@ struct SettingsView: View {
   }
 
   static let lineAtPeakMinimumTip =
-    "Draws the held line at Minimum height over the floor, the level a signal must reach to be a peak. It's faint "
-    + "there, and what rises above it is drawn at full strength. Custom labels go only on peaks above it. When this "
-    + "is off, the line follows the held levels, as a spectrum analyzer's max hold does."
+    "Draws the held line 1 dB below the level a signal must reach to be a peak, its Minimum height over the floor, "
+    + "so every peak rises out of it. It's faint there, and what rises above it is drawn at full strength. Custom "
+    + "labels go only on peaks. When this is off, the line follows the held levels, as a spectrum analyzer's max hold "
+    + "does."
 
   static let allowLabelOverflowTip =
     "Labels can go above the analyzer's screen when that's their best spot. When they crowd near the top, the screen "

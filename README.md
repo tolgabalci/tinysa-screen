@@ -127,7 +127,7 @@ third of the way up to them, so the noise near the floor goes unlabeled while a 
 labels. **Settings › Peaks** sets both, **Minimum height** and **Relative height**.
 
 The held line follows the held levels, as a spectrum analyzer's max hold does. **Settings › Peaks › Line at peak
-minimum** draws it instead at the level a signal must reach to be a peak, faint, so whatever rises above it stands out.
+minimum** draws it instead 1 dB below the level a signal must reach to be a peak, faint, so every peak rises out of it.
 To label a peak yourself, click it. It gets a custom label, filled in the labels' color, and a click on it takes it
 away. **Peaks › Custom Labels…** shows how.
 
