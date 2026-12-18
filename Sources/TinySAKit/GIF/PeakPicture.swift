@@ -647,6 +647,8 @@ struct PeakPicture {
       .offsetBy(dx: 0, dy: CGFloat(above))
     let words = state.words.map {
       CGRect(x: $0.x * scale, y: $0.y * scale + above, width: $0.width * scale, height: $0.height * scale)
+    } + PeakLabels.panel(state.graph, scale: CGFloat(scale), above: CGFloat(above)).map {
+      $0.offsetBy(dx: 0, dy: CGFloat(above))
     }
     let trace = state.lineRows.enumerated().map { i, row in row.map { point(state.graph.left + i, $0) } }
     let others = PeakHold.unlabelled(in: state).map { point($0.column, $0.row) }

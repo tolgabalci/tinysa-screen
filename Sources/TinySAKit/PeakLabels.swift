@@ -964,13 +964,34 @@ public enum PeakLabels {
   /// the graph, a few pixels clear of the left panel's words whose lines run up to it, and the room above the picture
   /// that's drawn there (`above` points of it, the window's or a GIF's own), as high as it goes. Labels never change the
   /// analyzer's range: the room above is the app's own drawing.
+  /// With room above the picture, its whole width is the labels' there, over the left panel too (the owner: "the space
+  /// above the labels is perfectly viable"): the panel itself stays the analyzer's, with a margin over it (`panel`).
   public static func bounds(_ graph: Graph, scale: CGFloat, above: CGFloat = 0) -> CGRect {
     let inset = CGFloat(panelClearance)
     let top = above > 0 ? -above : CGFloat(graph.top) * scale
-    return CGRect(
-      x: (CGFloat(graph.left) + inset) * scale, y: top, width: (CGFloat(graph.right - graph.left) - inset) * scale,
-      height: CGFloat(graph.bottom) * scale - top)
+    let left = above > 0 && panelBand ? 0 : (CGFloat(graph.left) + inset) * scale
+    return CGRect(x: left, y: top, width: CGFloat(graph.right) * scale - left, height: CGFloat(graph.bottom) * scale - top)
   }
+
+  /// The left panel on the picture, as the analyzer's words no label covers, where `bounds` reaches over it: with room
+  /// above the picture, and `panelMargin` points over it, so a label above the panel never touches its top word ("+10"
+  /// at the reference level). None without.
+  public static func panel(_ graph: Graph, scale: CGFloat, above: CGFloat = 0) -> [CGRect] {
+    guard above > 0, panelBand else { return [] }
+    let margin = min(panelMargin, above)
+    return [
+      CGRect(
+        x: 0, y: -margin, width: (CGFloat(graph.left) + CGFloat(panelClearance)) * scale,
+        height: CGFloat(graph.bottom) * scale + margin)
+    ]
+  }
+
+  /// Points kept clear over the left panel's top word by a label in the room above it (`panel`): the owner, "a couple
+  /// pixel margin there so it's not touching the very top label".
+  public static let panelMargin: CGFloat = 3
+
+  /// Whether labels may go over the left panel at all (LABELS_NO_PANEL_BAND turns it off, a comparison's switch).
+  nonisolated(unsafe) public static var panelBand = ProcessInfo.processInfo.environment["LABELS_NO_PANEL_BAND"] == nil
 
   /// How far a label at `rect` is from its peak's `top`: from the box's nearest point.
   static func reach(_ rect: CGRect, to top: CGPoint) -> CGFloat {

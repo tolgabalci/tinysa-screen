@@ -1015,10 +1015,12 @@ final class PeakOverlay {
     }
     // Inside the graph, a few pixels clear of the left panel's words, and the window's room above the picture.
     let graph = PeakLabels.bounds(state.graph, scale: scale, above: above)
-    let words = state.words.map {
+    let analyzerWords = state.words.map {
       CGRect(x: CGFloat($0.x) * scale, y: CGFloat($0.y) * scale, width: CGFloat($0.width) * scale,
         height: CGFloat($0.height) * scale)
     }
+    // With room above the picture, the left panel too (`PeakLabels.panel`), which the band over it reaches.
+    let words = analyzerWords + PeakLabels.panel(state.graph, scale: scale, above: above)
     // The oldest peak's first: a newer one gives way, moved clear with an arrow to its peak.
     let order = state.peaks.indices.sorted {
       (state.peaks[$0].time ?? .distantPast, state.peaks[$0].number)
@@ -1094,7 +1096,8 @@ final class PeakOverlay {
           let roomier = PeakLabels.bounds(state.graph, scale: scale, above: room)
           let placed = PeakLabels.place(
             forms: sizes, forms, at: tops, order: order, within: roomier, gap: g, trace: trace, previous: previous,
-            previousForms: memory.previousForms(for: state), others: others, words: words, around: taken, tips: tips)
+            previousForms: memory.previousForms(for: state), others: others,
+            words: analyzerWords + PeakLabels.panel(state.graph, scale: scale, above: room), around: taken, tips: tips)
           // A step whose layout puts no label in the room it adds is no use (the owner: a full shrink with the room above
           // empty).
           guard placed.contains(where: { $0.place.rect != .zero && $0.place.rect.minY < graph.minY - 0.5 }) else {
