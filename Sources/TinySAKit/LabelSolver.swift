@@ -281,7 +281,12 @@ final class LabelSolver: @unchecked Sendable {
       lastExtents[number] = field.extent(
         box, place.arrowStart != nil, Double(place.arrowStart?.x ?? 0), Double(place.arrowStart?.y ?? 0), k)
       let (tx, ty) = (field.ground.tx[k], field.ground.ty[k])
-      if hypot(max(box.x0 - tx, 0, tx - box.x1), max(box.y0 - ty, 0, ty - box.y1)) > 2 * box.h { lastFar[number] = box }
+      let reach = hypot(max(box.x0 - tx, 0, tx - box.x1), max(box.y0 - ty, 0, ty - box.y1))
+      // Far, or above its peak over its height from it in the room above the picture (`nearWhereFree`'s two cases): looked
+      // at again only where something near it changed.
+      let up = Self.bandNearer && Self.fix1 && field.ground.belowLast > 0 && place.arrowStart != nil
+        && box.y1 <= ty - field.ground.gap + 0.5 && reach > box.h
+      if reach > 2 * box.h || up { lastFar[number] = box }
     }
     return (out, gone)
   }
@@ -676,7 +681,14 @@ final class LabelSolver: @unchecked Sendable {
       @inline(__always) func reach(_ b: Box) -> Double {
         hypot(max(b.x0 - tx, 0, tx - b.x1), max(b.y0 - ty, 0, ty - b.y1))
       }
-      guard reach(c.box) > 2 * h, mayComeNearer(i, numbers) else { continue }
+      // With room above the picture, a label above its peak more than its height from it comes to the nearest clean spot
+      // above its peak half its height nearer or more, the other peaks' near zones holding no room above the peaks: the
+      // owner's rule 1, the lowest clean spot nearest its peak in the room above (1.8.0, round 3 with the overflow on:
+      // 909, 918 and 925 MHz a row or two higher than a clean spot above their peaks).
+      let roomAbove = Self.fix1 && g.belowLast > 0
+      let now = reach(c.box)
+      let up = Self.bandNearer && roomAbove && c.arrow && c.box.y1 <= ty - g.gap + 0.5 && now > h
+      guard now > 2 * h || up, mayComeNearer(i, numbers) else { continue }
       let region = Box(
         x0: tx - 2 * h - w - g.margin, y0: ty - 3 * h - g.margin, x1: tx + 2 * h + w + g.margin,
         y1: ty + 3 * h + g.margin)
@@ -696,24 +708,40 @@ final class LabelSolver: @unchecked Sendable {
       s.placed[i] = nil
       let staying = s
       let boxes = (0..<field.n).compactMap { staying.placed[$0]?.box.grown(g.margin) }
-      let zones: [Box] = (0..<field.n).filter { j in
+      // Another peak's near zone holds room only while its own label is far or smaller: always with no room above the
+      // picture, and with room only for a spot above its peak in it (`up`). Otherwise every zone holds room: with room, a
+      // label brought nearer into a neighbour's room lands by crowded tops, on the held line (live test 6 and four
+      // inventories: on the trace 85 → 150). Every zone freed for a spot above its peak took the room far neighbours came
+      // nearer into: labels on the held line 27 → 63 on five inventories with the overflow on.
+      func holds(_ j: Int, freed: Bool) -> Bool {
         guard j != i else { return false }
-        // Freed only with no room above the picture: with room, a label brought nearer into a neighbour's room lands by
-        // crowded tops, on the held line (live test 6 and four inventories: on the trace 85 → 150).
-        guard Self.fix1, Self.freesZones, g.belowLast == 0, let o = staying.placed[j] else { return true }
+        guard freed, let o = staying.placed[j] else { return true }
         let far = hypot(max(o.box.x0 - g.tx[j], 0, g.tx[j] - o.box.x1), max(o.box.y0 - g.ty[j], 0, g.ty[j] - o.box.y1))
           > 2 * o.box.h
         return o.form > 0 || far
-      }.map { j in
+      }
+      func zone(_ j: Int) -> Box {
         let whole = field.size(j, 0)
         let (ww, wh) = (Double(whole.width), Double(whole.height))
         return Box(x0: g.tx[j] - 2 * wh - ww, y0: g.ty[j] - 3 * wh, x1: g.tx[j] + 2 * wh + ww, y1: g.ty[j] + 3 * wh)
       }
+      let frees = Self.fix1 && Self.freesZones
+      let zones = (0..<field.n).filter { holds($0, freed: frees && g.belowLast == 0) }.map(zone)
+      let upZones = up ? (0..<field.n).filter { holds($0, freed: frees) }.map(zone) : zones
+      // A label above its peak brought nearer puts itself in the opposite left and right order to no more neighbours'
+      // peaks than before (`reversed`): one brought nearer at an angle read as crossed with its neighbours.
+      func reversals(_ n: Cand) -> Int {
+        (0..<field.n).filter { j in
+          guard j != i, let o = staying.placed[j] else { return false }
+          return abs(n.box.midX - o.box.midX) < 2 * (n.box.w + o.box.w)
+            && abs(n.box.midY - o.box.midY) < 6 * (n.box.h + o.box.h) && Self.reversed(n, o, g.gap)
+        }.count
+      }
+      let reversedNow = up ? reversals(c) : 0
       let fresh = freshRooms(but: i, field)
       var found: Cand?
       // With room above the picture, a label comes nearer only above or beside its peak (the owner's weighing: room above
       // where it's free, before below).
-      let roomAbove = Self.fix1 && g.belowLast > 0
       // Nor onto the held line (over a quarter of its width), where it wasn't: nearer isn't worth that.
       let offLine = Self.fix1 && Double(g.covered(c.box)) <= w / 4
       // The box tests as the positions are made, and only those left sorted: the same spots are tried in the same
@@ -726,8 +754,10 @@ final class LabelSolver: @unchecked Sendable {
         while x <= min(g.bounds.x1 - w, tx + 2 * h) + 1e-6 {
           let b = Box(x: x, y: y, w: w, h: h)
           let d = reach(b)
-          if d <= 2 * h, !(roomAbove && b.y0 >= ty + g.gap - 0.5), !boxes.contains(where: { $0.meets(b) }),
-            !zones.contains(where: { $0.meets(b) }), !fresh.contains(where: { $0.meets(b) })
+          let above = b.y1 <= ty - g.gap + 0.5
+          if d <= 2 * h, !(roomAbove && b.y0 >= ty + g.gap - 0.5), !(up && now <= 2 * h && (!above || d > now - h / 2)),
+            !boxes.contains(where: { $0.meets(b) }), !(up && above ? upZones : zones).contains(where: { $0.meets(b) }),
+            !fresh.contains(where: { $0.meets(b) })
           {
             places.append((d, x, y))
           }
@@ -740,12 +770,12 @@ final class LabelSolver: @unchecked Sendable {
         let b = Box(x: p.x, y: p.y, w: w, h: h)
         if offLine, Double(g.covered(b)) > w / 4 { continue }
         guard let n = field.cand(i, c.form, b), staying.fits(n, i) else { continue }
+        if up, b.y1 <= ty - g.gap + 0.5, reversals(n) > reversedNow { continue }
         found = n
         break
       }
       // Past 2 heights (fix 1): the nearest clean spot a label's height or more nearer than now, a gap apart.
-      if found == nil, Self.fix1, Self.pastTwo {
-        let now = reach(c.box)
+      if found == nil, Self.fix1, Self.pastTwo, now > 2 * h {
         let far = now + h
         var further: [(d: Double, x: Double, y: Double)] = []
         var y = max(g.bounds.y0, ty - far - h)
@@ -1061,6 +1091,10 @@ final class LabelSolver: @unchecked Sendable {
   /// Whether a label still drawn smaller is looked for at half a gap's step (`findMissed`): off only for a replay's
   /// comparison (LABELS_M10_NO_FIND).
   nonisolated(unsafe) static var finds = ProcessInfo.processInfo.environment["LABELS_M10_NO_FIND"] == nil
+
+  /// Whether a label above its peak in the room above the picture comes to the nearest clean spot above its peak
+  /// (`nearWhereFree`): off only for a replay's comparison (LABELS_M10_NO_BAND_NEARER).
+  nonisolated(unsafe) static var bandNearer = ProcessInfo.processInfo.environment["LABELS_M10_NO_BAND_NEARER"] == nil
 
   /// Each label drawn smaller, the oldest first: the cheapest clean spot of the biggest form that has one, anywhere in
   /// the graph and the room above, its spots half a gap apart, with the others where they are.
