@@ -151,6 +151,68 @@ final class LabelChurnReplayTests: XCTestCase {
       let tip = trace[k]!
       return (abs(end.x - tip.x) < 0.5 ? abs(end.y - tip.y) : hypot(end.x - tip.x, end.y - tip.y), tip)
     }
+    // CHURN_WASTE=2: each label's wasted distance, every that many seconds and at each picture: how much further from
+    // its peak it is than the nearest spot clean for it with the others where they are (CHURN_PROBE's rules: its own
+    // size, spots 4 points apart, `PeakLabels.refusals` finding nothing), in its heights; and the same with only the
+    // spots above its peak, for a label above it. Nil where no spot nearer is clean.
+    func waste(_ p: PeakOverlay.Probe, _ i: Int, above: Bool) -> (waste: CGFloat, reach: CGFloat, nearest: CGFloat)? {
+      let (rect, top) = (p.places[i].rect, p.tops[i])
+      let (size, reach) = (rect.size, PeakLabels.reach(rect, to: top))
+      guard rect != .zero, reach > size.height / 4 else { return nil }
+      var spots: [(CGFloat, CGRect)] = []
+      var y = p.bounds.minY
+      while y + size.height <= p.bounds.maxY {
+        if y + size.height >= top.y - reach - size.height, y <= top.y + reach {
+          var x = p.bounds.minX
+          while x + size.width <= p.bounds.maxX {
+            let spot = CGRect(x: x, y: y, width: size.width, height: size.height)
+            let d = PeakLabels.reach(spot, to: top)
+            if d < reach - 0.5, !above || spot.maxY <= top.y - p.gap + 0.5 { spots.append((d, spot)) }
+            x += 4
+          }
+        }
+        y += 4
+      }
+      spots.sort { $0.0 < $1.0 }
+      for (d, spot) in spots
+      where PeakLabels.refusals(
+        i, rect: spot, tops: p.tops, places: p.places, names: p.names, taken: p.taken, within: p.bounds, words: p.words,
+        trace: p.trace, others: p.others, gap: p.gap
+      ).isEmpty {
+        return ((reach - d) / size.height, reach / size.height, d / size.height)
+      }
+      return nil
+    }
+    let wasteEvery = env["CHURN_WASTE"].flatMap(Double.init)
+    var lastWaste = -Double.infinity
+    // Samples, labels, wasted heights in all and with only spots above for a label above, labels over 2 heights of waste
+    // (and above), the most.
+    var wasteTally = (samples: 0, labels: 0, wasted: CGFloat(0), wastedAbove: CGFloat(0), over2: 0, over2Above: 0, most: CGFloat(0))
+    // By its side of its peak, the measure round 4 leads with: a label above its peak against the spots above it (the
+    // room above the picture before below), one below or beside against every spot.
+    var sideTally = (wasted: CGFloat(0), over2: 0)
+    func tallyWaste(_ p: PeakOverlay.Probe) {
+      wasteTally.samples += 1
+      for i in p.places.indices where p.places[i].rect != .zero {
+        wasteTally.labels += 1
+        let any = waste(p, i, above: false)
+        if let w = any {
+          wasteTally.wasted += w.waste
+          if w.waste > 2 { wasteTally.over2 += 1 }
+          wasteTally.most = max(wasteTally.most, w.waste)
+        }
+        let isAbove = p.places[i].rect.maxY <= p.tops[i].y - p.gap + 0.5
+        let up = isAbove ? waste(p, i, above: true) : nil
+        if let w = up {
+          wasteTally.wastedAbove += w.waste
+          if w.waste > 2 { wasteTally.over2Above += 1 }
+        }
+        if let w = isAbove ? up : any {
+          sideTally.wasted += w.waste
+          if w.waste > 2 { sideTally.over2 += 1 }
+        }
+      }
+    }
     var awayCounts: [Int: Int] = [:]
     var farTimes: [Int: Int] = [:]
     // CHURN_LAYOUTS: every layout's inputs and labels, a line each, to compare runs (another hash seed, say).
@@ -165,6 +227,10 @@ final class LabelChurnReplayTests: XCTestCase {
     if env["CHURN_PROBE"] == nil {
       PeakOverlay.probe = { p in
         lastProbe = p
+        if let every = wasteEvery, now - lastWaste >= every {
+          lastWaste = now
+          tallyWaste(p)
+        }
         recentTaken.removeAll { $0.0 < now - 2 }
         for t in p.taken where !recentTaken.contains(where: { $0.1 == t.rect }) { recentTaken.append((now, t.rect)) }
         // CHURN_FRAME=111.08: every label of the layout at that moment, its box, its peak, its form and its price; and
@@ -609,6 +675,16 @@ final class LabelChurnReplayTests: XCTestCase {
             }
             Showcase.save(picture, url)
             var onlyLeaving: [String] = []
+            if wasteEvery != nil, let p = lastProbe {
+              var parts: [String] = []
+              for i in p.places.indices where p.places[i].rect != .zero {
+                let any = waste(p, i, above: false)
+                let up = p.places[i].rect.maxY <= p.tops[i].y - p.gap + 0.5 ? waste(p, i, above: true) : nil
+                guard let w = any ?? up else { continue }
+                parts.append(String(format: "%@ %.2f (%.2f from its peak, the nearest clean spot %.2f", p.names[i], any?.waste ?? 0, w.reach, any?.nearest ?? w.reach) + (up.map { String(format: ", above %.2f at %.2f", $0.waste, $0.nearest) } ?? "") + ")")
+              }
+              print(String(format: "CHURN WASTE PICTURE %.2f s: ", time) + parts.joined(separator: "; "))
+            }
             if let p = lastProbe {
               for i in p.places.indices where p.places[i].rect != .zero && p.places[i].arrowStart != nil {
                 guard let miss = tipMiss(p.tops[i], p.trace) else { continue }
@@ -689,6 +765,13 @@ final class LabelChurnReplayTests: XCTestCase {
       aimTally = [(0, 0, 0, 0), (0, 0, 0, 0)]
       print("CHURN CROSSED pairs crossing \(crossedPairs), in reversed order \(reversedPairs)")
       (crossedPairs, reversedPairs) = (0, 0)
+      if wasteEvery != nil {
+        print(String(format: "CHURN WASTE samples %d, labels %d, wasted %.1f heights in all, %.1f with only spots above for a label above; over 2 heights %d, %d above; the most %.1f", wasteTally.samples, wasteTally.labels, wasteTally.wasted, wasteTally.wastedAbove, wasteTally.over2, wasteTally.over2Above, wasteTally.most))
+        print(String(format: "CHURN WASTE BY SIDE wasted %.1f heights in all, over 2 heights %d", sideTally.wasted, sideTally.over2))
+        wasteTally = (0, 0, 0, 0, 0, 0, 0)
+        sideTally = (0, 0)
+        lastWaste = -Double.infinity
+      }
       print(String(format: "CHURN MOVED AFTER labels moved further from their peaks after the layout %d, %.1f heights in all, the most %.1f; arrows %.0f heights in all", aimMoved, aimFurther, aimMost, arrowHeights))
       (aimMoved, aimFurther, aimMost, arrowHeights) = (0, 0, 0, 0)
       PeakLabels.aimsRefused = 0
