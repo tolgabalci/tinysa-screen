@@ -1074,50 +1074,26 @@ final class PeakOverlay {
     }
     let why = memory.miss(inputs, others: others)
     let fresh = Set(state.peaks.indices.filter { $0 >= previous.count || previous[$0] == nil }.map { state.peaks[$0].number })
+    // The first layout's spots, for a crowd's trial of the same moment (`PeakLabels.SharedSpots`).
+    let shared = PeakLabels.SharedSpots()
     memory.markSolver(0)
     var formed = PeakLabels.place(
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
       previous: previous, previousForms: memory.previousForms(for: state), others: others,
       words: words, around: taken, givingWay: { gone = $0 }, tips: tips, numbers: state.peaks.map(\.number),
-      memory: memory, now: state.times.compactMap { $0 }.max(),
-      roomAbove: above > 0)
+      memory: memory, now: state.times.compactMap { $0 }.max(), roomAbove: above > 0, shared: shared)
     // With room above the picture, a label over 2 heights from its peak and its neighbours laid out afresh, the rest
     // where they are, and taken where it's clearly nearer (`PeakLabels.loosened`, `clearlyNearer`). A label moved so a
-    // moment ago stays out of the next one, and never goes back onto the spot it left for it.
-    if above > 0, PeakLabels.crowdLayouts, previous.contains(where: { $0 != nil }) {
-      let hold = PeakLabels.crowdHold
-      let loose = PeakLabels.loosened(formed, tops: tops).filter {
-        memory.crowdLeft(state.peaks[$0].number, at: moment, within: hold) == nil
-      }
-      if !loose.isEmpty {
-        let keptForms = memory.previousForms(for: state)
-        var goneFresh = Set<Int>()
-        // The second layout's memory: the trial from where the layout before it began, and put back where it isn't taken.
-        memory.markSolver(1)
-        memory.restoreSolver(0)
-        let fresh = PeakLabels.place(
-          forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
-          previous: previous.indices.map { loose.contains($0) ? nil : previous[$0] },
-          previousForms: keptForms.indices.map { loose.contains($0) ? nil : keptForms[$0] }, others: others,
-          words: words, around: taken, givingWay: { goneFresh = $0 }, tips: tips, numbers: state.peaks.map(\.number),
-          memory: memory, now: state.times.compactMap { $0 }.max(), roomAbove: true)
-        let moved = formed.indices.filter { i in
-          guard i < fresh.count, i < state.peaks.count else { return false }
-          let (was, now) = (formed[i].place.rect, fresh[i].place.rect)
-          return was != .zero && now != .zero && hypot(now.midX - was.midX, now.midY - was.midY) > was.height / 2
-        }
-        let back = moved.contains { i in
-          guard let left = memory.crowdLeft(state.peaks[i].number, at: moment, within: hold) else { return false }
-          return hypot(fresh[i].place.rect.midX - left.midX, fresh[i].place.rect.midY - left.midY) <= left.height / 2
-        }
-        if !back, PeakLabels.clearlyNearer(fresh, than: formed, tops: tops, whole: forms.first ?? .full) {
-          memory.noteCrowd(moved.map { (state.peaks[$0].number, formed[$0].place.rect) }, at: moment)
-          formed = fresh
-          gone = goneFresh
-        } else {
-          memory.restoreSolver(1)
-        }
-      }
+    // moment ago stays out of the next one, and never goes back onto the spot it left for it. The second layout's memory
+    // goes from where the layout before the trial began, and back where the trial isn't taken (`crowdLayout`).
+    if above > 0,
+      let crowd = PeakLabels.crowdLayout(
+        formed, sizes: sizes, forms, tops: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
+        previous: previous, previousForms: memory.previousForms(for: state), others: others, words: words,
+        taken: taken, tips: tips, numbers: state.peaks.map(\.number), memory: memory, at: moment, shared: shared)
+    {
+      formed = crowd.placed
+      gone = crowd.gone
     }
     let staying = taken.indices.filter { !gone.contains($0) }.map { taken[$0] }
     // Labels right above their peaks where that's free (`PeakLabels.homed`), then arrows at real tips.

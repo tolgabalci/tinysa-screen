@@ -306,7 +306,7 @@ public enum PeakLabels {
     gap: CGFloat, trace: [CGPoint?] = [], previous: [CGRect?] = [], previousForms: [Form?] = [],
     others: [CGPoint] = [], words: [CGRect] = [], around taken: [Taken] = [],
     givingWay: ((Set<Int>) -> Void)? = nil, settling: Bool = false, tips: [CGPoint?] = [], numbers: [Int] = [],
-    memory: LabelMemory? = nil, now: Date? = nil, roomAbove: Bool = false
+    memory: LabelMemory? = nil, now: Date? = nil, roomAbove: Bool = false, shared: SharedSpots? = nil
   ) -> [(place: Place, form: Form)] {
     if engine == .m10 {
       let outermost = measured != nil && measuring == 0
@@ -344,11 +344,35 @@ public enum PeakLabels {
       let placed = place(
         forms: sizes, forms, at: at, order: order, within: bounds, gap: gap, trace: trace, previous: previous,
         previousForms: previousForms, others: others, words: words, around: taken, givingWay: { given = $0 },
-        settling: settling, made: SpotsMade())
+        settling: settling, made: shared?.made(at: at, within: bounds, gap: gap) ?? SpotsMade())
       return (placed, given)
     }
     if !gone.isEmpty { givingWay?(gone) }
     return placed
+  }
+
+  /// The spots made (`SpotsMade`) for the layouts of one moment that go by the same labels, peaks, graph, held line,
+  /// words and labels leaving, only the labels kept from before differing: a window's first layout and a crowd's trial
+  /// (`crowdLayout`). Kept by the points laid out to (`toTips`) and the bounds, as the spots go by those.
+  public final class SharedSpots {
+    private struct Key: Hashable {
+      let at: [UInt]
+      let bounds: [UInt]
+      let gap: UInt
+    }
+    private var made: [Key: SpotsMade] = [:]
+
+    public init() {}
+
+    func made(at: [CGPoint], within bounds: CGRect, gap: CGFloat) -> SpotsMade {
+      let key = Key(
+        at: at.flatMap { [$0.x.bitPattern, $0.y.bitPattern] },
+        bounds: [bounds.minX, bounds.minY, bounds.width, bounds.height].map(\.bitPattern), gap: gap.bitPattern)
+      if let known = made[key] { return known }
+      let new = SpotsMade()
+      made[key] = new
+      return new
+    }
   }
 
   /// The labels laid out by `layOut` to `tops`, and again with the peak's real tip (`tips`) for each label whose arrow
@@ -1096,7 +1120,7 @@ public enum PeakLabels {
     _ formed: [(place: Place, form: Form)], sizes: [[CGSize]], _ forms: [Form], tops: [CGPoint], order: [Int]?,
     within bounds: CGRect, gap: CGFloat, trace: [CGPoint?], previous: [CGRect?], previousForms: [Form?],
     others: [CGPoint], words: [CGRect], taken: [Taken], tips: [CGPoint?], numbers: [Int], memory: LabelMemory,
-    at moment: Date
+    at moment: Date, shared: SharedSpots? = nil
   ) -> (placed: [(place: Place, form: Form)], gone: Set<Int>)? {
     guard crowdLayouts, previous.contains(where: { $0 != nil }) else { return nil }
     let loose = loosened(formed, tops: tops).filter {
@@ -1113,7 +1137,7 @@ public enum PeakLabels {
       previous: previous.indices.map { loose.contains($0) ? nil : previous[$0] },
       previousForms: previousForms.indices.map { loose.contains($0) ? nil : previousForms[$0] }, others: others,
       words: words, around: taken, givingWay: { gone = $0 }, tips: tips, numbers: numbers, memory: memory, now: moment,
-      roomAbove: true)
+      roomAbove: true, shared: shared)
     let moved = formed.indices.filter { i in
       guard i < fresh.count, i < numbers.count else { return false }
       let (was, now) = (formed[i].place.rect, fresh[i].place.rect)
