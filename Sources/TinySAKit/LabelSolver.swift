@@ -1151,9 +1151,14 @@ final class LabelSolver: @unchecked Sendable {
   nonisolated(unsafe) static var secondRound = ProcessInfo.processInfo.environment["LABELS_M10_ONE_ROUND"] == nil
 
   /// Which labels with arrows the second layout lays out again to their signals' real tips with room above the picture
-  /// (`PeakLabels.toTips`): "all", as the shared layout does, "far" (over 2 heights from the peak) or "none"
-  /// (LABELS_M10_TIPS_ROOM, a comparison's switch).
-  nonisolated(unsafe) static var tipsRoom = ProcessInfo.processInfo.environment["LABELS_M10_TIPS_ROOM"] ?? "all"
+  /// (`PeakLabels.toTips`): "none", only those whose arrows can't reach them, as without room; "all", as the shared
+  /// layout does; or "far" (over 2 heights from the peak). LABELS_M10_TIPS_ROOM, a comparison's switch.
+  /// None: with the crowd's fresh layout and the nearer pass's second round, over five RFID inventories with the overflow
+  /// on, against all: labels on the held line 18 and 129 against 71 and 88 (2001 and 1300 points wide), pairs in
+  /// reversed order 143 and 195 against 206 and 132, wasted distance 458 and 496 against 472 and 511 heights, over 4
+  /// heights from their peaks 0 and 1 against 0 and 21, half the layout time. "916 MHz" at raw-room-crowd's 133.98 s
+  /// comes down either way.
+  nonisolated(unsafe) static var tipsRoom = ProcessInfo.processInfo.environment["LABELS_M10_TIPS_ROOM"] ?? "none"
 
   /// Each label drawn smaller, the oldest first: the cheapest clean spot of the biggest form that has one, anywhere in
   /// the graph and the room above, its spots half a gap apart, with the others where they are.
