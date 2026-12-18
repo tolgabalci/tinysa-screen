@@ -134,6 +134,9 @@ final class LabelChurnReplayTests: XCTestCase {
     // Pairs of neighbouring labels, one or both with an arrow, whose arrows cross or that sit in the opposite left and
     // right order to their peaks by more than a gap each way: they read as crossed (the owner, raw-929 at 186.13 s).
     var (crossedPairs, reversedPairs) = (0, 0)
+    // Labels moved after the layout further from their peaks (`PeakLabels.aimed`, for an arrow to a real tip): how many,
+    // their extra distance in all and the most, in their heights; and every arrow's length in all, in heights.
+    var (aimMoved, aimFurther, aimMost, arrowHeights) = (0, CGFloat(0), CGFloat(0), CGFloat(0))
     // How far an arrow's end is from the nearest real tip of the held line: from the column under it, uphill to the top
     // it stands on (a plateau's every column a tip); zero where the end is at its column's level and that column is a
     // top. The tip too.
@@ -254,8 +257,17 @@ final class LabelChurnReplayTests: XCTestCase {
           if line.covered(by: rect) > 0 { traceLabels += 1 }
           if CGFloat(line.covered(by: rect)) > rect.width / 4 { onTrace += 1 }
           if PeakLabels.reach(rect, to: p.tops[i]) > 4 * rect.height { farLabels += 1 }
-          if p.places[i].arrowStart != nil {
+          if i < p.laid.count, p.laid[i] != .zero {
+            let further = (PeakLabels.reach(rect, to: p.tops[i]) - PeakLabels.reach(p.laid[i], to: p.tops[i])) / rect.height
+            if further > 0.01 {
+              aimMoved += 1
+              aimFurther += further
+              aimMost = max(aimMost, further)
+            }
+          }
+          if let start = p.places[i].arrowStart {
             let top = p.tops[i]
+            arrowHeights += hypot(top.x - start.x, top.y - start.y) / rect.height
             let ys = p.trace.compactMap { $0 }.filter { abs($0.x - top.x) <= 1 }.map { abs($0.y - top.y) }
             // The rightmost signal against the others (the owner: "the very last arrow points to the space"): its arrows
             // left at the middle of its joined tips, and ending off the held line.
@@ -677,6 +689,8 @@ final class LabelChurnReplayTests: XCTestCase {
       aimTally = [(0, 0, 0, 0), (0, 0, 0, 0)]
       print("CHURN CROSSED pairs crossing \(crossedPairs), in reversed order \(reversedPairs)")
       (crossedPairs, reversedPairs) = (0, 0)
+      print(String(format: "CHURN MOVED AFTER labels moved further from their peaks after the layout %d, %.1f heights in all, the most %.1f; arrows %.0f heights in all", aimMoved, aimFurther, aimMost, arrowHeights))
+      (aimMoved, aimFurther, aimMost, arrowHeights) = (0, 0, 0, 0)
       PeakLabels.aimsRefused = 0
       (arrows, offLine, worstOff) = (0, 0, 0)
       farForLeaving = 0

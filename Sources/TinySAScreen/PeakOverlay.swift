@@ -911,6 +911,9 @@ final class PeakOverlay {
       var forms: [PeakLabels.Form] = []
       /// Each peak's real tip where its signal's tips are joined (`PeakHold.Peak.tip`).
       var tips: [CGPoint?] = []
+      /// Each label's box as the layout gave it, before it went right above its peak (`PeakLabels.homed`) or moved for
+      /// its arrow to a real tip (`PeakLabels.aimed`).
+      var laid: [CGRect] = []
     }
     nonisolated(unsafe) static var probe: ((Probe) -> Void)?
     /// Each drawing of the labels, for a replay to check what's on the screen: the labels' boxes and words, those
@@ -1118,7 +1121,7 @@ final class PeakOverlay {
           names: names, tops: aimedTops, places: places,
           taken: taken.indices.filter { !gone.contains($0) }.map { taken[$0] }, bounds: graph, words: words, trace: trace,
           others: others, gap: CGFloat(gap) * scale, wholes: sizes.map { $0.first ?? .zero }, forms: formed.map(\.form),
-          tips: tips))
+          tips: tips, laid: formed.map(\.place.rect)))
     #endif
     for k in places.indices where k < previous.count {
       guard let was = previous[k], was != .zero else { continue }
