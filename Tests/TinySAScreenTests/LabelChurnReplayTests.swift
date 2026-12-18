@@ -137,6 +137,9 @@ final class LabelChurnReplayTests: XCTestCase {
     // Labels moved after the layout further from their peaks (`PeakLabels.aimed`, for an arrow to a real tip): how many,
     // their extra distance in all and the most, in their heights; and every arrow's length in all, in heights.
     var (aimMoved, aimFurther, aimMost, arrowHeights) = (0, CGFloat(0), CGFloat(0), CGFloat(0))
+    // Labels over the left panel in the room above the picture (`PeakLabels.panel`), over every layout, and the layouts
+    // with one.
+    var (panelLabels, panelLayouts) = (0, 0)
     // How far an arrow's end is from the nearest real tip of the held line: from the column under it, uphill to the top
     // it stands on (a plateau's every column a tip); zero where the end is at its column's level and that column is a
     // top. The tip too.
@@ -227,6 +230,11 @@ final class LabelChurnReplayTests: XCTestCase {
     if env["CHURN_PROBE"] == nil {
       PeakOverlay.probe = { p in
         lastProbe = p
+        if let panel = p.words.first(where: { $0.minX == 0 && $0.minY <= 0 }) {
+          let over = p.places.filter { $0.rect != .zero && $0.rect.minX < panel.maxX }.count
+          panelLabels += over
+          if over > 0 { panelLayouts += 1 }
+        }
         if let every = wasteEvery, now - lastWaste >= every {
           lastWaste = now
           tallyWaste(p)
@@ -686,6 +694,12 @@ final class LabelChurnReplayTests: XCTestCase {
               print(String(format: "CHURN WASTE PICTURE %.2f s: ", time) + parts.joined(separator: "; "))
             }
             if let p = lastProbe {
+              // The labels over the left panel, in the room above the picture: the panel is the words' box at the
+              // picture's corner (`PeakLabels.panel`).
+              if let panel = p.words.first(where: { $0.minX == 0 && $0.minY <= 0 }) {
+                let over = p.places.indices.filter { p.places[$0].rect != .zero && p.places[$0].rect.minX < panel.maxX }
+                print(String(format: "CHURN PANEL PICTURE %.2f s: ", time) + over.map { p.names[$0] }.joined(separator: "; "))
+              }
               for i in p.places.indices where p.places[i].rect != .zero && p.places[i].arrowStart != nil {
                 guard let miss = tipMiss(p.tops[i], p.trace) else { continue }
                 let rightmost = p.places.indices.filter { p.places[$0].rect != .zero }.allSatisfy { p.tops[$0].x <= p.tops[i].x }
@@ -772,6 +786,7 @@ final class LabelChurnReplayTests: XCTestCase {
         sideTally = (0, 0)
         lastWaste = -Double.infinity
       }
+      print("CHURN PANEL labels over the left panel \(panelLabels), in \(panelLayouts) layouts")
       print(String(format: "CHURN MOVED AFTER labels moved further from their peaks after the layout %d, %.1f heights in all, the most %.1f; arrows %.0f heights in all", aimMoved, aimFurther, aimMost, arrowHeights))
       (aimMoved, aimFurther, aimMost, arrowHeights) = (0, 0, 0, 0)
       PeakLabels.aimsRefused = 0
