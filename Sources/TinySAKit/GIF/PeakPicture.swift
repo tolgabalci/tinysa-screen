@@ -625,7 +625,8 @@ struct PeakPicture {
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap * scale), trace: trace,
       previous: memory?.previous(for: state) ?? [], previousForms: memory?.previousForms(for: state) ?? [],
       others: others, words: words, around: taken, givingWay: givingWay, tips: tips, numbers: state.peaks.map(\.number),
-      memory: memory, now: state.times.compactMap { $0 }.max())
+      memory: memory, now: state.times.compactMap { $0 }.max(),
+      roomAbove: above > 0)
     let aim = aimed(formed.map(\.place))
     memory?.remember(aim.places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
     memory?.noteLayout(inputs, formed, others: others)

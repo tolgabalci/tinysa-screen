@@ -306,7 +306,7 @@ public enum PeakLabels {
     gap: CGFloat, trace: [CGPoint?] = [], previous: [CGRect?] = [], previousForms: [Form?] = [],
     others: [CGPoint] = [], words: [CGRect] = [], around taken: [Taken] = [],
     givingWay: ((Set<Int>) -> Void)? = nil, settling: Bool = false, tips: [CGPoint?] = [], numbers: [Int] = [],
-    memory: LabelMemory? = nil, now: Date? = nil
+    memory: LabelMemory? = nil, now: Date? = nil, roomAbove: Bool = false
   ) -> [(place: Place, form: Form)] {
     if engine == .m10 {
       let outermost = measured != nil && measuring == 0
@@ -321,7 +321,8 @@ public enum PeakLabels {
       kept.take(solver)
       var again = false
       let (placed, gone) = toTips(
-        tops, tips, within: bounds, gap: gap, trace: trace, words: words, others: others, around: taken
+        tops, tips, within: bounds, gap: gap, trace: trace, words: words, others: others, around: taken,
+        roomAbove: roomAbove
       ) { at in
         if again { solver.take(kept) }
         again = true
@@ -336,7 +337,8 @@ public enum PeakLabels {
       return placed
     }
     let (placed, gone) = toTips(
-      tops, tips, within: bounds, gap: gap, trace: trace, words: words, others: others, around: taken
+      tops, tips, within: bounds, gap: gap, trace: trace, words: words, others: others, around: taken,
+      roomAbove: roomAbove
     ) { at in
       var given = Set<Int>()
       let placed = place(
@@ -358,9 +360,13 @@ public enum PeakLabels {
   /// once to the middles, up to 1.8.0 build 991, 129 arrows of the window's ended between a signal's humps on five raw
   /// captures of RFID inventories with the overflow off; every label laid out to its tip drew more labels smaller (121
   /// to 141), and every relayout taken, too (121 to 151).
+  /// With room above the picture (`roomAbove`), every label with an arrow at a tip off its peak's column is laid out
+  /// again to the tip, not only one whose arrow can't reach it: laid out to the column, a label sat high over a
+  /// neighbour's top while right above the tip was clean ("916 MHz", 2.95 heights up, at a moment of an RFID
+  /// inventory). Without room above, every label laid out so drew more labels smaller (232 to 257 at 1300 points).
   static func toTips(
     _ tops: [CGPoint], _ tips: [CGPoint?], within bounds: CGRect, gap: CGFloat, trace: [CGPoint?], words: [CGRect],
-    others: [CGPoint], around taken: [Taken],
+    others: [CGPoint], around taken: [Taken], roomAbove: Bool = false,
     layOut: ([CGPoint]) -> (placed: [(place: Place, form: Form)], gone: Set<Int>)
   ) -> (placed: [(place: Place, form: Form)], gone: Set<Int>) {
     var laid = layOut(tops)
@@ -379,7 +385,7 @@ public enum PeakLabels {
         others: others, around: staying)
       let short = at.indices.filter { i in
         i < tips.count && i < aim.places.count && tips[i] != nil && aim.places[i].arrowStart != nil
-          && aim.tops[i] != tips[i]
+          && (aim.tops[i] != tips[i] || (roomAbove && tipsWithRoom && at[i] != tips[i]))
       }
       guard !short.isEmpty else { break }
       for i in short { at[i] = tips[i]! }
@@ -392,6 +398,9 @@ public enum PeakLabels {
   /// Whether a label whose arrow can't point at its tip is laid out again to it (`toTips`): off only for a replay's
   /// comparison (LABELS_NO_TIPS).
   nonisolated(unsafe) static var relaysToTips = ProcessInfo.processInfo.environment["LABELS_NO_TIPS"] == nil
+  /// Whether, with room above the picture, every label with an arrow at a tip off its column is laid out again to it
+  /// (`toTips`): off only for a replay's comparison (LABELS_NO_TIPS_ROOM).
+  nonisolated(unsafe) static var tipsWithRoom = ProcessInfo.processInfo.environment["LABELS_NO_TIPS_ROOM"] == nil
 
   /// `place(forms:)` with each label's spots near its peak shared with the layouts it calls (`made`): the labels kept
   /// and laid out together, and laid out again to settle, all go by the same peaks, graph and held line.
@@ -992,12 +1001,14 @@ public enum PeakLabels {
     return [CGRect(x: 0, y: -margin, width: max(0, width), height: CGFloat(graph.bottom) * scale + margin)]
   }
 
-  /// The left edge clear of a word box that reaches the bounds' left side, as the left panel does with the band over it
-  /// (`panel`): where a label flush with the graph's left edge goes, as it did before the band. The bounds' own left
-  /// edge where no box reaches it.
+  /// The left edge clear of the left panel where the band over it takes the bounds past the graph's edge (`panel`, the
+  /// one box from the bounds' left side as tall as most of them): where a label flush with the graph's left edge goes,
+  /// as it did before the band. The bounds' own left edge without it. The analyzer's own words at the graph's left
+  /// edge don't move it: taken too, they moved the second layout's spots with the overflow off.
   static func clearLeft(_ bounds: CGRect, words: [CGRect]) -> CGFloat {
-    words.filter { $0.minX <= bounds.minX + 0.5 && $0.maxX + 1.5 > bounds.minX + 0.5 }.map { $0.maxX + 1.5 }.max()
-      ?? bounds.minX
+    words.filter {
+      $0.height > bounds.height / 2 && $0.minX <= bounds.minX + 0.5 && $0.maxX + 1.5 > bounds.minX + 0.5
+    }.map { $0.maxX + 1.5 }.max() ?? bounds.minX
   }
 
   /// Points kept clear over the left panel's top word by a label in the room above it (`panel`): the owner, "a couple
