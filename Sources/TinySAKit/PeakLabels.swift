@@ -2871,11 +2871,45 @@ public final class LabelMemory: @unchecked Sendable {
   public func previous(for state: PeakHold.State) -> [CGRect?] {
     lock.locked {
       guard since == state.since, graph == state.graph else { return Array(repeating: nil, count: state.peaks.count) }
-      return state.peaks.map { peak in
-        guard let was = places[peak.number], abs(was.column - peak.column) <= Self.near(state) else { return nil }
-        return was.rect
+      let from = sources(for: state)
+      return state.peaks.indices.map { k in from[k].flatMap { places[$0]?.rect } }
+    }
+  }
+
+  /// Whether a remembered spot follows the column it was at when the hold moves a number onto a top whose own number
+  /// went (`sources`): off only to compare layouts.
+  nonisolated(unsafe) public static var byColumn = ProcessInfo.processInfo.environment["LABELS_BY_NUMBER"] == nil
+
+  /// The number whose place each of `state`'s peaks takes: its own, while it's where it was within a few columns
+  /// (`near`). When two tops merge, the hold keeps the older number and moves it onto the other's column, and that
+  /// top's own number goes (`PeakHold.numbersKept`). The label then took the spot of the top that went, while the
+  /// top that went had a spot right at its column: 923 MHz took 924's spot at the top, its arrow running across
+  /// 924's, which came back a second later with no room left above (raw-929-kept at 1300 points, 172.9 s). So a peak
+  /// that moved takes the place of a number gone that was nearer its column, as that place was laid out for it.
+  private func sources(for state: PeakHold.State) -> [Int?] {
+    let near = Self.near(state)
+    var from: [Int?] = state.peaks.map { peak in
+      guard let was = places[peak.number], abs(was.column - peak.column) <= near else { return nil }
+      return peak.number
+    }
+    guard Self.byColumn else { return from }
+    let numbers = Set(state.peaks.map(\.number))
+    var claimed = Set<Int>()
+    for (k, peak) in state.peaks.enumerated() {
+      guard let own = from[k], let was = places[own] else { continue }
+      let moved = abs(was.column - peak.column)
+      guard moved > 0 else { continue }
+      let gone = places.filter { number, place in
+        !numbers.contains(number) && !claimed.contains(number) && abs(place.column - peak.column) < moved
+      }
+      if let nearest = gone.min(by: {
+        (abs($0.value.column - peak.column), $0.key) < (abs($1.value.column - peak.column), $1.key)
+      }) {
+        from[k] = nearest.key
+        claimed.insert(nearest.key)
       }
     }
+    return from
   }
 
   /// Where the labels went, those clear of the others, and in what form (`forms`, when they have forms).
@@ -2934,10 +2968,8 @@ public final class LabelMemory: @unchecked Sendable {
   public func previousForms(for state: PeakHold.State) -> [PeakLabels.Form?] {
     lock.locked {
       guard since == state.since, graph == state.graph else { return Array(repeating: nil, count: state.peaks.count) }
-      return state.peaks.map { peak in
-        guard let was = forms[peak.number], abs(was.column - peak.column) <= Self.near(state) else { return nil }
-        return was.form
-      }
+      let from = sources(for: state)
+      return state.peaks.indices.map { k in from[k].flatMap { forms[$0]?.form } }
     }
   }
 }
