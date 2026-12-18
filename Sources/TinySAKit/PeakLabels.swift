@@ -966,10 +966,16 @@ public enum PeakLabels {
   /// analyzer's range: the room above is the app's own drawing.
   /// With room above the picture, its whole width is the labels' there, over the left panel too (the owner: "the space
   /// above the labels is perfectly viable"): the panel itself stays the analyzer's, with a margin over it (`panel`).
-  public static func bounds(_ graph: Graph, scale: CGFloat, above: CGFloat = 0) -> CGRect {
+  /// `step`: the layout's search step (`steps`, its gap), so the band's left edge is on the columns the search took
+  /// without it: those it searched stay as they were, and the band adds columns over the panel. From the picture's
+  /// edge, the band moved every column a search tried: at 1300 points wide with room above, labels in the reverse of
+  /// their peaks' order rose from 330 pairs to 549 over five inventories, and 463 with the columns kept.
+  public static func bounds(_ graph: Graph, scale: CGFloat, above: CGFloat = 0, step: CGFloat = 0) -> CGRect {
     let inset = CGFloat(panelClearance)
     let top = above > 0 ? -above : CGFloat(graph.top) * scale
-    let left = above > 0 && panelBand ? 0 : (CGFloat(graph.left) + inset) * scale
+    let graphLeft = (CGFloat(graph.left) + inset) * scale
+    let left =
+      above > 0 && panelBand ? (step > 0 ? graphLeft.truncatingRemainder(dividingBy: max(2, step)) : 0) : graphLeft
     return CGRect(x: left, y: top, width: CGFloat(graph.right) * scale - left, height: CGFloat(graph.bottom) * scale - top)
   }
 
@@ -979,11 +985,19 @@ public enum PeakLabels {
   public static func panel(_ graph: Graph, scale: CGFloat, above: CGFloat = 0) -> [CGRect] {
     guard above > 0, panelBand else { return [] }
     let margin = min(panelMargin, above)
-    return [
-      CGRect(
-        x: 0, y: -margin, width: (CGFloat(graph.left) + CGFloat(panelClearance)) * scale,
-        height: CGFloat(graph.bottom) * scale + margin)
-    ]
+    // Short of where the bounds began without the band by more than the pixel the words keep clear (`spot`): a label
+    // flush with that edge, as one right above a peak at the graph's left end is, stays where it was. Ending at it,
+    // the panel refused such a spot and the label went higher with an arrow, with the labels after it pushed on.
+    let width = (CGFloat(graph.left) + CGFloat(panelClearance)) * scale - 1.5
+    return [CGRect(x: 0, y: -margin, width: max(0, width), height: CGFloat(graph.bottom) * scale + margin)]
+  }
+
+  /// The left edge clear of a word box that reaches the bounds' left side, as the left panel does with the band over it
+  /// (`panel`): where a label flush with the graph's left edge goes, as it did before the band. The bounds' own left
+  /// edge where no box reaches it.
+  static func clearLeft(_ bounds: CGRect, words: [CGRect]) -> CGFloat {
+    words.filter { $0.minX <= bounds.minX + 0.5 && $0.maxX + 1.5 > bounds.minX + 0.5 }.map { $0.maxX + 1.5 }.max()
+      ?? bounds.minX
   }
 
   /// Points kept clear over the left panel's top word by a label in the room above it (`panel`): the owner, "a couple
@@ -1826,7 +1840,7 @@ public enum PeakLabels {
       let width = across.reduce(CGFloat(0)) { $0 + sizes[$1].width } + CGFloat(across.count - 1) * spacing
       guard width <= bounds.width, let height = across.map({ sizes[$0].height }).max() else { return }
       let middle = across.reduce(CGFloat(0)) { $0 + tops[$1].x } / CGFloat(across.count)
-      let left = min(max(middle - width / 2, bounds.minX), bounds.maxX - width)
+      let left = min(max(middle - width / 2, PeakLabels.clearLeft(bounds, words: line.words)), bounds.maxX - width)
       let highest = across.map { tops[$0].y }.min() ?? 0
       let lowest = across.map { tops[$0].y }.max() ?? 0
       var rows: [CGFloat] = []
@@ -1893,6 +1907,9 @@ public enum PeakLabels {
       guard let height = across.map({ sizes[$0].height }).max() else { return false }
       let step = height + spacing
       let tierCount = min(Self.tiersAtMost, across.count)
+      // Each label's spot right over its peak goes no further left than the graph's edge, as before the band over the
+      // left panel (`clearLeft`): its shifts reach over the panel where the band is.
+      let flushLeft = PeakLabels.clearLeft(bounds, words: line.words)
       let highest = across.map { tops[$0].y }.min() ?? 0
       let lowest = across.map { tops[$0].y }.max() ?? 0
       // Where the first tier's top may be: from right by the peaks outward, below and above, each a quarter of a
@@ -1986,7 +2003,7 @@ public enum PeakLabels {
         beam.append(Partial())
         for (a, i) in across.enumerated() {
           let size = sizes[i]
-          let ideal = min(max(tops[i].x - size.width / 2, bounds.minX), bounds.maxX - size.width)
+          let ideal = min(max(tops[i].x - size.width / 2, flushLeft), bounds.maxX - size.width)
           let shifts = shiftsOf[a]
           next.removeAll(keepingCapacity: true)
           cheapest.removeAll(keepingCapacity: true)
@@ -2179,7 +2196,10 @@ public enum PeakLabels {
       centres.append(top.x + CGFloat(k) * stepX)
       centres.append(top.x - CGFloat(k) * stepX)
     }
-    for edge in [bounds.minX + width / 2, bounds.maxX - width / 2] where abs(edge - top.x) <= width * 1.6 {
+    // Flush with the graph's left edge too where the band over the left panel takes the bounds past it.
+    let flush = clearLeft(bounds, words: line.words)
+    let edges = [bounds.minX + width / 2, bounds.maxX - width / 2] + (flush > bounds.minX + 0.5 ? [flush + width / 2] : [])
+    for edge in edges where abs(edge - top.x) <= width * 1.6 {
       centres.append(edge)
     }
     // Shifted as far as it goes with its peak still right under it, and to the middle between its peak and a

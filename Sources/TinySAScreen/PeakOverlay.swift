@@ -1014,7 +1014,7 @@ final class PeakOverlay {
       peak.tip.map { CGPoint(x: (CGFloat($0) + 0.5) * scale, y: (CGFloat(peak.row) + 0.5) * scale) }
     }
     // Inside the graph, a few pixels clear of the left panel's words, and the window's room above the picture.
-    let graph = PeakLabels.bounds(state.graph, scale: scale, above: above)
+    let graph = PeakLabels.bounds(state.graph, scale: scale, above: above, step: CGFloat(gap) * scale)
     let analyzerWords = state.words.map {
       CGRect(x: CGFloat($0.x) * scale, y: CGFloat($0.y) * scale, width: CGFloat($0.width) * scale,
         height: CGFloat($0.height) * scale)
@@ -1093,7 +1093,7 @@ final class PeakOverlay {
             continue
           }
           last = room
-          let roomier = PeakLabels.bounds(state.graph, scale: scale, above: room)
+          let roomier = PeakLabels.bounds(state.graph, scale: scale, above: room, step: g)
           let placed = PeakLabels.place(
             forms: sizes, forms, at: tops, order: order, within: roomier, gap: g, trace: trace, previous: previous,
             previousForms: memory.previousForms(for: state), others: others,

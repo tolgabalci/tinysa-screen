@@ -598,7 +598,7 @@ struct PeakPicture {
     _ sizes: [[CGSize]], _ forms: [PeakLabels.Form], for state: PeakHold.State, gap: Int, memory: LabelMemory?,
     taken: [PeakLabels.Taken] = [], givingWay: ((Set<Int>) -> Void)? = nil
   ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form]) {
-    let (tops, graph, words, trace, others) = labelSurroundings(state)
+    let (tops, graph, words, trace, others) = labelSurroundings(state, gap: gap)
     let order = state.peaks.indices.sorted {
       (state.peaks[$0].time ?? .distantPast, state.peaks[$0].number)
         < (state.peaks[$1].time ?? .distantPast, state.peaks[$1].number)
@@ -635,7 +635,7 @@ struct PeakPicture {
   /// What the labels are placed among, in the picture's pixels: the peaks' tops, the graph they stay inside (a few
   /// pixels clear of the left panel's words, whose lines run up to the graph), the tinySA's own words on it, the held
   /// line (which labels keep off where they can) and the line's tops without a label.
-  func labelSurroundings(_ state: PeakHold.State) -> (
+  func labelSurroundings(_ state: PeakHold.State, gap: Int = PeakLabels.labelGap) -> (
     tops: [CGPoint], bounds: CGRect, words: [CGRect], trace: [CGPoint?], others: [CGPoint]
   ) {
     func point(_ column: Int, _ row: Int) -> CGPoint {
@@ -643,7 +643,7 @@ struct PeakPicture {
       return CGPoint(x: p.x, y: p.y)
     }
     // The graph, and the room above the screen where there's some.
-    let bounds = PeakLabels.bounds(state.graph, scale: CGFloat(scale), above: CGFloat(above))
+    let bounds = PeakLabels.bounds(state.graph, scale: CGFloat(scale), above: CGFloat(above), step: CGFloat(gap * scale))
       .offsetBy(dx: 0, dy: CGFloat(above))
     let words = state.words.map {
       CGRect(x: $0.x * scale, y: $0.y * scale + above, width: $0.width * scale, height: $0.height * scale)
