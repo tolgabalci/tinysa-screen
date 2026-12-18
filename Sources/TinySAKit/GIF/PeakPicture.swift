@@ -634,6 +634,7 @@ struct PeakPicture {
       return (aim.tops, notBack(aim.places, aimedTops: aim.tops, reused: true), again.map(\.form))
     }
     var gone = Set<Int>()
+    memory?.markSolver(0)
     var formed = PeakLabels.place(
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap * scale), trace: trace,
       previous: previous, previousForms: memory?.previousForms(for: state) ?? [],

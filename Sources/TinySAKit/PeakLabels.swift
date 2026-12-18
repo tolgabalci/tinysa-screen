@@ -1104,11 +1104,16 @@ public enum PeakLabels {
     }
     guard !loose.isEmpty else { return nil }
     var gone = Set<Int>()
+    // The second layout's memory: the trial from where the layout before it began (marked 0 by the caller), and put back
+    // where it isn't taken.
+    memory.markSolver(1)
+    memory.restoreSolver(0)
     let fresh = place(
       forms: sizes, forms, at: tops, order: order, within: bounds, gap: gap, trace: trace,
       previous: previous.indices.map { loose.contains($0) ? nil : previous[$0] },
       previousForms: previousForms.indices.map { loose.contains($0) ? nil : previousForms[$0] }, others: others,
-      words: words, around: taken, givingWay: { gone = $0 }, tips: tips, roomAbove: true)
+      words: words, around: taken, givingWay: { gone = $0 }, tips: tips, numbers: numbers, memory: memory, now: moment,
+      roomAbove: true)
     let moved = formed.indices.filter { i in
       guard i < fresh.count, i < numbers.count else { return false }
       let (was, now) = (formed[i].place.rect, fresh[i].place.rect)
@@ -1118,7 +1123,10 @@ public enum PeakLabels {
       guard let left = memory.crowdLeft(numbers[i], at: moment, within: crowdHold) else { return false }
       return hypot(fresh[i].place.rect.midX - left.midX, fresh[i].place.rect.midY - left.midY) <= left.height / 2
     }
-    guard !back, clearlyNearer(fresh, than: formed, tops: tops, whole: forms.first ?? .full) else { return nil }
+    guard !back, clearlyNearer(fresh, than: formed, tops: tops, whole: forms.first ?? .full) else {
+      memory.restoreSolver(1)
+      return nil
+    }
     memory.noteCrowd(moved.map { (numbers[$0], formed[$0].place.rect) }, at: moment)
     return (fresh, gone)
   }
