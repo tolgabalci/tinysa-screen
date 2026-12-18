@@ -140,11 +140,27 @@ public struct LiveReply: Equatable, Sendable {
   private var text = ""
   /// The lines sent, one or more.
   private let lines: [String]
+  /// The text taken so far as bytes, and what's been found in it: the echo with "\r\n" and with "\n" alone (where
+  /// each begins), how far each was looked for, and how far the prompt was looked for after `promptFrom`. Each piece
+  /// is looked through once, with a few bytes before it for an echo or a prompt cut in two: looked for again in the
+  /// whole text as each piece came, a program's `data` read, hundreds of lines a sweep, took 1.5% of a core (1.8.0).
+  private var bytes: [UInt8] = []
+  private let echoes: (crlf: [UInt8], lf: [UInt8])
+  private var echoAt: (crlf: Int?, lf: Int?) = (nil, nil)
+  private var echoLooked = 0
+  private var promptFrom = -1
+  private var promptLooked = 0
+  private static let prompt = Array("ch> ".utf8)
 
   public init(command: String, echoOptional: Bool = false) {
     self.command = command
     self.echoOptional = echoOptional
     lines = command.components(separatedBy: "\r")
+    echoes = (Array((command + "\r\n").utf8), Array((command + "\n").utf8))
+  }
+
+  public static func == (a: LiveReply, b: LiveReply) -> Bool {
+    a.command == b.command && a.echoOptional == b.echoOptional && a.text == b.text
   }
 
   /// The text taken so far (for a log, when the reply never came whole).
@@ -156,17 +172,40 @@ public struct LiveReply: Equatable, Sendable {
   public mutating func add(_ piece: String) -> String? {
     text += piece
     if lines.count > 1 { return together() }
-    if let echo = text.range(of: command + "\r\n") ?? text.range(of: command + "\n") {
-      guard let prompt = text.range(of: "ch> ", range: echo.upperBound..<text.endIndex) else { return nil }
-      return Self.clean(text[echo.upperBound..<prompt.lowerBound])
-    }
-    guard echoOptional, let prompt = text.range(of: "ch> ") else { return nil }
-    var reply = text[..<prompt.lowerBound]
-    let echo = command + "\r\n"
-    if let got = (1..<echo.count).reversed().first(where: { reply.hasPrefix(echo.prefix($0)) }) {
+    bytes += piece.utf8
+    // The echo, with "\r\n" if it came so anywhere, else with "\n" (each its first).
+    if echoAt.crlf == nil { echoAt.crlf = Self.find(echoes.crlf, in: bytes, from: echoLooked - echoes.crlf.count) }
+    if echoAt.lf == nil { echoAt.lf = Self.find(echoes.lf, in: bytes, from: echoLooked - echoes.lf.count) }
+    echoLooked = bytes.count
+    // The prompt after the echo, or anywhere when there's none.
+    let echo = echoAt.crlf.map { $0 + echoes.crlf.count } ?? echoAt.lf.map { $0 + echoes.lf.count }
+    guard echo != nil || echoOptional else { return nil }
+    let from = echo ?? 0
+    let after = promptFrom == from ? max(from, promptLooked - Self.prompt.count) : from
+    (promptFrom, promptLooked) = (from, bytes.count)
+    guard let prompt = Self.find(Self.prompt, in: bytes, from: after) else { return nil }
+    if let echo { return Self.clean(bytes[echo..<prompt]) }
+    var reply = bytes[..<prompt]
+    // What of the echo's first characters got through, left out.
+    if let got = (1..<echoes.crlf.count).reversed().first(where: { reply.starts(with: echoes.crlf.prefix($0)) }) {
       reply = reply.dropFirst(got)
     }
     return Self.clean(reply)
+  }
+
+  /// Where `pattern` first is in `bytes`, from `from` on.
+  private static func find(_ pattern: [UInt8], in bytes: [UInt8], from: Int) -> Int? {
+    guard let first = pattern.first, bytes.count >= pattern.count else { return nil }
+    var i = max(from, 0)
+    while i <= bytes.count - pattern.count {
+      if bytes[i] == first, bytes[i..<i + pattern.count].elementsEqual(pattern) { return i }
+      i += 1
+    }
+    return nil
+  }
+
+  private static func clean(_ bytes: ArraySlice<UInt8>) -> String {
+    clean(Substring(String(decoding: bytes, as: UTF8.self)))
   }
 
   private static func clean(_ text: Substring) -> String {
