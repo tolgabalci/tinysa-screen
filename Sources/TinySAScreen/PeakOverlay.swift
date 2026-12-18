@@ -1047,6 +1047,18 @@ final class PeakOverlay {
           whole: forms.first ?? .full
         ).map { state.peaks[$0].number })
     }
+    // With room above the picture, a label doesn't go back onto a spot it left a moment ago while where it is now is
+    // still clean (`PeakLabels.notBack`), on either path a layout takes. The moves are noted for the next.
+    let moment = state.times.compactMap { $0 }.max() ?? Date()
+    func notBack(_ places: [PeakLabels.Place], aimedTops: [CGPoint], around: [PeakLabels.Taken]) -> [PeakLabels.Place] {
+      guard above > 0, PeakLabels.notBackOn else { return places }
+      let left = state.peaks.map { memory.leftSpot($0.number, at: moment, within: PeakLabels.notBackSeconds) }
+      let kept = PeakLabels.notBack(
+        places, previous: previous, left: left, tops: aimedTops, within: graph, gap: CGFloat(gap) * scale,
+        trace: trace, words: words, others: others, taken: around)
+      memory.noteMoves(numbers: state.peaks.map(\.number), before: previous, after: kept.map(\.rect), at: moment)
+      return kept
+    }
     if let again = memory.reused(inputs, others: others) {
       let settled = PeakLabels.homed(
         again.map(\.place), tops: tops, within: graph, gap: CGFloat(gap) * scale, trace: trace, words: words,
@@ -1054,16 +1066,56 @@ final class PeakOverlay {
       let aim = PeakLabels.aimed(
         settled, tops: tops, tips: tips, within: graph, gap: CGFloat(gap) * scale, trace: trace, words: words,
         others: others, around: taken)
-      return ((aim.tops, aim.places, again.map(\.form), []), [], [:], [:], nil, pressed(again), 0)
+      let places = notBack(aim.places, aimedTops: aim.tops, around: taken)
+      return ((aim.tops, places, again.map(\.form), []), [], [:], [:], nil, pressed(again), 0)
     }
     let why = memory.miss(inputs, others: others)
     let fresh = Set(state.peaks.indices.filter { $0 >= previous.count || previous[$0] == nil }.map { state.peaks[$0].number })
-    let formed = PeakLabels.place(
+    memory.markSolver(0)
+    var formed = PeakLabels.place(
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
       previous: previous, previousForms: memory.previousForms(for: state), others: others,
       words: words, around: taken, givingWay: { gone = $0 }, tips: tips, numbers: state.peaks.map(\.number),
       memory: memory, now: state.times.compactMap { $0 }.max(),
       roomAbove: above > 0)
+    // With room above the picture, a label over 2 heights from its peak and its neighbours laid out afresh, the rest
+    // where they are, and taken where it's clearly nearer (`PeakLabels.loosened`, `clearlyNearer`). A label moved so a
+    // moment ago stays out of the next one, and never goes back onto the spot it left for it.
+    if above > 0, PeakLabels.crowdLayouts, previous.contains(where: { $0 != nil }) {
+      let hold = PeakLabels.crowdHold
+      let loose = PeakLabels.loosened(formed, tops: tops).filter {
+        memory.crowdLeft(state.peaks[$0].number, at: moment, within: hold) == nil
+      }
+      if !loose.isEmpty {
+        let keptForms = memory.previousForms(for: state)
+        var goneFresh = Set<Int>()
+        // The second layout's memory: the trial from where the layout before it began, and put back where it isn't taken.
+        memory.markSolver(1)
+        memory.restoreSolver(0)
+        let fresh = PeakLabels.place(
+          forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
+          previous: previous.indices.map { loose.contains($0) ? nil : previous[$0] },
+          previousForms: keptForms.indices.map { loose.contains($0) ? nil : keptForms[$0] }, others: others,
+          words: words, around: taken, givingWay: { goneFresh = $0 }, tips: tips, numbers: state.peaks.map(\.number),
+          memory: memory, now: state.times.compactMap { $0 }.max(), roomAbove: true)
+        let moved = formed.indices.filter { i in
+          guard i < fresh.count, i < state.peaks.count else { return false }
+          let (was, now) = (formed[i].place.rect, fresh[i].place.rect)
+          return was != .zero && now != .zero && hypot(now.midX - was.midX, now.midY - was.midY) > was.height / 2
+        }
+        let back = moved.contains { i in
+          guard let left = memory.crowdLeft(state.peaks[i].number, at: moment, within: hold) else { return false }
+          return hypot(fresh[i].place.rect.midX - left.midX, fresh[i].place.rect.midY - left.midY) <= left.height / 2
+        }
+        if !back, PeakLabels.clearlyNearer(fresh, than: formed, tops: tops, whole: forms.first ?? .full) {
+          memory.noteCrowd(moved.map { (state.peaks[$0].number, formed[$0].place.rect) }, at: moment)
+          formed = fresh
+          gone = goneFresh
+        } else {
+          memory.restoreSolver(1)
+        }
+      }
+    }
     let staying = taken.indices.filter { !gone.contains($0) }.map { taken[$0] }
     // Labels right above their peaks where that's free (`PeakLabels.homed`), then arrows at real tips.
     let settled = PeakLabels.homed(
@@ -1072,7 +1124,8 @@ final class PeakOverlay {
     let aim = PeakLabels.aimed(
       settled, tops: tops, tips: tips, within: graph, gap: CGFloat(gap) * scale, trace: trace, words: words,
       others: others, around: taken.indices.filter { !gone.contains($0) }.map { taken[$0] })
-    let places = aim.places
+    let places = notBack(
+      aim.places, aimedTops: aim.tops, around: taken.indices.filter { !gone.contains($0) }.map { taken[$0] })
     let aimedTops = aim.tops
     // How many steps more of room above the picture would spare the labels the most (`LabelRoom.stepsWanted`): laid
     // out again with each further step's room, as the window would lay them out once it's made, every step, since the

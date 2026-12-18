@@ -1020,8 +1020,76 @@ public enum PeakLabels {
   /// Whether labels may go over the left panel at all (LABELS_NO_PANEL_BAND turns it off, a comparison's switch).
   nonisolated(unsafe) public static var panelBand = ProcessInfo.processInfo.environment["LABELS_NO_PANEL_BAND"] == nil
 
+  /// Whether, with room above the picture, a crowd around a label far from its peak is laid out afresh, and taken where
+  /// it's clearly nearer (`loosened`, `clearlyNearer`): off only for a replay's comparison (LABELS_NO_CROWD).
+  nonisolated(unsafe) public static var crowdLayouts = ProcessInfo.processInfo.environment["LABELS_NO_CROWD"] == nil
+  /// How much nearer a crowd's fresh layout must be: this share of the layout's distance, and this many heights at
+  /// least.
+  static let crowdShare: CGFloat = 0.15
+  static let crowdMinimum: CGFloat = 1.5
+  /// Seconds a label a crowd's layout moved stays out of the next ones, its old spot barred to them.
+  public static let crowdHold: TimeInterval = 5
+
+  /// A layout's distance from its peaks, in labels' heights, with 2 more for each label below its peak and 20 for one
+  /// not placed; and how many are smaller than `whole` and below their peaks.
+  static func farness(
+    _ placed: [(place: Place, form: Form)], tops: [CGPoint], whole: Form
+  ) -> (heights: CGFloat, smaller: Int, below: Int) {
+    var (heights, smaller, below) = (CGFloat(0), 0, 0)
+    for (i, label) in placed.enumerated() where i < tops.count {
+      let rect = label.place.rect
+      guard rect != .zero else {
+        heights += 20
+        continue
+      }
+      heights += reach(rect, to: tops[i]) / max(1, rect.height)
+      if rect.minY >= tops[i].y - 0.5 {
+        below += 1
+        heights += 2
+      }
+      if label.form != whole { smaller += 1 }
+    }
+    return (heights, smaller, below)
+  }
+
+  /// Whether a crowd's fresh layout is clearly nearer its peaks than the one kept: no more labels smaller or below
+  /// their peaks, and `crowdShare` of the distance nearer, `crowdMinimum` heights at least.
+  public static func clearlyNearer(
+    _ fresh: [(place: Place, form: Form)], than kept: [(place: Place, form: Form)], tops: [CGPoint], whole: Form
+  ) -> Bool {
+    let f = farness(fresh, tops: tops, whole: whole)
+    let k = farness(kept, tops: tops, whole: whole)
+    guard f.smaller <= k.smaller, f.below <= k.below else { return false }
+    return f.heights <= k.heights - max(crowdMinimum, crowdShare * k.heights)
+  }
+
+  /// The labels a crowd's fresh layout lays out again: each over 2 heights from its peak, and every label whose peak is
+  /// within a width and a half of its peak, or whose box is over its peak's column. A label alone with no clean spot
+  /// nearer stays where it is however far (`nearWhereFree` looks for one with the others where they are), and the
+  /// owner asked for the neighbours to make room: "903, 904 and 905 can all be lower if they use the space to the
+  /// left". Empty where no label is that far.
+  public static func loosened(_ placed: [(place: Place, form: Form)], tops: [CGPoint]) -> Set<Int> {
+    var loose = Set<Int>()
+    let n = min(placed.count, tops.count)
+    for i in 0..<n where placed[i].place.rect != .zero {
+      let rect = placed[i].place.rect
+      guard reach(rect, to: tops[i]) > 2 * rect.height else { continue }
+      loose.insert(i)
+      for j in 0..<n where j != i && placed[j].place.rect != .zero {
+        let other = placed[j].place.rect
+        if abs(tops[j].x - tops[i].x) <= 1.5 * rect.width
+          || (other.minX - rect.width / 2 <= tops[i].x && tops[i].x <= other.maxX + rect.width / 2
+            && other.maxY <= tops[i].y)
+        {
+          loose.insert(j)
+        }
+      }
+    }
+    return loose
+  }
+
   /// How far a label at `rect` is from its peak's `top`: from the box's nearest point.
-  static func reach(_ rect: CGRect, to top: CGPoint) -> CGFloat {
+  public static func reach(_ rect: CGRect, to top: CGPoint) -> CGFloat {
     hypot(max(rect.minX - top.x, 0, top.x - rect.maxX), max(rect.minY - top.y, 0, top.y - rect.maxY))
   }
 
@@ -2573,6 +2641,42 @@ public enum PeakLabels {
   /// Every hard rule a label's box at `rect` breaks, by name, the others where they are: the analyzer's words, a top,
   /// a label or its arrow (by `names`), a label leaving or its peak in the held line, the graph's edge. The flight
   /// recorder says these for the spots near a peak a label didn't take, and the labels replay's LABELS_PROBE.
+  /// Whether a label never goes back onto a spot it left a moment ago while where it is now is still clean
+  /// (`notBack`): off only for a replay's comparison (LABELS_NO_NOT_BACK).
+  nonisolated(unsafe) public static var notBackOn = ProcessInfo.processInfo.environment["LABELS_NO_NOT_BACK"] == nil
+  /// Seconds within which a label doesn't go back onto a spot it left (`notBack`), and how near, in its heights, a spot
+  /// counts as that one.
+  public static let notBackSeconds: TimeInterval = 5
+  static let notBackReach: CGFloat = 1.5
+
+  /// `places` with each label that would go back onto the spot it left a moment ago (`left`, by label) kept where it
+  /// was (`previous`) instead, where that's still clean by every rule (`refusals`) with the others as now: the owner,
+  /// "nothing goes out and back". A label whose spot broke still goes, and one coming nearer into a spot that opened
+  /// still comes, so only a move back from a clean spot is held.
+  public static func notBack(
+    _ places: [Place], previous: [CGRect?], left: [CGRect?], tops: [CGPoint], within bounds: CGRect, gap: CGFloat,
+    trace: [CGPoint?], words: [CGRect], others: [CGPoint], taken: [Taken]
+  ) -> [Place] {
+    var places = places
+    let line = Line(trace, within: bounds, words: words)
+    let names = places.indices.map { "#\($0)" }
+    func apart(_ a: CGRect, _ b: CGRect) -> CGFloat { hypot(a.midX - b.midX, a.midY - b.midY) }
+    for k in places.indices where k < previous.count && k < left.count && k < tops.count {
+      guard let was = previous[k], was != .zero, let gone = left[k], places[k].rect != .zero else { continue }
+      let now = places[k].rect
+      guard apart(now, gone) <= now.height * notBackReach, apart(now, was) > now.height / 2 else { continue }
+      guard
+        refusals(
+          k, rect: was, tops: tops, places: places, names: names, taken: taken, within: bounds, words: words,
+          trace: trace, others: others, gap: gap
+        ).isEmpty,
+        let spot = spot(was, for: k, tops: tops, within: bounds, gap: gap, line: line, others: others)
+      else { continue }
+      places[k] = Place(rect: was, arrowStart: spot.start)
+    }
+    return places
+  }
+
   public static func refusals(
     _ i: Int, rect: CGRect, tops: [CGPoint], places: [Place], names: [String], taken: [Taken], within bounds: CGRect,
     words: [CGRect], trace: [CGPoint?], others: [CGPoint], gap: CGFloat
@@ -2878,8 +2982,68 @@ public final class LabelMemory: @unchecked Sendable {
   private var lastStanding: [Int8] = []
   /// What the second layout (`LabelSolver`) keeps between layouts.
   let solver = LabelSolver()
+  /// The second layout's memory as it was at a mark (`markSolver`), to put back (`restoreSolver`): a crowd's trial layout
+  /// starts from it as the layout before it did, and leaves nothing behind where it isn't taken.
+  private var solverMarks: [Int: LabelSolver] = [:]
+  /// Each label's spot before its last move, by number, and when it moved (`PeakLabels.notBack`).
+  private var leftSpots: [Int: (left: CGRect, at: Date)] = [:]
+  /// Labels a crowd's fresh layout moved, by number: the spot each left and when.
+  private var crowdMoved: [Int: (left: CGRect, at: Date)] = [:]
 
   public init() {}
+
+  /// Keeps the second layout's memory as it is now under `mark` (only with the second layout on).
+  public func markSolver(_ mark: Int) {
+    guard PeakLabels.engine == .m10 else { return }
+    let copy = LabelSolver()
+    copy.take(solver)
+    solverMarks[mark] = copy
+  }
+
+  /// Puts back the second layout's memory kept under `mark` (`markSolver`).
+  public func restoreSolver(_ mark: Int) {
+    guard PeakLabels.engine == .m10, let copy = solverMarks[mark] else { return }
+    solver.take(copy)
+  }
+
+  /// Notes the moves of the labels from `before` to `after` (by number, over half a height) at `time`.
+  public func noteMoves(numbers: [Int], before: [CGRect?], after: [CGRect], at time: Date) {
+    lock.lock()
+    defer { lock.unlock() }
+    leftSpots = leftSpots.filter { time.timeIntervalSince($0.value.at) < 60 && $0.value.at <= time }
+    for k in numbers.indices where k < before.count && k < after.count {
+      guard let was = before[k], was != .zero, after[k] != .zero else { continue }
+      if hypot(was.midX - after[k].midX, was.midY - after[k].midY) > was.height / 2 {
+        leftSpots[numbers[k]] = (was, time)
+      }
+    }
+  }
+
+  /// The spot label `number` left within `seconds` of `time`, if it moved then.
+  public func leftSpot(_ number: Int, at time: Date, within seconds: TimeInterval) -> CGRect? {
+    lock.lock()
+    defer { lock.unlock() }
+    guard let left = leftSpots[number], left.at <= time, time.timeIntervalSince(left.at) < seconds else { return nil }
+    return left.left
+  }
+
+  /// Notes the labels a crowd's fresh layout moved (`PeakLabels.loosened`), by number, with the spots they left.
+  public func noteCrowd(_ moved: [(number: Int, left: CGRect)], at time: Date) {
+    lock.lock()
+    defer { lock.unlock() }
+    crowdMoved = crowdMoved.filter { time.timeIntervalSince($0.value.at) < 30 && $0.value.at <= time }
+    for (number, left) in moved { crowdMoved[number] = (left, time) }
+  }
+
+  /// The spot label `number` left for a crowd's fresh layout within `seconds` of `time`, if it did.
+  public func crowdLeft(_ number: Int, at time: Date, within seconds: TimeInterval) -> CGRect? {
+    lock.lock()
+    defer { lock.unlock() }
+    guard let moved = crowdMoved[number], time.timeIntervalSince(moved.at) < seconds, moved.at <= time else {
+      return nil
+    }
+    return moved.left
+  }
 
   /// What decides where labels go: the peaks' tops and numbers, the labels' sizes in each form, the graph, the
   /// analyzer's words and the labels leaving. The held line under them only prices a spot, and moves a little at almost
