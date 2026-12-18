@@ -359,7 +359,17 @@ final class LabelChurnReplayTests: XCTestCase {
                 if side(si, ti, sj) * side(si, ti, tj) < 0 && side(sj, tj, si) * side(sj, tj, ti) < 0 { crossedPairs += 1; continue }
               }
               let (boxes, peaks) = (a.midX - b.midX, ti.x - tj.x)
-              if abs(boxes) > p.gap && abs(peaks) > p.gap && (boxes > 0) != (peaks > 0) { reversedPairs += 1 }
+              if abs(boxes) > p.gap && abs(peaks) > p.gap && (boxes > 0) != (peaks > 0) {
+                reversedPairs += 1
+                // CHURN_REVERSED: each pair in reversed order, with where both are.
+                if env["CHURN_REVERSED"] != nil {
+                  func at(_ k: Int) -> String {
+                    let r = p.places[k].rect
+                    return String(format: "%@ box %.0f,%.0f-%.0f,%.0f peak %.0f,%.0f%@", p.names[k], r.minX, r.minY, r.maxX, r.maxY, p.tops[k].x, p.tops[k].y, p.places[k].arrowStart == nil ? " no arrow" : "")
+                  }
+                  print(String(format: "CHURN REVERSED %.2f s: ", now) + at(i) + "; " + at(j))
+                }
+              }
             }
             if middle {
               aimTally[rightmost ? 0 : 1].middle += 1
