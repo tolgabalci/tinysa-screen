@@ -684,7 +684,17 @@ final class LabelSolver: @unchecked Sendable {
     let g = field.ground
     let numbers = field.input.numbers
     let takenRects = field.input.taken.map(\.rect)
-    for i in field.order {
+    // With room above the picture, a second round for the labels still far after the first, with the zones of those far
+    // labels released: one that looked and found nothing nearer can't use its room, so it holds none (raw-room-crowd at
+    // 133.98 s: 918 MHz, 3.0 heights up, held its zone against 916, 2.95 up, and came no nearer itself).
+    var stuck = Set<Int>()
+    var released = Set<Int>()
+    for round in 0..<(Self.secondRound && Self.fix1 && g.belowLast > 0 ? 2 : 1) {
+    if round == 1 {
+      guard !stuck.isEmpty else { break }
+      released = stuck
+    }
+    for i in field.order where round == 0 || stuck.contains(i) {
       guard let c = s.placed[i] else { continue }
       let (w, h) = (c.box.w, c.box.h)
       let (tx, ty) = (g.tx[i], g.ty[i])
@@ -707,7 +717,7 @@ final class LabelSolver: @unchecked Sendable {
       let region = Box(
         x0: tx - 2 * h - w - g.margin, y0: ty - 3 * h - g.margin, x1: tx + 2 * h + w + g.margin,
         y1: ty + 3 * h + g.margin)
-      if i < numbers.count, let wasFar = lastFar[numbers[i]], wasFar == c.box, !roomChanged,
+      if round == 0, i < numbers.count, let wasFar = lastFar[numbers[i]], wasFar == c.box, !roomChanged,
         lastTops[numbers[i]] == field.tops[i], lastTaken == takenRects, lastOthers == field.input.others,
         lastWords == field.input.words, lastAllTops == field.tops
       {
@@ -739,6 +749,7 @@ final class LabelSolver: @unchecked Sendable {
         // (round 4 with the band, raw-948 at 295.29 s: 915 and 916 MHz 2.05 heights above their peaks, every clean spot
         // nearer in the other's zone). With no room above, as before.
         guard Self.zonesByNeed, roomAbove else { return true }
+        if released.contains(j) { return false }
         let (mine, theirs) = (now / h, reachJ / o.box.h)
         return theirs > mine + 0.05 || (theirs >= mine - 0.05 && field.rank[j] < field.rank[i])
       }
@@ -832,7 +843,9 @@ final class LabelSolver: @unchecked Sendable {
         }
       }
       if let found, found.box != c.box { cameNearer(i, numbers) }
+      if round == 0, found == nil || found?.box == c.box, now > 2 * h { stuck.insert(i) }
       s.placed[i] = found ?? c
+    }
     }
   }
 
@@ -1132,6 +1145,10 @@ final class LabelSolver: @unchecked Sendable {
   /// Whether a far neighbour's near zone holds room only against a label nearer its peak than that neighbour is, or as
   /// near and later in the order (`nearWhereFree`): off only for a replay's comparison (LABELS_M10_ZONES_FOR_ALL).
   nonisolated(unsafe) static var zonesByNeed = ProcessInfo.processInfo.environment["LABELS_M10_ZONES_FOR_ALL"] == nil
+
+  /// Whether the labels still far after the nearer pass look again with the zones of the far labels that found nothing
+  /// released (`nearWhereFree`): off only for a replay's comparison (LABELS_M10_ONE_ROUND).
+  nonisolated(unsafe) static var secondRound = ProcessInfo.processInfo.environment["LABELS_M10_ONE_ROUND"] == nil
 
   /// Which labels with arrows the second layout lays out again to their signals' real tips with room above the picture
   /// (`PeakLabels.toTips`): "all", as the shared layout does, "far" (over 2 heights from the peak) or "none"
