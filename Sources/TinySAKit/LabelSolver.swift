@@ -1797,8 +1797,12 @@ final class LabelSolver: @unchecked Sendable {
     }
 
     /// Every spot right by label `i`'s peak in form `f`, no arrow, a sixth of a gap apart, cheapest first: over it (its bottom
-    /// a gap to two and a half gaps above the top, the top under it) and beside it (level with the top, up to two and a
-    /// half gaps across).
+    /// a gap above the top, the top under it) and beside it (level with the top, up to two and a half gaps across).
+    ///
+    /// Over it only at a gap, as the first layout's spots are (`PeakLabels.spots`): the rule prices a label over its peak
+    /// the same at any height up to two and a half gaps, so a label coming home stopped at the first that fit, and the gap
+    /// under labels right on their peaks went from 13 to 33 points at 2001 points (constrained-961, 906 and 926 MHz). The
+    /// owner: the same gap every time.
     func touchingCands(_ i: Int, _ f: Int) -> [Cand] {
       let slot = i * forms + f
       if let made = touching[slot] { return made }
@@ -1810,11 +1814,7 @@ final class LabelSolver: @unchecked Sendable {
       var out: [Cand] = []
       var x = tx - w + g
       while x <= tx - g {
-        var bottom = ty - g
-        while bottom >= ty - g * 2.5 {
-          if let c = cand(i, f, Box(x: x, y: bottom - h, w: w, h: h)), !c.arrow { out.append(c) }
-          bottom -= step
-        }
+        if let c = cand(i, f, Box(x: x, y: ty - g - h, w: w, h: h)), !c.arrow { out.append(c) }
         x += step
       }
       for side in [1.0, -1.0] {

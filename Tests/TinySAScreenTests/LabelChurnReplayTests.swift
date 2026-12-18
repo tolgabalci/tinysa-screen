@@ -225,6 +225,14 @@ final class LabelChurnReplayTests: XCTestCase {
       }
     }
     var awayCounts: [Int: Int] = [:]
+    // The gap under each label right on its peak (no arrow, above its top), in gaps, a count for each layout's labels:
+    // to 1.15 (a gap, its peak's row a whole pixel), 1.3, 1.6, 2, 2.5 and over; and the most. Apart for those placed
+    // or moved in that layout (not where the layout before had them), with a few of the wider ones.
+    var touchGaps = [Int](repeating: 0, count: 6)
+    var touchMoved = [Int](repeating: 0, count: 6)
+    var touchMost: CGFloat = 0
+    var touchWide: [String] = []
+    var touchLast: [String: CGRect] = [:]
     var farTimes: [Int: Int] = [:]
     // CHURN_LAYOUTS: every layout's inputs and labels, a line each, to compare runs (another hash seed, say).
     var dump: [String] = []
@@ -403,6 +411,21 @@ final class LabelChurnReplayTests: XCTestCase {
           }
         }
         awayCounts[shown.filter { p.places[$0].arrowStart != nil }.count, default: 0] += 1
+        var touchNow: [String: CGRect] = [:]
+        for i in shown {
+          let key = p.names[i] + "#" + String(p.names[..<i].filter { $0 == p.names[i] }.count)
+          touchNow[key] = p.places[i].rect
+          guard p.places[i].arrowStart == nil, p.places[i].rect.maxY <= p.tops[i].y - p.gap + 0.5 else { continue }
+          let gaps = (p.tops[i].y - p.places[i].rect.maxY) / p.gap
+          let bin = gaps <= 1.15 ? 0 : gaps <= 1.3 ? 1 : gaps <= 1.6 ? 2 : gaps <= 2 ? 3 : gaps <= 2.5 ? 4 : 5
+          touchGaps[bin] += 1
+          touchMost = max(touchMost, gaps)
+          if touchLast[key] != p.places[i].rect {
+            touchMoved[bin] += 1
+            if bin >= 2, touchWide.count < 12 { touchWide.append(String(format: "%.2f s %@ %.2f", now, p.names[i], gaps)) }
+          }
+        }
+        touchLast = touchNow
         if scoring {
           let line = PeakLabels.Line(p.trace, within: p.bounds, words: p.words)
           let before = (below, overLine, far, farFree)
@@ -832,6 +855,10 @@ final class LabelChurnReplayTests: XCTestCase {
       print("CHURN layouts by labels away from their peaks: " + awayCounts.keys.sorted().map { "\($0): \(awayCounts[$0]!)" }.joined(separator: ", "))
       (aboveLabels, belowNear, belowFar, onTrace) = (0, 0, 0, 0)
       awayCounts = [:]
+      print("CHURN GAP labels right on their peak \(touchGaps.reduce(0, +)), by gaps to 1.15/1.3/1.6/2/2.5/over: "
+        + touchGaps.map(String.init).joined(separator: "/") + String(format: "; the most %.2f", touchMost)
+        + "; placed or moved there: " + touchMoved.map(String.init).joined(separator: "/") + "; wider: " + touchWide.joined(separator: ", "))
+      (touchGaps, touchMoved, touchMost, touchWide, touchLast) = ([Int](repeating: 0, count: 6), [Int](repeating: 0, count: 6), 0, [], [:])
       let swaps = said.filter { $0.contains(" hides and ") }.count
       let hides = said.filter { $0.contains(" hides: ") }.count
       let reusedWrong = said.filter { $0.contains("unlabelled top by") }.count
