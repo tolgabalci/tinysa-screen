@@ -437,8 +437,8 @@ public enum PeakLabels {
 
   /// The labels laid out at `tops`, their arrows aimed at `tips` instead where a peak has one (a signal's tips joined as
   /// one, `PeakHold.Peak.tip`): a label right above stays centred between the tips, and an arrow points at a real tip,
-  /// where it's still clean by every rule with the others as they are (else at the middle, as laid out). The places and
-  /// the tops their arrows point at.
+  /// where it's still clean by every rule with the others as they are, from where the label is or a spot hardly further
+  /// from its peak (else at the middle, as laid out). The places and the tops their arrows point at.
   public static func aimed(
     _ placed: [Place], tops: [CGPoint], tips: [CGPoint?], within bounds: CGRect, gap: CGFloat, trace: [CGPoint?] = [],
     words: [CGRect] = [], others: [CGPoint] = [], around taken: [Taken] = []
@@ -465,10 +465,14 @@ public enum PeakLabels {
         continue
       }
       // Its arrow to the tip from where it is isn't clean: the label goes where one to the tip is, the cheapest such
-      // spot with the others where they are, its own first; else it stays, its arrow at the middle.
+      // spot with the others where they are, its own first, no more than a gap further from its peak than it was laid out; else
+      // it stays, its arrow at the middle, and `toTips` lays it out again to the tip. The cheapest spot anywhere took a
+      // label laid out near its peak to the bottom of the graph, 7.8 of its heights from it, where room near it was a
+      // neighbour's small move away (1.8.0, raw-961 at 1300 points wide: 925 MHz at 32.79 s).
       if let spot = Self.spot(
         for: i, size: places[i].rect.size, tops: trying, among: places.map { $0.rect == .zero ? nil : $0 },
-        within: bounds, gap: gap, line: line, was: places[i].rect, others: others, around: taken)
+        within: bounds, gap: gap, line: line, was: places[i].rect, others: others, around: taken),
+        reach(spot.rect, to: tip) <= reach(places[i].rect, to: aims[i]) + gap
       {
         places[i] = Place(rect: spot.rect, arrowStart: spot.start)
         aims[i] = tip
