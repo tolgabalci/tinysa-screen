@@ -779,7 +779,21 @@ final class LabelChurnReplayTests: XCTestCase {
       let moves = said.indices.filter { said[$0].contains(" moved ") }
       let quiet = moves.filter { said[$0].contains("nothing else changed") }
       let back = moves.filter { said[$0].contains("back to where it was") }
+      // A return that grows the label back (a bigger form than it left) isn't needless: rule 7 lets a label move to
+      // become whole, and rule 1 is whole first (the flight recorder's "form compact → full").
+      func grewBack(_ line: String) -> Bool {
+        let order = ["tag": 0, "unit": 1, "compact": 2, "full": 3]
+        guard let range = line.range(of: "form ") else { return false }
+        let words = line[range.upperBound...].split(separator: " ", maxSplits: 3)
+        guard words.count >= 3, words[1] == "→", let from = order[String(words[0])],
+          let to = order[String(words[2]).trimmingCharacters(in: .punctuationCharacters)]
+        else { return false }
+        return to > from
+      }
       let clean = moves.filter { said[$0].contains("the spot it left was still clean") }
+      let needless = back.filter {
+        clean.contains($0) && !said[$0].contains("came right by its peak") && !grewBack(said[$0])
+      }
       var reasons: [String: Int] = [:]
       for k in quiet {
         let why = said[k].components(separatedBy: "laid out again for ").dropFirst().first?
@@ -840,7 +854,7 @@ final class LabelChurnReplayTests: XCTestCase {
       if scoring {
         let sorted = cpu.sorted()
         func at(_ q: Double) -> Double { sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, Int(Double(sorted.count) * q))] }
-        let backClean = back.filter { clean.contains($0) && !said[$0].contains("came right by its peak") }.count
+        let backClean = needless.count
         var score = "CHURN SCORE engine=\(PeakLabels.engine.rawValue) file=\(url.lastPathComponent) width=\(width)"
         score += " height=\(env["CHURN_HEIGHT"] ?? "-") room=\(PeakOverlay.roomAbove ? "on" : "off")"
         score += " layouts=\(probed) labels=\(seen) faults=\(faults)"
@@ -874,9 +888,7 @@ final class LabelChurnReplayTests: XCTestCase {
       if scoring { continue }
       XCTAssertEqual(quiet.count, 0, "\(url.lastPathComponent): moves with nothing new")
       // Back where it was a few seconds ago from a spot still clean: a label went to make room, and needn't have.
-      XCTAssertEqual(
-        back.filter { clean.contains($0) && !said[$0].contains("came right by its peak") }.count, 0,
-        "\(url.lastPathComponent): out and back off a clean spot")
+      XCTAssertEqual(needless.count, 0, "\(url.lastPathComponent): out and back off a clean spot")
     }
   }
 }
