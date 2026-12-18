@@ -9,6 +9,7 @@
   /// The side list's main-thread time a sweep at near idle (one signal standing, two labels held), by how many rows
   /// the list holds from before: the list in a window that's never shown, laid out and drawn after each sweep as the
   /// window is. On demand (TINYSA_SCREEN_IDLE_BENCH=1; IDLE_BENCH_ROWS="300,3000,10000", IDLE_BENCH_SWEEPS=60).
+  /// IDLE_BENCH_NEW=1 brings a new signal with each sweep, as a busy band does, so a row comes every sweep.
   @MainActor
   final class IdleListBench: XCTestCase {
     let start = Date(timeIntervalSinceReferenceDate: 1_000_000)
@@ -54,26 +55,36 @@
 
     /// Sweep `n` at near idle: a signal standing at column 200, held and labelled, and a second label held at 300 from
     /// a signal gone.
-    func sweep(_ n: Int) -> PeakHold.State {
+    func sweep(_ n: Int, arriving: Bool = false) -> PeakHold.State {
       let time = start.addingTimeInterval(Double(n))
       var held: [Int?] = Array(repeating: 200, count: graph.right - graph.left)
       held[200 - graph.left] = 100
       held[300 - graph.left] = 120
       var live: [Int?] = (0..<(graph.right - graph.left)).map { 198 + ($0 * 7 + n) % 5 }
       live[200 - graph.left] = 101 + n % 2
+      // A new signal this sweep, away from the others: its label, and its row.
+      let newcomer = graph.left + 10 + (n * 53) % (graph.right - graph.left - 20)
+      var peaks = [
+        PeakHold.Peak(
+          number: 1, column: 200, row: 100, frequency: scale.frequency(column: 200, of: graph), level: -35,
+          time: start),
+        PeakHold.Peak(
+          number: 2, column: 300, row: 120, frequency: scale.frequency(column: 300, of: graph), level: -40,
+          time: start.addingTimeInterval(-20)),
+      ]
+      if arriving, abs(newcomer - 200) > 8, abs(newcomer - 300) > 8 {
+        held[newcomer - graph.left] = 110
+        live[newcomer - graph.left] = 110
+        peaks.append(
+          PeakHold.Peak(
+            number: 3, column: newcomer, row: 110, frequency: scale.frequency(column: newcomer, of: graph),
+            level: -38, time: time))
+      }
       var state = PeakHold.State(
-        graph: graph, rows: held, scale: scale,
-        peaks: [
-          PeakHold.Peak(
-            number: 1, column: 200, row: 100, frequency: scale.frequency(column: 200, of: graph), level: -35,
-            time: start),
-          PeakHold.Peak(
-            number: 2, column: 300, row: 120, frequency: scale.frequency(column: 300, of: graph), level: -40,
-            time: start.addingTimeInterval(-20)),
-        ], since: start.addingTimeInterval(-100_000), window: 60)
+        graph: graph, rows: held, scale: scale, peaks: peaks, since: start.addingTimeInterval(-100_000), window: 60)
       state.sweep = time
       state.liveRows = live
-      state.liveTops = [200]
+      state.liveTops = peaks.map(\.column).filter { $0 != 300 }
       state.liveFloor = 200
       state.minimumRows = 14
       return state
@@ -86,6 +97,7 @@
       let sizes = (env["IDLE_BENCH_ROWS"] ?? "0,300,3000,10000").split(separator: ",").compactMap { Int($0) }
       let sweeps = Int(env["IDLE_BENCH_SWEEPS"] ?? "") ?? 60
       let drawn = env["IDLE_BENCH_NO_WINDOW"] == nil
+      let arriving = env["IDLE_BENCH_NEW"] != nil
       Preferences.peakListOrder = .time
       Preferences.peakListReversed = false
       var report = ""
@@ -116,7 +128,7 @@
         var total = 0.0
         for n in 5..<(5 + sweeps) {
           let t0 = Self.cpu()
-          list.update(sweep(n))
+          list.update(sweep(n, arriving: arriving))
           let t1 = Self.cpu()
           draw()
           RunLoop.current.run(until: Date().addingTimeInterval(0.005))
