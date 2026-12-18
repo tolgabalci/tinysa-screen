@@ -819,8 +819,45 @@ public enum PeakLabels {
       explain?(i, "up above its peak from far below: a clean spot there")
       out[i].place = Place(rect: spot.rect, arrowStart: spot.start)
     }
+    // A label still far from its peak comes nearer where a clean spot is, the oldest first. Stay put kept any spot still
+    // clean however far: a crowd laid out in a row along the bottom kept it for 33 s with clean spots 3 to 6 heights
+    // nearer each label (constrained-961 at 2001 points, 75 to 108 s), and labels high in the room above the picture
+    // stayed there with room by their peaks (the owner: "it should always prefer closer").
+    // - One above its peak stays above it, and comes down a height at least from over two of its heights away: in the
+    //   room above the picture the lowest clean spot nearest its peak. Only the room of a peak whose label is drawn
+    //   smaller is kept from it there: every peak's near zone (`nearZone`) covered the room above a crowd, and none
+    //   came down.
+    // - One below or beside its peak, over six of its heights away, comes two heights nearer at least, every other
+    //   peak's near zone still kept: from further in, labels brought nearer took the room new ones needed whole.
+    guard comesNearer else { return out }
+    for i in order where i >= 0 && i < count && out[i].place.rect != .zero {
+      let rect = out[i].place.rect
+      let top = tops[i]
+      let now = reach(rect, to: top)
+      let above = rect.maxY <= top.y - gap + 0.5
+      let (from, step) = above ? (2 * rect.height, rect.height) : (6 * rect.height, 2 * rect.height)
+      guard now > from else { continue }
+      let zones =
+        above
+        ? (0..<count).compactMap { j in
+          j != i && j < wholes.count && out[j].form != .full ? nearZone(top: tops[j], whole: wholes[j]) : nil
+        }
+        : rooms(but: i)
+      guard
+        let spot = nearestClean(
+          i, size: rect.size, tops: tops, places: out.map(\.place), within: bounds, gap: gap, line: line, others: others,
+          around: taken, avoiding: zones, reaching: now - step,
+          allowing: above ? { $0.maxY <= top.y - gap + 0.5 } : nil, bottomAtMost: above ? top.y - gap + 0.5 : nil)
+      else { continue }
+      explain?(i, "nearer its peak: a clean spot there")
+      out[i].place = Place(rect: spot.rect, arrowStart: spot.start)
+    }
     return out
   }
+
+  /// Whether a label far from its peak comes nearer where a clean spot is (`nearWhereFree`): off only to compare
+  /// layouts.
+  nonisolated(unsafe) static var comesNearer = ProcessInfo.processInfo.environment["LABELS_NOT_NEARER"] == nil
 
   /// The cheapest spot for label `i` at `size` within `nearHeights` of its heights from its peak that's clean by every
   /// rule with the other labels at `places` and those leaving (`taken`): the spots a step of an eighth of its size
