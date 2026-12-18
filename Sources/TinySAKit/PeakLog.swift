@@ -296,81 +296,37 @@ public struct PeakLog: Sendable {
     return took || entries != before || title != beforeTitle || unit != beforeUnit
   }
 
-  /// The labels: each marks its signal's row, the open one nearest it (the one it marked before first), or one it
-  /// marked before its signal went, or one it had before its label went, else a row of its own.
+  /// The labels onto their rows, each as `row(for:)` finds it.
   private mutating func labelRows(
     _ peaks: [PeakHold.Peak], perColumn: Double, scale: GraphScale, minimum decibels: Double, since: Date, reach sweepReach: Int
   ) {
     var labelled = Set<Int>()
-    for i in entries.indices where !entries[i].sharedBy.isEmpty { entries[i].sharedBy = [] }
+    for i in Self.places(in: entries, where: { !$0.sharedBy.isEmpty }) { entries[i].sharedBy = [] }
     let inOrder = peaks.sorted { ($0.time ?? .distantPast, $0.number) < ($1.time ?? .distantPast, $1.number) }
+    // Every row a label can take or share is near its column, or one labelled already (the only rows whose columns
+    // move as the labels go onto them): looked for among those alone, found by column once for all the labels. Every
+    // row looked at for each label, several times, made the side list's time grow with the session's rows, 8 ms a
+    // sweep at 20,000 rows at idle (1.8.0).
+    let byColumn = ColumnIndex(entries)
+    let widest = max(near, Self.reach, sweepReach)
     for peak in inOrder {
       guard let frequency = peak.frequency, let level = peak.level, let time = peak.time else { continue }
       let megahertz = PeakHold.frequency(frequency, resolution: perColumn).replacingOccurrences(of: " MHz", with: "")
       let dBm = PeakHold.levelNumber(level, resolution: abs(scale.perRow))
-      let (rows, reach) = (entries, near)
-      func free(_ i: Int) -> Bool { !labelled.contains(i) && abs(rows[i].column - peak.column) <= reach }
-      // The open row nearest it, of two as near the one it marked before.
-      func rank(_ i: Int) -> Int { 2 * abs(rows[i].column - peak.column) + (rows[i].number == peak.number ? 0 : 1) }
-      // A label on a wideband signal's block marks the block's row, wherever on the block its top is.
-      let block: Int? = plateauRow(at: peak.column).flatMap { labelled.contains($0) ? nil : $0 }
-      // Not a row another label is nearer: a label whose own signal went quiet took the open row of the label beside
-      // it, 9 columns off, and that label made a second row on the same column, the same second (an RFID reader's
-      // channels on 902–928 MHz: 1.8.0).
-      func nearerLabel(_ i: Int) -> Bool {
-        peaks.contains { $0.number != peak.number && abs($0.column - rows[i].column) < abs(peak.column - rows[i].column) }
-      }
-      // Nor an open row the sweeps found further off than they follow a row (`take`'s reach from its anchor): that's
-      // another signal. A label at 5799 MHz took the rows of a signal 7 columns up, which its sweeps then missed at the
-      // label's column: closed, opened again a second later, taken again, a row a second for one signal (a 5 GHz
-      // recording, 1.8.0).
-      func elsewhere(_ i: Int) -> Bool { rows[i].anchor.map { abs($0 - peak.column) > sweepReach } ?? false }
-      let open: Int? = entries.indices.filter { free($0) && rows[$0].present && !nearerLabel($0) && !elsewhere($0) }
-        .min { rank($0) < rank($1) }
-      // A label with no signal seen near it is for a level the hold still holds: the row that shows it, whenever its
-      // signal went (Number of peaks lowered and raised, a pause, a label freed), not a second one. A signal that came
-      // back has a row open for it, which comes first.
-      // So is the row that saw its level come in: at its column, its sightings around the level's time. As the hold
-      // lets go, a label falls back to an older level, timed when that level came: that signal's row, not a new one
-      // beside it from the same second (a 5 GHz recording, 1.8.0).
-      func saw(_ i: Int) -> Bool {
-        guard abs(rows[i].column - peak.column) <= sweepReach, let first = rows[i].firstSeen, let last = rows[i].lastSeen
-        else { return false }
-        return rows[i].shownTime <= time && first <= time && time <= last
-      }
-      func again(_ i: Int) -> Bool {
-        rows[i].holdSince == since
-          && (rows[i].time == time || (rows[i].megahertz == megahertz && rows[i].dBm == dBm) || saw(i))
-      }
-      // The row it marked before: open, or closed and still showing its level. A closed row is a signal that went, and
-      // a label's number passes to another signal as the labels go and come: label 1 left a closed row at 5744 MHz
-      // and came back on the 5740 MHz signal, and that row took 5740 MHz and stood beside the signal's own row, both
-      // from one second (a 5 GHz recording, 1.8.0).
-      let marked: Int? = entries.indices.last {
-        free($0) && rows[$0].held && rows[$0].number == peak.number && (rows[$0].present || again($0))
-      }
-      // A label still showing a level its signal has fallen from (the hold keeps the highest) is the row that shows
-      // that level, not the open row of the new level.
-      let held: Int? = entries.indices.last { free($0) && !rows[$0].present && again($0) }
-      let fallen = open.map { decibels > 0 && level - (rows[$0].reference ?? rows[$0].level) >= decibels } ?? false
-      let same = block ?? (fallen ? held : nil) ?? open ?? marked ?? entries.indices.last { free($0) && again($0) }
-      // A second label on one signal (two tips within one RBW, labelled apart as their levels differ): the signal's
-      // row is the first one's, open or closed, and it makes none of its own (the bands' 872.7 MHz had two rows).
-      // Within the sweeps' reach, the RBW's width: an RFID reader's burst at RBW 300 kHz had two tips 0.17 MHz (3
-      // columns) apart in one sweep, and two rows from one second, the second as the first one's row closed (1.8.0).
-      if same == nil, let first = entries.indices.first(where: {
-        labelled.contains($0) && abs(rows[$0].column - peak.column) <= max(Self.reach, sweepReach)
-      }) {
+      let nearby = byColumn.places(near: peak.column, within: widest, with: labelled)
+      switch row(
+        for: peak, time: time, megahertz: megahertz, dBm: dBm, level: level, among: nearby, labelled: labelled,
+        peaks: peaks, minimum: decibels, since: since, reach: sweepReach)
+      {
+      case let .shared(first):
         entries[first].sharedBy.append(peak.number)
-        continue
-      }
-      if let i = same {
+      case let .row(i):
         entries[i].number = peak.number
         entries[i].held = true
         entries[i].time = time
         // A wideband signal's row keeps its block's centre, width and typical top. Nor does a row move onto another
         // open row's column: two rows never show one signal (the bands' 2.4 GHz Wi-Fi had three at 2412.2 MHz).
-        let elsewhere = entries.indices.contains { $0 != i && entries[$0].column == peak.column && overlaps($0, i) }
+        let elsewhere = nearby.contains { $0 != i && entries[$0].column == peak.column && overlaps($0, i) }
         if entries[i].width == nil, !elsewhere {
           entries[i].column = peak.column
           entries[i].frequency = frequency
@@ -381,7 +337,7 @@ public struct PeakLog: Sendable {
         entries[i].byHand = peak.byHand
         entries[i].dismissed = false
         labelled.insert(i)
-      } else {
+      case .new:
         entries.append(
           Entry(
             id: nextID, number: peak.number, column: peak.column, time: time, frequency: frequency,
@@ -396,10 +352,133 @@ public struct PeakLog: Sendable {
         labelled.insert(entries.count - 1)
       }
     }
-    for i in entries.indices where entries[i].held && !labelled.contains(i) {
+    for i in Self.places(in: entries, where: \.held) where !labelled.contains(i) {
       entries[i].held = false
       // A row its label made that no sweep has judged yet goes with its label: nothing says its signal is there.
       if entries[i].sweepsSinceBegan == 0 { entries[i].present = false }
+    }
+  }
+
+  /// The places of the rows that pass `test`, read where they lie. A row read from the array is a copy of it, every
+  /// field and reference (a row holds Foundation's dates, so its fields' places are known only as the program runs),
+  /// and a pass over every row that way, as each sweep made several, grew with the session's rows (1.8.0).
+  public static func places(in entries: [Entry], where test: (Entry) -> Bool) -> [Int] {
+    entries.withUnsafeBufferPointer { rows in rows.indices.filter { test(rows[$0]) } }
+  }
+
+  /// Where a label goes (`labelRows`): onto the row of the signal it shares with a label before it, onto a row, or a
+  /// new row.
+  private enum LabelRow {
+    case shared(Int)
+    case row(Int)
+    case new
+  }
+
+  /// The row for `peak`'s label, from `nearby`: the rows near its column and the ones labelled already, in the log's
+  /// order. Each label marks its signal's row, the open one nearest it (the one it marked before first), or one it
+  /// marked before its signal went, or one it had before its label went, else a row of its own.
+  private func row(
+    for peak: PeakHold.Peak, time: Date, megahertz: String, dBm: String, level: Double, among nearby: [Int],
+    labelled: Set<Int>, peaks: [PeakHold.Peak], minimum decibels: Double, since: Date, reach sweepReach: Int
+  ) -> LabelRow {
+    let reach = near
+    func free(_ i: Int) -> Bool { !labelled.contains(i) && abs(entries[i].column - peak.column) <= reach }
+    // The open row nearest it, of two as near the one it marked before.
+    func rank(_ i: Int) -> Int { 2 * abs(entries[i].column - peak.column) + (entries[i].number == peak.number ? 0 : 1) }
+    // A label on a wideband signal's block marks the block's row, wherever on the block its top is.
+    let block: Int? = plateauRow(at: peak.column).flatMap { labelled.contains($0) ? nil : $0 }
+    // Not a row another label is nearer: a label whose own signal went quiet took the open row of the label beside
+    // it, 9 columns off, and that label made a second row on the same column, the same second (an RFID reader's
+    // channels on 902–928 MHz: 1.8.0).
+    func nearerLabel(_ i: Int) -> Bool {
+      peaks.contains {
+        $0.number != peak.number && abs($0.column - entries[i].column) < abs(peak.column - entries[i].column)
+      }
+    }
+    // Nor an open row the sweeps found further off than they follow a row (`take`'s reach from its anchor): that's
+    // another signal. A label at 5799 MHz took the rows of a signal 7 columns up, which its sweeps then missed at the
+    // label's column: closed, opened again a second later, taken again, a row a second for one signal (a 5 GHz
+    // recording, 1.8.0).
+    func elsewhere(_ i: Int) -> Bool { entries[i].anchor.map { abs($0 - peak.column) > sweepReach } ?? false }
+    let open: Int? = nearby.filter { free($0) && entries[$0].present && !nearerLabel($0) && !elsewhere($0) }
+      .min { rank($0) < rank($1) }
+    // A label with no signal seen near it is for a level the hold still holds: the row that shows it, whenever its
+    // signal went (Number of peaks lowered and raised, a pause, a label freed), not a second one. A signal that came
+    // back has a row open for it, which comes first.
+    // So is the row that saw its level come in: at its column, its sightings around the level's time. As the hold
+    // lets go, a label falls back to an older level, timed when that level came: that signal's row, not a new one
+    // beside it from the same second (a 5 GHz recording, 1.8.0).
+    func saw(_ i: Int) -> Bool {
+      guard abs(entries[i].column - peak.column) <= sweepReach, let first = entries[i].firstSeen,
+        let last = entries[i].lastSeen
+      else { return false }
+      return entries[i].shownTime <= time && first <= time && time <= last
+    }
+    func again(_ i: Int) -> Bool {
+      entries[i].holdSince == since
+        && (entries[i].time == time || (entries[i].megahertz == megahertz && entries[i].dBm == dBm) || saw(i))
+    }
+    // The row it marked before: open, or closed and still showing its level. A closed row is a signal that went, and
+    // a label's number passes to another signal as the labels go and come: label 1 left a closed row at 5744 MHz
+    // and came back on the 5740 MHz signal, and that row took 5740 MHz and stood beside the signal's own row, both
+    // from one second (a 5 GHz recording, 1.8.0).
+    let marked: Int? = nearby.last {
+      free($0) && entries[$0].held && entries[$0].number == peak.number && (entries[$0].present || again($0))
+    }
+    // A label still showing a level its signal has fallen from (the hold keeps the highest) is the row that shows
+    // that level, not the open row of the new level.
+    let held: Int? = nearby.last { free($0) && !entries[$0].present && again($0) }
+    let fallen = open.map { decibels > 0 && level - (entries[$0].reference ?? entries[$0].level) >= decibels } ?? false
+    let same = block ?? (fallen ? held : nil) ?? open ?? marked ?? nearby.last { free($0) && again($0) }
+    if let same { return .row(same) }
+    // A second label on one signal (two tips within one RBW, labelled apart as their levels differ): the signal's
+    // row is the first one's, open or closed, and it makes none of its own (the bands' 872.7 MHz had two rows).
+    // Within the sweeps' reach, the RBW's width: an RFID reader's burst at RBW 300 kHz had two tips 0.17 MHz (3
+    // columns) apart in one sweep, and two rows from one second, the second as the first one's row closed (1.8.0).
+    if let first = nearby.first(where: {
+      labelled.contains($0) && abs(entries[$0].column - peak.column) <= max(Self.reach, sweepReach)
+    }) {
+      return .shared(first)
+    }
+    return .new
+  }
+
+  /// The log's rows by column (`labelRows`): the places of each column's rows, in the log's order, counted out once.
+  private struct ColumnIndex {
+    private var low = 0
+    /// Where each column's places begin in `places`, from column `low`, and where the last one's end.
+    private var starts: [Int] = [0]
+    private var places: [Int] = []
+
+    init(_ entries: [Entry]) {
+      guard !entries.isEmpty else { return }
+      entries.withUnsafeBufferPointer { rows in
+        var (low, high) = (Int.max, Int.min)
+        for k in rows.indices {
+          low = min(low, rows[k].column)
+          high = max(high, rows[k].column)
+        }
+        var starts = [Int](repeating: 0, count: high - low + 2)
+        for k in rows.indices { starts[rows[k].column - low + 1] += 1 }
+        for c in 1..<starts.count { starts[c] += starts[c - 1] }
+        var next = starts
+        var places = [Int](repeating: 0, count: rows.count)
+        for k in rows.indices {
+          let c = rows[k].column - low
+          places[next[c]] = k
+          next[c] += 1
+        }
+        (self.low, self.starts, self.places) = (low, starts, places)
+      }
+    }
+
+    /// The places of the rows within `reach` columns of `column` (as their columns were counted), and `with`, in order.
+    func places(near column: Int, within reach: Int, with also: Set<Int>) -> [Int] {
+      var found = Array(also)
+      let from = max(column - reach - low, 0)
+      let to = min(column + reach - low, starts.count - 2)
+      if from <= to { found += places[starts[from]..<starts[to + 1]] }
+      return Array(Set(found)).sorted()
     }
   }
 

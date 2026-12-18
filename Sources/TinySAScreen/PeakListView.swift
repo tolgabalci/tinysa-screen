@@ -681,12 +681,19 @@ final class PeakList: ObservableObject {
     var lasted: [String] = []
     var frequencies: [String] = []
     var levels: [String] = []
-    for entry in shown.entries where all || entry.present || entry.held || !fitted.contains(entry.id) {
+    // The rows to measure found where they lie, then copied: a pass copying every row, on every sweep, grew with the
+    // session's rows (`PeakLog.places`).
+    let entries = shown.entries
+    let fitted = self.fitted
+    let measured = all ? Array(entries.indices) : PeakLog.places(in: entries) {
+      $0.present || $0.held || !fitted.contains($0.id)
+    }
+    for entry in measured.lazy.map({ entries[$0] }) {
       numbers.append("\(entry.number)")
       if let time = PeakLog.lasted(entry) { lasted.append(time) }
       frequencies.append(Self.frequencyText(entry))
       levels.append(levelText(entry))
-      if !entry.present && !entry.held { fitted.insert(entry.id) }
+      if !entry.present && !entry.held { self.fitted.insert(entry.id) }
     }
     (fittedUnit, fittedMarkers) = (shown.unit, keyed)
     guard all || !numbers.isEmpty else { return }
