@@ -505,9 +505,11 @@ final class LabelReplayTests: XCTestCase {
     hold.peakCount = count
     // The RBW as the app gives it, for one RBW's columns (`State.reach`).
     hold.rbw = part.rbw
+    // LABELS_ABOVE: rows of room above the screen, in the picture's pixels, as a GIF made with the overflow on has.
+    let above = ProcessInfo.processInfo.environment["LABELS_ABOVE"].flatMap(Int.init) ?? 0
     let picture = PeakPicture(
-      width: 480 * scale, height: 320 * scale, scale: scale, look: PeakLook(readouts: .labels),
-      locale: Locale(identifier: "en_US"), timeZone: TimeZone(identifier: "UTC")!)
+      width: 480 * scale, height: 320 * scale + above, scale: scale, look: PeakLook(readouts: .labels),
+      locale: Locale(identifier: "en_US"), timeZone: TimeZone(identifier: "UTC")!, above: above)
     var memory = LabelMemory()
     var tally = Tally()
     var before: [Fault: Set<[Int]>] = [:]

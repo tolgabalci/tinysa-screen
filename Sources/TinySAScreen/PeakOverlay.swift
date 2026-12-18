@@ -1050,14 +1050,14 @@ final class PeakOverlay {
     // With room above the picture, a label doesn't go back onto a spot it left a moment ago while where it is now is
     // still clean (`PeakLabels.notBack`), on either path a layout takes. The moves are noted for the next.
     let moment = state.times.compactMap { $0 }.max() ?? Date()
-    func notBack(_ places: [PeakLabels.Place], aimedTops: [CGPoint], around: [PeakLabels.Taken]) -> [PeakLabels.Place] {
-      guard above > 0, PeakLabels.notBackOn else { return places }
-      let left = state.peaks.map { memory.leftSpot($0.number, at: moment, within: PeakLabels.notBackSeconds) }
-      let kept = PeakLabels.notBack(
-        places, previous: previous, left: left, tops: aimedTops, within: graph, gap: CGFloat(gap) * scale,
-        trace: trace, words: words, others: others, taken: around)
-      memory.noteMoves(numbers: state.peaks.map(\.number), before: previous, after: kept.map(\.rect), at: moment)
-      return kept
+    func notBack(
+      _ places: [PeakLabels.Place], aimedTops: [CGPoint], around: [PeakLabels.Taken], reused: Bool
+    ) -> [PeakLabels.Place] {
+      guard above > 0 else { return places }
+      return PeakLabels.notBack(
+        places, previous: previous, numbers: state.peaks.map(\.number), memory: memory, at: moment, tops: aimedTops,
+        within: graph, gap: CGFloat(gap) * scale, trace: trace, words: words, others: others, taken: around,
+        reused: reused)
     }
     if let again = memory.reused(inputs, others: others) {
       let settled = PeakLabels.homed(
@@ -1066,7 +1066,7 @@ final class PeakOverlay {
       let aim = PeakLabels.aimed(
         settled, tops: tops, tips: tips, within: graph, gap: CGFloat(gap) * scale, trace: trace, words: words,
         others: others, around: taken)
-      let places = notBack(aim.places, aimedTops: aim.tops, around: taken)
+      let places = notBack(aim.places, aimedTops: aim.tops, around: taken, reused: true)
       return ((aim.tops, places, again.map(\.form), []), [], [:], [:], nil, pressed(again), 0)
     }
     let why = memory.miss(inputs, others: others)
@@ -1125,7 +1125,8 @@ final class PeakOverlay {
       settled, tops: tops, tips: tips, within: graph, gap: CGFloat(gap) * scale, trace: trace, words: words,
       others: others, around: taken.indices.filter { !gone.contains($0) }.map { taken[$0] })
     let places = notBack(
-      aim.places, aimedTops: aim.tops, around: taken.indices.filter { !gone.contains($0) }.map { taken[$0] })
+      aim.places, aimedTops: aim.tops, around: taken.indices.filter { !gone.contains($0) }.map { taken[$0] },
+      reused: false)
     let aimedTops = aim.tops
     // How many steps more of room above the picture would spare the labels the most (`LabelRoom.stepsWanted`): laid
     // out again with each further step's room, as the window would lay them out once it's made, every step, since the

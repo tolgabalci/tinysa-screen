@@ -1088,6 +1088,41 @@ public enum PeakLabels {
     return loose
   }
 
+  /// The labels `formed` laid out again where a crowd around a label far from its peak is laid out afresh and that's
+  /// clearly nearer (`loosened`, `clearlyNearer`), with the labels leaving that gave way, or nil to keep `formed`. For a
+  /// layout with room above the picture, the window's and a GIF's alike. A label moved so a moment ago (`memory`,
+  /// `crowdHold`) stays out of the next, and none goes back onto the spot it left for it.
+  public static func crowdLayout(
+    _ formed: [(place: Place, form: Form)], sizes: [[CGSize]], _ forms: [Form], tops: [CGPoint], order: [Int]?,
+    within bounds: CGRect, gap: CGFloat, trace: [CGPoint?], previous: [CGRect?], previousForms: [Form?],
+    others: [CGPoint], words: [CGRect], taken: [Taken], tips: [CGPoint?], numbers: [Int], memory: LabelMemory,
+    at moment: Date
+  ) -> (placed: [(place: Place, form: Form)], gone: Set<Int>)? {
+    guard crowdLayouts, previous.contains(where: { $0 != nil }) else { return nil }
+    let loose = loosened(formed, tops: tops).filter {
+      $0 < numbers.count && memory.crowdLeft(numbers[$0], at: moment, within: crowdHold) == nil
+    }
+    guard !loose.isEmpty else { return nil }
+    var gone = Set<Int>()
+    let fresh = place(
+      forms: sizes, forms, at: tops, order: order, within: bounds, gap: gap, trace: trace,
+      previous: previous.indices.map { loose.contains($0) ? nil : previous[$0] },
+      previousForms: previousForms.indices.map { loose.contains($0) ? nil : previousForms[$0] }, others: others,
+      words: words, around: taken, givingWay: { gone = $0 }, tips: tips, roomAbove: true)
+    let moved = formed.indices.filter { i in
+      guard i < fresh.count, i < numbers.count else { return false }
+      let (was, now) = (formed[i].place.rect, fresh[i].place.rect)
+      return was != .zero && now != .zero && hypot(now.midX - was.midX, now.midY - was.midY) > was.height / 2
+    }
+    let back = moved.contains { i in
+      guard let left = memory.crowdLeft(numbers[i], at: moment, within: crowdHold) else { return false }
+      return hypot(fresh[i].place.rect.midX - left.midX, fresh[i].place.rect.midY - left.midY) <= left.height / 2
+    }
+    guard !back, clearlyNearer(fresh, than: formed, tops: tops, whole: forms.first ?? .full) else { return nil }
+    memory.noteCrowd(moved.map { (numbers[$0], formed[$0].place.rect) }, at: moment)
+    return (fresh, gone)
+  }
+
   /// How far a label at `rect` is from its peak's `top`: from the box's nearest point.
   public static func reach(_ rect: CGRect, to top: CGPoint) -> CGFloat {
     hypot(max(rect.minX - top.x, 0, top.x - rect.maxX), max(rect.minY - top.y, 0, top.y - rect.maxY))
@@ -2677,6 +2712,37 @@ public enum PeakLabels {
     return places
   }
 
+  /// `notBack` with the spots left a moment ago from `memory`, by the labels' `numbers`, and this layout's moves noted
+  /// there for the next: for a layout with room above the picture, the window's and a GIF's alike.
+  /// A label kept so stays there while nothing new comes (`reused`, the same layout's inputs again), however long, for
+  /// as long as its spot is clean: let go a moment later, it went back with nothing new.
+  public static func notBack(
+    _ places: [Place], previous: [CGRect?], numbers: [Int], memory: LabelMemory, at moment: Date, tops: [CGPoint],
+    within bounds: CGRect, gap: CGFloat, trace: [CGPoint?], words: [CGRect], others: [CGPoint], taken: [Taken],
+    reused: Bool
+  ) -> [Place] {
+    guard notBackOn else { return places }
+    var kept = places
+    if reused {
+      // Those kept before, where they were kept.
+      let held = numbers.map { memory.heldSpot($0) }
+      kept = notBack(
+        kept, previous: held, left: held.indices.map { held[$0] == nil ? nil : kept[$0].rect }, tops: tops,
+        within: bounds, gap: gap, trace: trace, words: words, others: others, taken: taken)
+    } else {
+      memory.dropHeld()
+      let left = numbers.map { memory.leftSpot($0, at: moment, within: notBackSeconds) }
+      kept = notBack(
+        places, previous: previous, left: left, tops: tops, within: bounds, gap: gap, trace: trace, words: words,
+        others: others, taken: taken)
+      for k in kept.indices where k < numbers.count && k < places.count && kept[k].rect != places[k].rect {
+        memory.hold(numbers[k], at: kept[k].rect)
+      }
+    }
+    memory.noteMoves(numbers: numbers, before: previous, after: kept.map(\.rect), at: moment)
+    return kept
+  }
+
   public static func refusals(
     _ i: Int, rect: CGRect, tops: [CGPoint], places: [Place], names: [String], taken: [Taken], within bounds: CGRect,
     words: [CGRect], trace: [CGPoint?], others: [CGPoint], gap: CGFloat
@@ -2987,6 +3053,8 @@ public final class LabelMemory: @unchecked Sendable {
   private var solverMarks: [Int: LabelSolver] = [:]
   /// Each label's spot before its last move, by number, and when it moved (`PeakLabels.notBack`).
   private var leftSpots: [Int: (left: CGRect, at: Date)] = [:]
+  /// Labels `PeakLabels.notBack` kept where they were, by number, until a layout with something new.
+  private var heldSpots: [Int: CGRect] = [:]
   /// Labels a crowd's fresh layout moved, by number: the spot each left and when.
   private var crowdMoved: [Int: (left: CGRect, at: Date)] = [:]
 
@@ -3026,6 +3094,13 @@ public final class LabelMemory: @unchecked Sendable {
     guard let left = leftSpots[number], left.at <= time, time.timeIntervalSince(left.at) < seconds else { return nil }
     return left.left
   }
+
+  /// Label `number` kept where it was by `PeakLabels.notBack`, until a layout with something new.
+  public func hold(_ number: Int, at rect: CGRect) { lock.locked { heldSpots[number] = rect } }
+  /// Where label `number` was kept by `PeakLabels.notBack`, if it was.
+  public func heldSpot(_ number: Int) -> CGRect? { lock.locked { heldSpots[number] } }
+  /// Lets go of the labels kept by `PeakLabels.notBack`: a layout with something new decides again.
+  public func dropHeld() { lock.locked { heldSpots.removeAll() } }
 
   /// Notes the labels a crowd's fresh layout moved (`PeakLabels.loosened`), by number, with the spots they left.
   public func noteCrowd(_ moved: [(number: Int, left: CGRect)], at time: Date) {
