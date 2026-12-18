@@ -622,16 +622,17 @@ struct PeakPicture {
     // left a moment ago while where it is now is still clean, and a crowd around a label far from its peak is laid out
     // afresh where that's clearly nearer.
     let moment = state.times.compactMap { $0 }.max() ?? Date()
-    func notBack(_ places: [PeakLabels.Place], aimedTops: [CGPoint], reused: Bool) -> [PeakLabels.Place] {
+    func notBack(_ places: [PeakLabels.Place], reused: Bool) -> [PeakLabels.Place] {
       guard above > 0, let memory else { return places }
       return PeakLabels.notBack(
-        places, previous: previous, numbers: state.peaks.map(\.number), memory: memory, at: moment, tops: aimedTops,
+        places, previous: previous, numbers: state.peaks.map(\.number), memory: memory, at: moment, tops: tops,
         within: graph, gap: CGFloat(gap * scale), trace: trace, words: words, others: others, taken: taken,
         reused: reused)
     }
     if let memory, let again = memory.reused(inputs, others: others) {
-      let aim = aimed(again.map(\.place))
-      return (aim.tops, notBack(aim.places, aimedTops: aim.tops, reused: true), again.map(\.form))
+      // The guard on the layout itself, before the labels are homed and their arrows aimed, as in the window.
+      let aim = aimed(notBack(again.map(\.place), reused: true))
+      return (aim.tops, aim.places, again.map(\.form))
     }
     var gone = Set<Int>()
     memory?.markSolver(0)
@@ -650,8 +651,9 @@ struct PeakPicture {
       gone = crowd.gone
     }
     if !gone.isEmpty { givingWay?(gone) }
-    let aimedOnce = aimed(formed.map(\.place))
-    let aim = (places: notBack(aimedOnce.places, aimedTops: aimedOnce.tops, reused: false), tops: aimedOnce.tops)
+    let kept = notBack(formed.map(\.place), reused: false)
+    for i in formed.indices where i < kept.count { formed[i].place = kept[i] }
+    let aim = aimed(formed.map(\.place))
     memory?.remember(aim.places, forms: forms.count > 1 ? formed.map(\.form) : [], for: state)
     memory?.noteLayout(inputs, formed, others: others)
     return (aim.tops, aim.places, formed.map(\.form))
