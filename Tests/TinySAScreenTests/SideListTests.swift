@@ -712,6 +712,30 @@
       XCTAssertEqual(view.tipsPlaced, 4)
     }
 
+    /// With many rows, only the rows in sight and `tipsAround` either side have rectangles, placed around them again
+    /// as the list scrolls: taking away every row's took over a second at 20,000 rows.
+    func testManyRowsTooltipsOnlyAroundWhatShows() {
+      let rows = 20_000
+      let view = BottomPin.PinView(frame: NSRect(x: 0, y: 0, width: 300, height: 2 + CGFloat(rows) * 20))
+      let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 300, height: 400))
+      scroll.documentView = view
+      let text: (Int) -> String? = { "row \($0)" }
+      let started = Date()
+      view.tips = RowTips(count: rows, top: 2, height: 20, text: text)
+      let around = BottomPin.PinView.tipsAround
+      XCTAssertEqual(view.tipsRange, 0..<(20 + around))
+      scroll.contentView.scroll(to: NSPoint(x: 0, y: 10_000 * 20))
+      view.layout()
+      XCTAssertTrue(view.tipsRange.contains(10_000) && view.tipsRange.contains(10_019), "\(view.tipsRange)")
+      XCTAssertLessThanOrEqual(view.tipsPlaced, 2 * around + 22)
+      XCTAssertEqual(
+        view.view(view, stringForToolTip: 0, point: .zero, userData: UnsafeMutableRawPointer(bitPattern: 10_005)),
+        "row 10004")
+      view.tips = RowTips(count: rows - 1, top: 2, height: 20, text: text)  // a row gone: placed again, around what shows
+      XCTAssertTrue(view.tipsRange.contains(10_000), "\(view.tipsRange)")
+      XCTAssertLessThan(Date().timeIntervalSince(started), 0.5)
+    }
+
     /// Copies keep the frequency in megahertz to every decimal resolved, whatever unit the list shows, and carry when
     /// the signal was first and last seen, its Duration in seconds and its sweeps. The list's time is when it was first
     /// seen, with how long it lasted after it; copies have the time alone.

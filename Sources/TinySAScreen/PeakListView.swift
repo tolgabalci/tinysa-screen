@@ -1714,18 +1714,25 @@ struct BottomPin: NSViewRepresentable {
         // Rows come at the end of the rectangles, which go by a row's place, not by which row it is: only the new
         // ones added. Placing every row's again as rows came grew with the session, 12% of the list's time with 1,450
         // rows (1.8.0).
-        if tips.count > oldValue.count, tips.top == oldValue.top, tips.height == oldValue.height, tipsPlaced == oldValue.count,
+        if tips.count > oldValue.count, tips.top == oldValue.top, tips.height == oldValue.height,
           bounds.width == tipsWidth
         {
-          placeTips(from: oldValue.count)
+          // Only where the rows registered reach the end, as they do while the list follows its newest rows.
+          if tipsRange.upperBound == oldValue.count { placeTips(from: oldValue.count) }
         } else {
           placeTips()
         }
       }
     }
     private var tipsWidth: CGFloat = 0
+    /// The rows whose rectangles are registered: those in sight and `tipsAround` either side, moved along as the list
+    /// scrolls (`keepTips`). AppKit takes a view's tooltips away one at a time, each a search through the rest, so
+    /// taking away every row's, as a change of width or a row going does, grew with the square of the rows: 0.27 s at
+    /// 10,000 rows and 1.1 s at 20,000, the window held all that time (1.8.0).
+    private(set) var tipsRange = 0..<0
+    static let tipsAround = 64
     /// How many rows' rectangles are registered.
-    private(set) var tipsPlaced = 0
+    var tipsPlaced: Int { tipsRange.count }
 
     override var isFlipped: Bool { true }  // the rows from the top, as SwiftUI lays them out
 
@@ -1734,20 +1741,51 @@ struct BottomPin: NSViewRepresentable {
       if newSize.width != tipsWidth { placeTips() }
     }
 
-    /// A rectangle a row, from the top, as wide as the rows.
-    /// `first`: the rows before it already have theirs.
-    private func placeTips(from first: Int = 0) {
-      if first == 0 {
+    /// The rows in sight, from the top.
+    private var rowsInSight: Range<Int> {
+      guard tips.height > 0, tips.count > 0 else { return 0..<0 }
+      // None in sight (out of a window): the first rows, as far as `tipsAround` reaches.
+      let shown = visibleRect
+      guard !shown.isEmpty, shown.minY.isFinite, shown.maxY.isFinite else { return 0..<0 }
+      // Kept to the rows before it's made a whole number: a view out of a window can say it shows all the plane.
+      func row(_ y: CGFloat, _ rule: FloatingPointRoundingRule) -> Int {
+        Int(min(max(Double((y - tips.top) / tips.height).rounded(rule), 0), Double(tips.count)))
+      }
+      let low = row(shown.minY, .down)
+      return low..<min(max(low, row(shown.maxY, .up)), low + 512)  // a list's height in rows, at most
+    }
+
+    /// A rectangle a row, from the top, as wide as the rows, for the rows in sight and `tipsAround` either side.
+    /// `first`: the rows before it already have theirs, and the ones from it are added up to the same reach.
+    private func placeTips(from first: Int? = nil) {
+      let sight = rowsInSight
+      let reach = max(0, sight.lowerBound - Self.tipsAround)..<min(tips.count, sight.upperBound + Self.tipsAround)
+      var range: Range<Int>
+      if let first, !tipsRange.isEmpty {
+        range = first..<max(first, reach.upperBound)
+      } else {
         removeAllToolTips()
-        tipsPlaced = 0
+        tipsRange = 0..<0
+        range = reach
       }
       tipsWidth = bounds.width
       guard tips.height > 0, bounds.width > 0 else { return }
-      for i in first..<max(first, tips.count) {
+      if first == nil && range.isEmpty { return }
+      for i in range {
         let rect = NSRect(x: 0, y: tips.top + CGFloat(i) * tips.height, width: bounds.width, height: tips.height)
         addToolTip(rect, owner: self, userData: UnsafeMutableRawPointer(bitPattern: i + 1))
       }
-      tipsPlaced = max(first, tips.count)
+      tipsRange = tipsRange.isEmpty ? range : tipsRange.lowerBound..<max(tipsRange.upperBound, range.upperBound)
+    }
+
+    /// The registered rows still cover what's in sight, with a few rows either side, or they're placed around it again.
+    private func keepTips() {
+      let sight = rowsInSight
+      let cushion = Self.tipsAround / 4
+      let needed = max(0, sight.lowerBound - cushion)..<min(tips.count, sight.upperBound + cushion)
+      guard !needed.isEmpty, needed.lowerBound < tipsRange.lowerBound || needed.upperBound > tipsRange.upperBound
+      else { return }
+      placeTips()
     }
 
     /// The row's tooltip as it is when it shows: held or gone, its number now.
@@ -1782,6 +1820,7 @@ struct BottomPin: NSViewRepresentable {
     override func layout() {
       super.layout()
       attach()
+      keepTips()
     }
 
     /// Watching the scroll view the rows are in, once there is one (SwiftUI may make it after this view moves to the
@@ -1842,6 +1881,7 @@ struct BottomPin: NSViewRepresentable {
 
     private func clipChanged() {
       list?.updateNewOutOfView()  // the rows shown changed: "2 New" counts again
+      keepTips()
       guard let scroll else { return }
       let size = scroll.contentView.bounds.size
       guard let shown = shownSize, atBottom != nil else {
