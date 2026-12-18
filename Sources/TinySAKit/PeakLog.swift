@@ -148,8 +148,9 @@ public struct PeakLog: Sendable {
   /// The tinySA's level unit, as the hold has it (`PeakHold.State.unit`): the levels' column says it. dBm when not
   /// known. A list's rows are all in one unit: the hold starts over on another.
   public private(set) var unit = LevelUnit.dBm.name
-  /// The next row's id: rows are taken out (`dismiss`), so not their count.
-  var nextID = 0
+  /// The next row's id: rows are taken out (`dismiss`), so not their count. Ids only grow, so the rows are in the
+  /// order of their ids, and a row with a higher id than any before is new.
+  public internal(set) var nextID = 0
   /// How far a peak may have moved and be the same, on the latest graph (`nearby`).
   private var near = 3
   /// The latest sweep counted for Duration.

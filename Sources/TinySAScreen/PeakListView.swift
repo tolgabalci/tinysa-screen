@@ -264,7 +264,7 @@ final class PeakList: ObservableObject {
     /// The list's rows as `log` has them, for pictures and tests of rows the sweeps would take long to make.
     func show(_ log: PeakLog) {
       self.log = log
-      noteArrivals(in: log, besides: markerLog, markers: false)
+      noteArrivals(in: log, markers: false)
       fitColumns(afresh: true)
     }
   #endif
@@ -341,7 +341,7 @@ final class PeakList: ObservableObject {
     log.rbw = rbw  // a wideband signal is a few RBWs wide at least
     if log.update(with: state) {
       self.log = log
-      noteArrivals(in: log, besides: markerLog, markers: false)
+      noteArrivals(in: log, markers: false)
     }
     if let state {
       latest = state
@@ -399,7 +399,7 @@ final class PeakList: ObservableObject {
     var log = markerLog
     if log.update(markers: readings, step: step, unit: unit) {
       markerLog = log
-      noteArrivals(in: log, besides: self.log, markers: true)
+      noteArrivals(in: log, markers: true)
     }
   }
 
@@ -442,8 +442,6 @@ final class PeakList: ObservableObject {
 
   /// Each row's arrival, by its id, for the new mark: the rows of both lists, as they came.
   private(set) var arrivals: [Int: Arrival] = [:]
-  /// The rows the lists have had, by id: a row's arrival is let go once its mark ends, and it stays known.
-  private var seen: Set<Int> = []
   private var batches = 0
   /// When each row's mark is at: its wash showing (`washing`), its bar showing (`barred`), by key. The list is drawn
   /// again only as these change, a mark beginning or ending: Core Animation runs each fade between (`RowMarks`).
@@ -454,35 +452,36 @@ final class PeakList: ObservableObject {
 
   /// The rows new to the list with this update: their arrival noted, one batch. A row already there, changed or come
   /// back to its peak, isn't new.
-  /// Rows listed before and gone since, joined into another or closed: a row that takes them in later is no new
-  /// signal. Kept to the latest few thousand.
-  private var listedOnce = Set<Int>()
+  /// The highest row id each list had listed at its last update: a log's ids only grow (`PeakLog.nextID`), so a row
+  /// above it is new to the list, and one at or under it was listed (or came and went within an update). Rows found
+  /// by sets of every row's id, made again on every sweep, grew with the session: 5.6 ms a sweep at 20,000 rows, the
+  /// side list's time at idle (1.8.0).
+  private var listedUpTo = (peaks: -1, markers: -1)
 
-  private func noteArrivals(in log: PeakLog, besides other: PeakLog, markers: Bool) {
-    func key(_ id: Int, _ marker: Bool) -> Int { marker ? -id - 1 : id }
-    let ids = log.entries.map { key($0.id, markers) } + other.entries.map { key($0.id, !markers) }
+  private func noteArrivals(in log: PeakLog, markers: Bool) {
+    func key(_ id: Int) -> Int { markers ? -id - 1 : id }
+    var upTo = markers ? listedUpTo.markers : listedUpTo.peaks
+    if log.nextID <= upTo { upTo = -1 }  // another log in the list's place (`show`): all of it new
     // New is a signal this list shows for the first time. A row that takes in rows listed before (a wideband signal's
     // block filling in, `joined`) or goes on from one (`continues`, past an hour) is a signal already listed: it keeps
     // their start, so it sorts among the older rows, where a wash or "N New" pointing at it read as wrong.
     // So is a row that starts as a listed row did, the same second, within its width: a narrow signal's row coming back
     // as a wideband block in a row of its own beside it (909.24 MHz, 496 kHz wide, beside 909.05 MHz from 13:38:58).
-    // Only the rows not seen before are looked at, and the listed ones only for them: copying every row on every
-    // sweep grew with the list.
-    let fresh = log.entries.indices.filter { i in
-      let entry = log.entries[i]
-      guard !seen.contains(key(entry.id, markers)) else { return false }
+    // Only the rows not listed before are looked at, from the newest back, and the listed ones only for them.
+    var fresh: [Int] = []
+    for entry in log.entries.reversed() {
+      guard entry.id > upTo else { break }
       let before = entry.joined + (entry.continues.map { [$0] } ?? [])
-      if before.contains(where: { seen.contains(key($0, markers)) || listedOnce.contains(key($0, markers)) }) { return false }
+      if before.contains(where: { $0 <= upTo }) { continue }
       let second = entry.shownTime.timeIntervalSince1970.rounded(.down)
       let reach = (entry.width ?? 0) / 2
-      return !log.entries.contains {
-        seen.contains(key($0.id, markers)) && $0.shownTime.timeIntervalSince1970.rounded(.down) == second
+      let besideListed = log.entries.contains {
+        $0.id <= upTo && $0.shownTime.timeIntervalSince1970.rounded(.down) == second
           && abs($0.frequency - entry.frequency) <= reach
       }
-    }.map { key(log.entries[$0].id, markers) }
-    listedOnce.formUnion(seen)
-    if listedOnce.count > 4096 { listedOnce = Set(listedOnce.sorted().suffix(2048)) }
-    seen = Set(ids)  // ids aren't used again: a row gone is let go
+      if !besideListed { fresh.append(key(entry.id)) }
+    }
+    if markers { listedUpTo.markers = log.nextID - 1 } else { listedUpTo.peaks = log.nextID - 1 }
     lastFresh = Set(fresh)
     guard !fresh.isEmpty else { return }
     let time = now()
@@ -666,7 +665,6 @@ final class PeakList: ObservableObject {
     markerLog.clear()
     arrivals = [:]
     phases = MarkPhases()
-    seen = []
     highlighted = []
     fitColumns(afresh: true)
   }
