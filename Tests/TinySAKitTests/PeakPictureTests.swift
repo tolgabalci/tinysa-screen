@@ -1118,6 +1118,15 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertEqual(gif.height - plain.height, 2 * two, "two rows at twice the screen's size, not the 85 pixels taken")
   }
 
+  /// The third row is kept only where it spares a label that two rows draw smaller, never where three rows leave it
+  /// smaller too.
+  func testAGIFKeepsTheThirdRowOnlyWhereItSparesALabel() {
+    XCTAssertFalse(GIF.thirdRowSpares(smallerWithTwo: 0, smallerWithRoom: 0), "none smaller with two rows")
+    XCTAssertTrue(GIF.thirdRowSpares(smallerWithTwo: 1, smallerWithRoom: 0), "one spared")
+    XCTAssertTrue(GIF.thirdRowSpares(smallerWithTwo: 3, smallerWithRoom: 2), "one of three spared")
+    XCTAssertFalse(GIF.thirdRowSpares(smallerWithTwo: 2, smallerWithRoom: 2), "three rows leave them smaller too")
+  }
+
   /// The recorder keeps the hold as it was when nothing recorded, so a recording knows it from its start.
   func testARecordingKnowsTheHoldFromItsStart() throws {
     let state = try held([(screen(peaks: [(100, 120)]), 0)])

@@ -281,6 +281,10 @@ public enum GIF {
     var duration: TimeInterval
   }
 
+  /// Whether a GIF's third row of room spares a picture's labels: fewer drawn smaller with the room the window's labels
+  /// took than with two rows. Still as many smaller with it, it spares none, and the GIF keeps two rows.
+  static func thirdRowSpares(smallerWithTwo two: Int, smallerWithRoom room: Int) -> Bool { room < two }
+
   /// The GIF's images, each to `each` as it's encoded (its width to `started` first); nil without a frame, or once
   /// `stop` says to stop.
   static func render(
@@ -321,8 +325,8 @@ public enum GIF {
         guard state != last else { continue }
         last = state
         guard let state else { continue }
-        let smaller = lower.picture.labelsSmaller(state, memory: lower.memory)
-        if full.picture.labelsSmaller(state, memory: full.memory) < smaller {
+        let two = lower.picture.labelsSmaller(state, memory: lower.memory)
+        if Self.thirdRowSpares(smallerWithTwo: two, smallerWithRoom: full.picture.labelsSmaller(state, memory: full.memory)) {
           spares = true
           break
         }
