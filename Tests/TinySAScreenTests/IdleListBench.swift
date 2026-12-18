@@ -124,20 +124,22 @@
           draw()
           RunLoop.current.run(until: Date().addingTimeInterval(0.02))
         }
-        var model = 0.0
-        var total = 0.0
+        var models: [Double] = []
+        var totals: [Double] = []
         for n in 5..<(5 + sweeps) {
           let t0 = Self.cpu()
           list.update(sweep(n, arriving: arriving))
           let t1 = Self.cpu()
           draw()
           RunLoop.current.run(until: Date().addingTimeInterval(0.005))
-          model += t1 - t0
-          total += Self.cpu() - t0
+          models.append(t1 - t0)
+          totals.append(Self.cpu() - t0)
         }
+        // The middle sweep's, the other programs' bursts on a busy Mac left out.
+        func median(_ values: [Double]) -> Double { values.sorted()[values.count / 2] * 1000 }
         let line = String(
-          format: "IDLE_BENCH rows %d: %.3f ms a sweep, of which list.update %.3f (rows now %d)", size,
-          total / Double(sweeps) * 1000, model / Double(sweeps) * 1000, list.rows.count)
+          format: "IDLE_BENCH rows %d: %.3f ms a sweep, of which list.update %.3f (medians; rows now %d)", size,
+          median(totals), median(models), list.rows.count)
         print(line)
         report += line + "\n"
       }
