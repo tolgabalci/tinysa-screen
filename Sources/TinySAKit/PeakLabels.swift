@@ -1120,13 +1120,21 @@ public enum PeakLabels {
     _ formed: [(place: Place, form: Form)], sizes: [[CGSize]], _ forms: [Form], tops: [CGPoint], order: [Int]?,
     within bounds: CGRect, gap: CGFloat, trace: [CGPoint?], previous: [CGRect?], previousForms: [Form?],
     others: [CGPoint], words: [CGRect], taken: [Taken], tips: [CGPoint?], numbers: [Int], memory: LabelMemory,
-    at moment: Date, shared: SharedSpots? = nil
+    at moment: Date, shared: SharedSpots? = nil, skipsRefused: Bool = false
   ) -> (placed: [(place: Place, form: Form)], gone: Set<Int>)? {
     guard crowdLayouts, previous.contains(where: { $0 != nil }) else { return nil }
     let loose = loosened(formed, tops: tops).filter {
       $0 < numbers.count && memory.crowdLeft(numbers[$0], at: moment, within: crowdHold) == nil
     }
     guard !loose.isEmpty else { return nil }
+    // A crowd refused isn't tried again while nothing in its stretch changed (`stretch`), where the caller asks: the
+    // first layout's crowd only. The second layout's (LabelSolver) tries every time, as it did.
+    let stretch =
+      skipsRefused && !retriesRefused && engine == .current
+      ? Self.stretch(
+        formed, loose: loose, sizes: sizes, tops: tops, tips: tips, numbers: numbers, within: bounds, gap: gap,
+        words: words, taken: taken) : nil
+    if let stretch, memory.refusedCrowd == stretch { return nil }
     var gone = Set<Int>()
     // The second layout's memory: the trial from where the layout before it began (marked 0 by the caller), and put back
     // where it isn't taken.
@@ -1147,12 +1155,51 @@ public enum PeakLabels {
       guard let left = memory.crowdLeft(numbers[i], at: moment, within: crowdHold) else { return false }
       return hypot(fresh[i].place.rect.midX - left.midX, fresh[i].place.rect.midY - left.midY) <= left.height / 2
     }
-    guard !back, clearlyNearer(fresh, than: formed, tops: tops, whole: forms.first ?? .full) else {
+    guard !back else {
       memory.restoreSolver(1)
       return nil
     }
+    guard clearlyNearer(fresh, than: formed, tops: tops, whole: forms.first ?? .full) else {
+      memory.restoreSolver(1)
+      if let stretch { memory.refusedCrowd = stretch }
+      return nil
+    }
+    if stretch != nil { memory.refusedCrowd = nil }
     memory.noteCrowd(moved.map { (numbers[$0], formed[$0].place.rect) }, at: moment)
     return (fresh, gone)
+  }
+
+  /// Whether a crowd refused is tried again with nothing in its stretch changed (`stretch`): off but for a replay's
+  /// comparison (LABELS_CROWD_RETRIES).
+  nonisolated(unsafe) static var retriesRefused = ProcessInfo.processInfo.environment["LABELS_CROWD_RETRIES"] != nil
+
+  /// What a crowd's trial (`crowdLayout`) goes by in the crowd's stretch of the graph, three of its labels' widths
+  /// either side of its loosened labels' peaks: those labels, every other label there with its form and spot, their
+  /// peaks, tips and sizes, the analyzer's words and the labels leaving there, the bounds and the gap. Not the held line,
+  /// which moves a little at almost every sweep and only prices a spot, as `LabelMemory.Inputs` leaves it out.
+  static func stretch(
+    _ formed: [(place: Place, form: Form)], loose: Set<Int>, sizes: [[CGSize]], tops: [CGPoint], tips: [CGPoint?],
+    numbers: [Int], within bounds: CGRect, gap: CGFloat, words: [CGRect], taken: [Taken]
+  ) -> [UInt] {
+    let width = loose.compactMap { $0 < sizes.count ? sizes[$0].first?.width : nil }.max() ?? 0
+    let xs = loose.compactMap { $0 < tops.count ? tops[$0].x : nil }
+    guard let low = xs.min(), let high = xs.max() else { return [] }
+    let (left, right) = (low - 3 * width, high + 3 * width)
+    func across(_ rect: CGRect) -> Bool { rect != .zero && rect.maxX >= left && rect.minX <= right }
+    var key = [bounds.minX, bounds.minY, bounds.width, bounds.height, gap].map(\.bitPattern)
+    func put(_ rect: CGRect) { key += [rect.minX, rect.minY, rect.width, rect.height].map(\.bitPattern) }
+    for i in formed.indices where i < tops.count && i < numbers.count {
+      let rect = formed[i].place.rect
+      guard loose.contains(i) || (left...right).contains(tops[i].x) || across(rect) else { continue }
+      key += [UInt(bitPattern: numbers[i]), loose.contains(i) ? 1 : 0, UInt(formed[i].form.rawValue)]
+      key += [tops[i].x.bitPattern, tops[i].y.bitPattern]
+      if i < tips.count, let tip = tips[i] { key += [1, tip.x.bitPattern, tip.y.bitPattern] } else { key.append(0) }
+      if i < sizes.count { for size in sizes[i] { key += [size.width.bitPattern, size.height.bitPattern] } }
+      put(rect)
+    }
+    for word in words where across(word) { put(word) }
+    for leaving in taken where across(leaving.rect) { put(leaving.rect) }
+    return key
   }
 
   /// How far a label at `rect` is from its peak's `top`: from the box's nearest point.
@@ -3087,6 +3134,20 @@ public final class LabelMemory: @unchecked Sendable {
   private var leftSpots: [Int: (left: CGRect, at: Date)] = [:]
   /// Labels `PeakLabels.notBack` kept where they were, by number, until a layout with something new.
   private var heldSpots: [Int: CGRect] = [:]
+  /// The stretch of the last crowd a trial refused (`PeakLabels.stretch`), not tried again while it's the same.
+  public var refusedCrowd: [UInt]? {
+    get {
+      lock.lock()
+      defer { lock.unlock() }
+      return refused
+    }
+    set {
+      lock.lock()
+      defer { lock.unlock() }
+      refused = newValue
+    }
+  }
+  private var refused: [UInt]?
   /// Labels a crowd's fresh layout moved, by number: the spot each left and when.
   private var crowdMoved: [Int: (left: CGRect, at: Date)] = [:]
 

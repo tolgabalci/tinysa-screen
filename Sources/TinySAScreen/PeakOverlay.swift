@@ -1090,7 +1090,8 @@ final class PeakOverlay {
       let crowd = PeakLabels.crowdLayout(
         formed, sizes: sizes, forms, tops: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
         previous: previous, previousForms: memory.previousForms(for: state), others: others, words: words,
-        taken: taken, tips: tips, numbers: state.peaks.map(\.number), memory: memory, at: moment, shared: shared)
+        taken: taken, tips: tips, numbers: state.peaks.map(\.number), memory: memory, at: moment, shared: shared,
+        skipsRefused: true)
     {
       formed = crowd.placed
       gone = crowd.gone
