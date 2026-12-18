@@ -294,12 +294,43 @@ public enum GIF {
     var caption = CaptionStrip(width: width * scale, scale: scale, options: options)
     // Room for labels above the screen, as much as the window's labels took anywhere in the clip (`LabelRoom`): the
     // GIF's that much taller, black there, its labels laid out with that room as the window's were.
-    let band = clip.hasPeaks ? options.labelRoom(clip.labelRoom()) * scale : 0
+    var band = clip.hasPeaks ? options.labelRoom(clip.labelRoom()) * scale : 0
     let screenHeight = height * scale
-    let canvasWidth = width * scale
-    let canvasHeight = band + screenHeight + (caption?.height ?? 0)
     let events = timeline(clip, frames: frames, options: options)
     guard !events.isEmpty else { return nil }
+    // The third row of room only where it spares a label that two would draw smaller: the owner, "the third level to
+    // be used only as a last resort to having labels shrunk", "only if it's absolutely needed". The window may have had
+    // it free, unscaled; the GIF pays for it in height. Every picture of peaks laid out once with two rows and once with
+    // the room the window's labels took, each from the window's labels as the GIF starts: none spared, the GIF has two.
+    let two = (LabelRoom.steps - 1) * Int(LabelRoom.step) * scale
+    if band > two, let look = options.peaks {
+      func layouts(above: Int) -> (picture: PeakPicture, memory: LabelMemory) {
+        let picture = PeakPicture(
+          width: width * scale, height: above + screenHeight, scale: scale, look: look, locale: options.locale,
+          timeZone: options.timeZone, above: above)
+        let memory = LabelMemory()
+        if let window = clip.labels(at: clip.start) { memory.seed(window, scale: CGFloat(scale), above: CGFloat(above)) }
+        return (picture, memory)
+      }
+      let (lower, full) = (layouts(above: two), layouts(above: band))
+      var last: PeakHold.State?
+      var spares = false
+      for (k, event) in events.enumerated() {
+        if k % 16 == 0, stop() { return nil }
+        let state = clip.peaks(at: event.caption.clock)
+        guard state != last else { continue }
+        last = state
+        guard let state else { continue }
+        let smaller = lower.picture.labelsSmaller(state, memory: lower.memory)
+        if full.picture.labelsSmaller(state, memory: full.memory) < smaller {
+          spares = true
+          break
+        }
+      }
+      if !spares { band = two }
+    }
+    let canvasWidth = width * scale
+    let canvasHeight = band + screenHeight + (caption?.height ?? 0)
     started(canvasWidth)
 
     var palette = Palette()

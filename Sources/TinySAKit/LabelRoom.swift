@@ -170,12 +170,25 @@ public struct LabelRoom: Equatable, Sendable {
   /// answers it the same way, laying out once with the room it has and once with each further step's (`ScreenView`'s
   /// `roomsAbove`), and the window makes the room (`laidOut`): the window's free room first, then a slide, then a shrink
   /// with a slide (`place`).
-  public static func stepsWanted(_ now: Need, _ more: [Need?]) -> Int {
+  ///
+  /// `lastResort`: the further step, by its place in `more`, taken only where it spares a label drawn smaller: the last
+  /// step where it means scaling the picture down (`lastResort(level:scales:)`). The owner: "If resizing of the tinySA
+  /// image is necessary, I want the third level to be used only as a last resort to having labels shrunk." Labels
+  /// below their peaks, far from them or on the held line are no reason for it.
+  public static func stepsWanted(_ now: Need, _ more: [Need?], lastResort: Int? = nil) -> Int {
     var best = (steps: 0, need: now)
     for (k, need) in more.enumerated() {
       guard let need, need.weight < best.need.weight else { continue }
+      if k == lastResort, need.smaller >= best.need.smaller { continue }
       best = (k + 1, need)
     }
     return best.steps
+  }
+
+  /// Which further step (by its place in the steps from `level` on, the next first) is the last resort for labels
+  /// drawn smaller (`stepsWanted`): the last step, where reaching it scales the picture down (`scales`); nil where it
+  /// doesn't, or where the room is already there.
+  public static func lastResort(level: Int, scales: Bool) -> Int? {
+    scales && level < steps ? steps - level - 1 : nil
   }
 }

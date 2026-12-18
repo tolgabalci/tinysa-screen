@@ -72,6 +72,7 @@ final class ScreenView: NSView {
     overlay.labelsNoted = { [weak self] in self?.labelsNoted?($0) }
     overlay.roomAtTop = { [weak self] in self?.noteRoom(more: $0, used: $1) }
     overlay.roomsAbove = { [weak self] in self?.roomsAbove ?? [] }
+    overlay.lastResort = { [weak self] in self?.lastResort }
     return overlay
   }()
   /// The labels as laid out each time they're drawn anew, in the screen's pixels (`PeakOverlay.labelsNoted`).
@@ -905,6 +906,15 @@ final class ScreenView: NSView {
       if Self.roomStepShown != nil { return [] }
     #endif
     return Array(rooms.dropFirst(labelRoom.level + 1))
+  }
+
+  /// The further step (by its place in `roomsAbove`) the labels may take only to spare one drawn smaller: the last step
+  /// where the picture must be scaled down for its room (`LabelRoom.lastResort`). Its room free, the picture centred or
+  /// slid down unscaled, it's as any other step.
+  private var lastResort: Int? {
+    let scaled = LabelRoom.place(pictureSize, in: bounds.size, wanted: CGFloat(LabelRoom.steps) * LabelRoom.step).scale
+    let fit = LabelRoom.place(pictureSize, in: bounds.size, wanted: 0).scale
+    return LabelRoom.lastResort(level: labelRoom.level, scales: Double(scaled) < Double(fit) - 1e-9)
   }
 
   /// After each layout of the labels (`PeakOverlay.roomAtTop`): the steps the labels want at once, in one move; back

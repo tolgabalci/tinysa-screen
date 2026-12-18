@@ -65,6 +65,27 @@ final class LabelRoomTests: XCTestCase {
     XCTAssertEqual(LabelRoom.stepsWanted(now, [now, now]), 0, "none for room that spares nothing")
   }
 
+  func testTheThirdStepThatScalesThePictureIsOnlyForALabelDrawnSmaller() {
+    let now = LabelRoom.Need(below: 3)
+    // From no room: the third step is the last of the three, and only where reaching it scales the picture.
+    let last = LabelRoom.lastResort(level: 0, scales: true)
+    XCTAssertEqual(last, 2)
+    XCTAssertNil(LabelRoom.lastResort(level: 0, scales: false), "its room free, it's as any other step")
+    XCTAssertNil(LabelRoom.lastResort(level: 3, scales: true), "the room already made")
+    XCTAssertEqual(LabelRoom.lastResort(level: 2, scales: true), 0)
+    let below = [LabelRoom.Need(below: 3), LabelRoom.Need(below: 2), LabelRoom.Need()]
+    XCTAssertEqual(LabelRoom.stepsWanted(now, below), 3, "without the rule, the third step for labels below")
+    XCTAssertEqual(LabelRoom.stepsWanted(now, below, lastResort: last), 2, "labels below are no reason for it")
+    let smaller = LabelRoom.Need(smaller: 1, below: 1)
+    XCTAssertEqual(
+      LabelRoom.stepsWanted(smaller, [smaller, smaller, LabelRoom.Need(below: 1)], lastResort: last), 3,
+      "a label spared being drawn smaller is")
+    let more = LabelRoom.Need(smaller: 1, below: 2)
+    XCTAssertEqual(
+      LabelRoom.stepsWanted(more, [more, LabelRoom.Need(smaller: 1, below: 1), LabelRoom.Need(smaller: 1)], lastResort: last),
+      2, "not where it spares no more of them than the second")
+  }
+
   func testALayoutWantsRoomWhereItWouldSpareALabelBelowItsPeak() {
     // A peak at the graph's top: its label below it, over the line, without room; right above it with room.
     let top = CGPoint(x: 100, y: 10)

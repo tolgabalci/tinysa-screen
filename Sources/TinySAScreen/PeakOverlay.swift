@@ -620,13 +620,15 @@ final class PeakOverlay {
       // The room above each further step of the labels' room would give, in this layout's points: laid out with each
       // too, to say how many steps the labels want (`LabelRoom.stepsWanted`).
       let more = Self.roomAbove ? (roomsAbove?() ?? []).map { min($0 * scale, most) } : []
+      // The step taken only to spare a label drawn smaller (`LabelRoom.lastResort`).
+      let lastResort = Self.roomAbove ? self.lastResort?() : nil
       // The picture scaled (the window resized, or the labels' room made): the labels where they were on it, not
       // laid out afresh, and no move of theirs.
       if let was = labelScale, was != scale, was > 0 { labelMemory.rescale(by: scale / was) }
       labelScale = scale
       let (tops, places, chosen, gone) = place(
         sizes, forms, for: state, scale: scale, gap: PeakLabels.labelGap, memory: labelMemory, taken: taken,
-        above: above, more: more)
+        above: above, more: more, lastResort: lastResort)
       if !lastLayout.cached, let noted = labelMemory.places(scale: scale, at: Date()) { labelsNoted?(noted) }
       if !lastLayout.cached {
         // How much of the room above the picture the labels take, in the screen's pixels, and whether they want more:
@@ -791,12 +793,12 @@ final class PeakOverlay {
   /// that comes back for things since changed is where the next one starts from, and only the newest waits its turn.
   private func place(
     _ sizes: [[CGSize]], _ forms: [PeakLabels.Form], for state: PeakHold.State, scale: CGFloat, gap: Int,
-    memory: LabelMemory, taken: [PeakLabels.Taken] = [], above: CGFloat = 0, more: [CGFloat] = []
+    memory: LabelMemory, taken: [PeakLabels.Taken] = [], above: CGFloat = 0, more: [CGFloat] = [], lastResort: Int? = nil
   ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>) {
     // The same as last time (a wash or a fade begun, the pointer over a row): the layout as it was, not worked out again.
     let key = PlaceKey(
       state: state, sizes: sizes, forms: forms, scale: scale, gap: gap, above: above, more: more,
-      flatLine: PeakHold.flatLine,
+      lastResort: lastResort, flatLine: PeakHold.flatLine,
       taken: taken.map { PlaceKey.Spot(rect: $0.rect, from: $0.arrow?.from, to: $0.arrow?.to, line: $0.line) })
     let id = ObjectIdentifier(memory)
     if let last = laidOut[id], last.key == key {
@@ -806,7 +808,8 @@ final class PeakOverlay {
     let asked = CACurrentMediaTime()
     if Self.inline {
       let out = Self.layOut(
-        sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken, above: above, more: more)
+        sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken, above: above, more: more,
+        lastResort: lastResort)
       lastLayout = LabelFlight.Layout(
         fresh: out.fresh, far: out.far, left: out.left, why: out.why, seconds: CACurrentMediaTime() - asked)
       if memory === labelMemory {
@@ -819,7 +822,8 @@ final class PeakOverlay {
     }
     lay(key, id: id, asked: asked) {
       Self.layOut(
-        sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken, above: above, more: more)
+        sizes, forms, for: state, scale: scale, gap: gap, memory: memory, taken: taken, above: above, more: more,
+        lastResort: lastResort)
     }
     lastLayout = LabelFlight.Layout(cached: true, waiting: true)
     return Self.asItWas(sizes, forms, for: state, scale: scale, gap: gap, memory: memory)
@@ -946,6 +950,8 @@ final class PeakOverlay {
   /// The room above the picture each further step of the labels' room would give, the next first, in the screen's
   /// pixels: none at the last step (`ScreenView`'s `LabelRoom`).
   var roomsAbove: (() -> [CGFloat])?
+  /// Which of those steps is taken only to spare a label drawn smaller (`LabelRoom.lastResort`).
+  var lastResort: (() -> Int?)?
 
   /// Whether labels take room above the picture (`LabelRoom`): Settings › Peaks › Allow label overflow, set as the
   /// app starts and as it changes (`AppDelegate`), and off for a replay's comparison (LABELS_NO_ROOM, `roomRefused`).
@@ -988,6 +994,7 @@ final class PeakOverlay {
     var gap: Int
     var above: CGFloat
     var more: [CGFloat]
+    var lastResort: Int?
     var flatLine: Bool
     var taken: [Spot]
   }
@@ -1006,7 +1013,8 @@ final class PeakOverlay {
 
   nonisolated private static func layOut(
     _ sizes: [[CGSize]], _ forms: [PeakLabels.Form], for state: PeakHold.State, scale: CGFloat, gap: Int,
-    memory: LabelMemory, taken: [PeakLabels.Taken], above: CGFloat = 0, more: [CGFloat] = []
+    memory: LabelMemory, taken: [PeakLabels.Taken], above: CGFloat = 0, more: [CGFloat] = [],
+    lastResort: Int? = nil
   ) -> Laid {
     let tops = state.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
     // A signal's tips joined as one: its arrow points at a real tip (`PeakLabels.aimed`).
@@ -1142,7 +1150,7 @@ final class PeakOverlay {
           }
           tried.append(need(placed, tops, whole, g, trace, roomier))
         }
-        wants = LabelRoom.stepsWanted(now, tried)
+        wants = LabelRoom.stepsWanted(now, tried, lastResort: lastResort)
       }
     }
     // For the flight recorder: what refused the spots right by its peak, for each label placed away from it (with an

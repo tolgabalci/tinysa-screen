@@ -337,11 +337,14 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   `stepsWanted`: the layout laid out once more with each further step's room), the window takes the smallest step that
   spares the most, never one whose layout leaves the room it adds empty (three at most): its free room first, then a
   slide, then a shrink with a slide. It grows back in one move to the smallest step still in use once the rest has gone
-  unused for a minute (`LabelRoom`). The owner: "only shrink as much as you need", never in anticipation. Settings ›
+  unused for a minute (`LabelRoom`). The owner: "only shrink as much as you need", never in anticipation. The third
+  step, where it means scaling the picture down, is a last resort to a label drawn smaller (`LabelRoom.lastResort`):
+  labels below their peaks, far from them or on the held line are no reason for it, and a GIF has its third row only
+  where it spares a label that two rows would draw smaller (`GIF.render`). Settings ›
   Peaks › Allow label overflow (on by default) keeps labels on the picture when off, and Settings › GIFs has its own,
   which `record` and `capture` follow (`GIFOptions.labelsAbove`, `--no-label-overflow`). `LABELS_NO_ROOM` turns the
-  room off for a replay or a comparison of layouts, whatever Settings say. A GIF is as tall as the most room the window's labels took in it, a screenshot as
-  the room they take then.
+  room off for a replay or a comparison of layouts, whatever Settings say. A GIF is as tall as the most room the window's labels took in it, two
+  rows at most unless the third spares a label drawn smaller, a screenshot as the room they take then.
 - **Settings never clear the hold.** Another Peak hold time or Number of peaks keeps what's held (`PeakHold.window`,
   `peakCount`). Only Clear Peaks, another span, another unit or the Peaks choice start it over.
 - **A GIF lets go when the window did.** A level is let go a hold time after it was last reached. A hold begun

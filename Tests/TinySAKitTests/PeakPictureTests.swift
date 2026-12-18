@@ -1095,6 +1095,29 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertEqual(kept.height, flat.height)
   }
 
+  /// A GIF's third row of room is a last resort to labels drawn smaller (the owner): the window's labels took the
+  /// third, but two rows hold every label whole, so the GIF has two.
+  func testAGIFTakesTheThirdRowOnlyForALabelDrawnSmaller() throws {
+    let state = try held([(screen(peaks: [(100, 6), (300, 8), (420, 5)]), 0)])
+    let recorder = FrameRecorder()
+    recorder.notePeaks(state, at: start)
+    let id = recorder.begin(at: start)
+    recorder.add(screen(peaks: [(100, 6), (300, 8), (420, 5)]), at: start)
+    recorder.add(screen(peaks: [(100, 6), (300, 8), (420, 5)]), at: start.addingTimeInterval(1))
+    var clip = try XCTUnwrap(recorder.end(id, at: start.addingTimeInterval(2)))
+    let options = GIFOptions(scale: 2, peaks: PeakLook(readouts: .labels), locale: us, timeZone: utc)
+    let plain = try XCTUnwrap(GIF.make(clip, options: options))
+    clip.labelPlaces = [
+      LabelPlaces(
+        time: start, since: state.since, graph: state.graph,
+        boxes: [1: CGRect(x: 80, y: -85, width: 40, height: 24)], columns: [1: 100])
+    ]
+    XCTAssertEqual(clip.labelRoom(), 85)
+    let gif = try XCTUnwrap(GIF.make(clip, options: options))
+    let two = (LabelRoom.steps - 1) * Int(LabelRoom.step)
+    XCTAssertEqual(gif.height - plain.height, 2 * two, "two rows at twice the screen's size, not the 85 pixels taken")
+  }
+
   /// The recorder keeps the hold as it was when nothing recorded, so a recording knows it from its start.
   func testARecordingKnowsTheHoldFromItsStart() throws {
     let state = try held([(screen(peaks: [(100, 120)]), 0)])

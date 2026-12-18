@@ -73,10 +73,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - Labels of peaks near the top go above the picture, in the window's empty space there. When a crowd needs more room
   at the top, even in a window the picture fills, the picture slides down, then shrinks to make room, only as much as
   the labels need and only when a label goes into it, before any label goes below its peak, onto the trace, far from it
-  or smaller. It grows back in one move once the room has gone unused for a minute. The tinySA's own settings never change for labels. With Settings › Peaks › Allow label
+  or smaller. Its third step, where it means shrinking the picture, only spares a label drawn smaller. It grows back in
+  one move once the room has gone unused for a minute. The tinySA's own settings never change for labels. With Settings › Peaks › Allow label
   overflow off, labels stay on the screen as before. Settings › GIFs has a switch of the same name for GIFs, which
   `record` and `capture` follow unless given `--label-overflow` or `--no-label-overflow`. A GIF or a screenshot has the
-  same room above the picture, as much as the labels used.
+  same room above the picture, as much as the labels used, and a GIF its third row only where it spares a label drawn smaller.
 - The window keeps up in crowded scenes. Labels are placed in a twentieth of a second, and a label drawn smaller grows
   back over the next moments. They no longer line up in a row away from their peaks and come straight back, or move onto
   the analyzer's own words and off again, and they stay put while nothing on the screen changes. A label leaving makes

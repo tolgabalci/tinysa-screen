@@ -611,6 +611,7 @@ final class LabelChurnReplayTests: XCTestCase {
       var time = 0.0
       var stamps: [Double] = []
       var maxLevel = 0
+      var mostAbove = 0
       // The picture's frame after each picture: how often it was scaled, and how often only moved.
       var (frameWas, rescales, slides) = (view.pictureArea, 0, 0)
       // Time at each step of the labels' room, and layouts at a step with no label in the room above the picture.
@@ -785,6 +786,7 @@ final class LabelChurnReplayTests: XCTestCase {
           }
         }
         maxLevel = max(maxLevel, view.labelRoomLevel)
+        mostAbove = max(mostAbove, view.labelsAbove)
         stepTime[min(view.labelRoomLevel, LabelRoom.steps)] += time - lastTime
         lastTime = time
         let frame = view.pictureArea
@@ -847,7 +849,7 @@ final class LabelChurnReplayTests: XCTestCase {
       PeakLabels.aimsRefused = 0
       (arrows, offLine, worstOff) = (0, 0, 0)
       farForLeaving = 0
-      print(String(format: "CHURN ROOM %@: shrinks %d, slides %d, seconds at steps 0-3: %@; layouts at a step with no label above the picture %d", url.lastPathComponent, rescales, slides, stepTime.map { String(format: "%.0f", $0) }.joined(separator: "/"), emptyBand))
+      print(String(format: "CHURN ROOM %@: shrinks %d, slides %d, seconds at steps 0-3: %@; layouts at a step with no label above the picture %d; the most room above the labels took %d pixels (a GIF's)", url.lastPathComponent, rescales, slides, stepTime.map { String(format: "%.0f", $0) }.joined(separator: "/"), emptyBand, mostAbove))
       emptyBand = 0
       print(String(format: "CHURN TABLE %@: labels %d, above %d, below near %d, below far %d, on the trace %d, smaller %d, rescales %d, faults %d", url.lastPathComponent, shownLabels, aboveLabels, belowNear, belowFar, onTrace, smaller, rescales, faults))
       print("CHURN labels below and far, by 10 s: " + farTimes.keys.sorted().map { "\($0): \(farTimes[$0]!)" }.joined(separator: ", "))

@@ -578,6 +578,18 @@ struct PeakPicture {
     return (lines, tops, places, padding)
   }
 
+  /// How many of `state`'s labels a layout draws smaller than whole, `memory` where they went before: a GIF's third row
+  /// of room is only for sparing one (`GIF.render`).
+  func labelsSmaller(_ state: PeakHold.State, memory: LabelMemory? = nil) -> Int {
+    let labelled = PeakHold.forLabels(state)
+    let labels = labelled.peaks.map {
+      $0.label(locale: locale, timeZone: timeZone, hours24: look.hours24, unit: labelled.unit)
+    }
+    let forms = PeakLabels.forms
+    let (_, _, chosen) = place(labelSizes(labels, forms: forms), forms, for: labelled, gap: PeakLabels.labelGap, memory: memory)
+    return chosen.filter { $0 != forms.first }.count
+  }
+
   /// Each label's size in every form it may take: whole, and smaller where it doesn't fit whole near its peak.
   func labelSizes(_ labels: [[String]], forms: [PeakLabels.Form]) -> [[CGSize]] {
     let padding = 2 * scale + (labelEdge - 1)
