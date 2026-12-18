@@ -92,6 +92,14 @@ final class LabelChurnReplayTests: XCTestCase {
         for f in found { for r in Set(f.2.map { $0.replacingOccurrences(of: #" \d+ MHz"#, with: " N MHz", options: .regularExpression) }) { why[r, default: 0] += 1 } }
         print(String(format: "PROBE %.2f s %@ at %.0f,%.0f %.0fx%.0f, top %.0f,%.0f, %.1f heights away; %d nearer spots, %d clean", now, name, place.rect.midX, place.rect.midY, size.width, size.height, top.x, top.y, reach / size.height, found.count, found.filter { $0.2.isEmpty }.count))
         for f in found.prefix(env["CHURN_PROBE_SHOW"].flatMap(Int.init) ?? 6) { print(String(format: "  at %.0f,%.0f (%.1f heights): %@", f.1.midX, f.1.midY, f.0 / size.height, f.2.isEmpty ? "clean" : f.2.joined(separator: ", "))) }
+        // CHURN_PROBE_CLEAN=N: the N nearest clean spots, with how many columns of the held line each covers.
+        if let n = env["CHURN_PROBE_CLEAN"].flatMap(Int.init) {
+          let held = PeakLabels.Line(p.trace, within: p.bounds, words: p.words)
+          print(String(format: "  now covers %d columns of the held line", held.covered(by: place.rect)))
+          for f in found.filter({ $0.2.isEmpty }).prefix(n) {
+            print(String(format: "  clean at %.0f,%.0f-%.0f,%.0f (%.2f heights), %@ its peak, covers %d", f.1.minX, f.1.minY, f.1.maxX, f.1.maxY, f.0 / size.height, f.1.maxY <= top.y - p.gap + 0.5 ? "above" : f.1.minY >= top.y + p.gap - 0.5 ? "below" : "beside", held.covered(by: f.1)))
+          }
+        }
         // Spots refused only by the labels leaving: free once they've gone.
         let byLeaving = found.filter { !$0.2.isEmpty && $0.2.allSatisfy { $0.contains("leaving") } }
         print("  refused only by labels leaving: \(byLeaving.count)" + (byLeaving.first.map { String(format: ", the nearest at %.0f,%.0f (%.1f heights): %@", $0.1.midX, $0.1.midY, $0.0 / size.height, $0.2.joined(separator: ", ")) } ?? ""))
