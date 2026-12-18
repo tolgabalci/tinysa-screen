@@ -286,7 +286,9 @@ final class LabelSolver: @unchecked Sendable {
       // at again only where something near it changed.
       let up = Self.bandNearer && Self.fix1 && field.ground.belowLast > 0 && place.arrowStart != nil
         && box.y1 <= ty - field.ground.gap + 0.5 && reach > box.h
-      if reach > 2 * box.h || up { lastFar[number] = box }
+      let down = Self.belowNearer && Self.fix1 && field.ground.belowLast > 0 && place.arrowStart != nil
+        && box.y0 >= ty + field.ground.gap - 0.5 && reach > box.h
+      if reach > 2 * box.h || up || down { lastFar[number] = box }
     }
     return (out, gone)
   }
@@ -627,6 +629,14 @@ final class LabelSolver: @unchecked Sendable {
   /// The labels this layout moved on purpose, nearer or to a better spot (fix 1): stay-put leaves them there.
   private var deliberate = Set<Int>()
 
+  /// Where a search's columns start for `start`: `start` where it's past the graph's edge `flush`, else on the columns
+  /// stepped from that edge, as before the band over the left panel, out to `least` (the bounds' edge over the panel).
+  static func onColumns(_ start: Double, from flush: Double, least: Double, step: Double) -> Double {
+    guard start < flush else { return start }
+    let back = ((flush - max(start, least)) / step).rounded(.down)
+    return flush - back * step
+  }
+
   /// Whether labels the layout moved go back where they were where that's still clean (`stayPut`): off only for a
   /// replay's comparison (LABELS_M10_MOVES).
   nonisolated(unsafe) static var staysPut = ProcessInfo.processInfo.environment["LABELS_M10_MOVES"] == nil
@@ -688,7 +698,12 @@ final class LabelSolver: @unchecked Sendable {
       let roomAbove = Self.fix1 && g.belowLast > 0
       let now = reach(c.box)
       let up = Self.bandNearer && roomAbove && c.arrow && c.box.y1 <= ty - g.gap + 0.5 && now > h
-      guard now > 2 * h || up, mayComeNearer(i, numbers) else { continue }
+      // And one below its peak more than its height from it: to the nearest clean spot half its height nearer or more, on
+      // any side (round 4 with the band over the left panel, constrained-961 at 49.49 and 61.49 s: 908 and 909 MHz 2
+      // heights below their peaks, clean spots at 0.6). Past 2 heights too: 908, at 2.08, held its near zone against 909
+      // and couldn't come nearer itself, as the room above kept it from spots below.
+      let down = Self.belowNearer && roomAbove && c.arrow && c.box.y0 >= ty + g.gap - 0.5 && now > h
+      guard now > 2 * h || up || down, mayComeNearer(i, numbers) else { continue }
       let region = Box(
         x0: tx - 2 * h - w - g.margin, y0: ty - 3 * h - g.margin, x1: tx + 2 * h + w + g.margin,
         y1: ty + 3 * h + g.margin)
@@ -716,9 +731,16 @@ final class LabelSolver: @unchecked Sendable {
       func holds(_ j: Int, freed: Bool) -> Bool {
         guard j != i else { return false }
         guard freed, let o = staying.placed[j] else { return true }
-        let far = hypot(max(o.box.x0 - g.tx[j], 0, g.tx[j] - o.box.x1), max(o.box.y0 - g.ty[j], 0, g.ty[j] - o.box.y1))
-          > 2 * o.box.h
-        return o.form > 0 || far
+        let reachJ = hypot(max(o.box.x0 - g.tx[j], 0, g.tx[j] - o.box.x1), max(o.box.y0 - g.ty[j], 0, g.ty[j] - o.box.y1))
+        guard o.form == 0 else { return true }
+        guard reachJ > 2 * o.box.h else { return false }
+        // In the room above the picture, a far neighbour's zone holds only against a label nearer its peak than that
+        // neighbour, or as near and later in the order: two far labels each held the other's room and stayed far both
+        // (round 4 with the band, raw-948 at 295.29 s: 915 and 916 MHz 2.05 heights above their peaks, every clean spot
+        // nearer in the other's zone). With no room above, as before.
+        guard Self.zonesByNeed, roomAbove else { return true }
+        let (mine, theirs) = (now / h, reachJ / o.box.h)
+        return theirs > mine + 0.05 || (theirs >= mine - 0.05 && field.rank[j] < field.rank[i])
       }
       func zone(_ j: Int) -> Box {
         let whole = field.size(j, 0)
@@ -727,9 +749,9 @@ final class LabelSolver: @unchecked Sendable {
       }
       let frees = Self.fix1 && Self.freesZones
       let zones = (0..<field.n).filter { holds($0, freed: frees && g.belowLast == 0) }.map(zone)
-      let upZones = up ? (0..<field.n).filter { holds($0, freed: frees) }.map(zone) : zones
-      // A label above its peak brought nearer puts itself in the opposite left and right order to no more neighbours'
-      // peaks than before (`reversed`): one brought nearer at an angle read as crossed with its neighbours.
+      let upZones = up || down ? (0..<field.n).filter { holds($0, freed: frees) }.map(zone) : zones
+      // A label above its peak brought nearer, or one below it, puts itself in the opposite left and right order to no
+      // more neighbours' peaks than before (`reversed`): one brought nearer at an angle read as crossed with its neighbours.
       func reversals(_ n: Cand) -> Int {
         (0..<field.n).filter { j in
           guard j != i, let o = staying.placed[j] else { return false }
@@ -737,11 +759,11 @@ final class LabelSolver: @unchecked Sendable {
             && abs(n.box.midY - o.box.midY) < 6 * (n.box.h + o.box.h) && Self.reversed(n, o, g.gap)
         }.count
       }
-      let reversedNow = up ? reversals(c) : 0
+      let reversedNow = up || down ? reversals(c) : 0
       let fresh = freshRooms(but: i, field)
       var found: Cand?
       // With room above the picture, a label comes nearer only above or beside its peak (the owner's weighing: room above
-      // where it's free, before below).
+      // where it's free, before below), unless it's below its peak already.
       // Nor onto the held line (over a quarter of its width), where it wasn't: nearer isn't worth that.
       let offLine = Self.fix1 && Double(g.covered(c.box)) <= w / 4
       // The box tests as the positions are made, and only those left sorted: the same spots are tried in the same
@@ -750,13 +772,15 @@ final class LabelSolver: @unchecked Sendable {
       let step = max(2, g.gap / 3)
       var y = max(g.bounds.y0, ty - 3 * h)
       while y <= min(g.bounds.y1 - h, ty + 2 * h) + 1e-6 {
-        var x = max(g.bounds.x0, tx - 2 * h - w)
+        var x = Self.onColumns(tx - 2 * h - w, from: g.flush, least: g.bounds.x0, step: step)
         while x <= min(g.bounds.x1 - w, tx + 2 * h) + 1e-6 {
           let b = Box(x: x, y: y, w: w, h: h)
           let d = reach(b)
           let above = b.y1 <= ty - g.gap + 0.5
-          if d <= 2 * h, !(roomAbove && b.y0 >= ty + g.gap - 0.5), !(up && now <= 2 * h && (!above || d > now - h / 2)),
-            !boxes.contains(where: { $0.meets(b) }), !(up && above ? upZones : zones).contains(where: { $0.meets(b) }),
+          if d <= 2 * h, !(roomAbove && !down && b.y0 >= ty + g.gap - 0.5),
+            !(up && now <= 2 * h && (!above || d > now - h / 2)), !(down && d > now - h / 2),
+            !boxes.contains(where: { $0.meets(b) }),
+            !((up && above) || down ? upZones : zones).contains(where: { $0.meets(b) }),
             !fresh.contains(where: { $0.meets(b) })
           {
             places.append((d, x, y))
@@ -770,7 +794,12 @@ final class LabelSolver: @unchecked Sendable {
         let b = Box(x: p.x, y: p.y, w: w, h: h)
         if offLine, Double(g.covered(b)) > w / 4 { continue }
         guard let n = field.cand(i, c.form, b), staying.fits(n, i) else { continue }
-        if up, b.y1 <= ty - g.gap + 0.5, reversals(n) > reversedNow { continue }
+        let isAbove = b.y1 <= ty - g.gap + 0.5
+        if up, isAbove, reversals(n) > reversedNow { continue }
+        if down, reversals(n) > reversedNow { continue }
+        // Below its peak, no further on the held line than a quarter of its width, as `offLine` keeps every label, even
+        // one on the line already.
+        if down, !isAbove, Double(g.covered(b)) > max(Double(g.covered(c.box)), w / 4) { continue }
         found = n
         break
       }
@@ -780,7 +809,7 @@ final class LabelSolver: @unchecked Sendable {
         var further: [(d: Double, x: Double, y: Double)] = []
         var y = max(g.bounds.y0, ty - far - h)
         while y <= min(g.bounds.y1 - h, ty + far) + 1e-6 {
-          var x = max(g.bounds.x0, tx - far - w)
+          var x = Self.onColumns(tx - far - w, from: g.flush, least: g.bounds.x0, step: g.gap)
           while x <= min(g.bounds.x1 - w, tx + far) + 1e-6 {
             let b = Box(x: x, y: y, w: w, h: h)
             let d = reach(b)
@@ -867,7 +896,7 @@ final class LabelSolver: @unchecked Sendable {
         let width = sizes.reduce(0) { $0 + Double($1.width) } + Double(length - 1) * spacing
         guard width <= g.bounds.w, let h = sizes.map({ Double($0.height) }).max() else { continue }
         let middle = members.reduce(0) { $0 + g.tx[$1] } / Double(length)
-        let left = min(max(middle - width / 2, g.bounds.x0), g.bounds.x1 - width)
+        let left = min(max(middle - width / 2, g.flush), g.bounds.x1 - width)
         let highest = members.map { g.ty[$0] }.min() ?? 0
         let lowest = members.map { g.ty[$0] }.max() ?? 0
         var rows: [Double] = []
@@ -988,7 +1017,7 @@ final class LabelSolver: @unchecked Sendable {
     let ch = max(4, h / Self.cells.y)
     let ty = field.ground.ty[i]
     let g = field.ground.gap
-    let (bx, by) = (field.ground.bounds.x0, field.ground.bounds.y0)
+    let (bx, by) = (field.ground.flush, field.ground.bounds.y0)
     var taken: [Set<Int64>] = [[], [], [], []]
     var out: [Cand] = []
     let shares = Self.shares
@@ -1095,6 +1124,14 @@ final class LabelSolver: @unchecked Sendable {
   /// Whether a label above its peak in the room above the picture comes to the nearest clean spot above its peak
   /// (`nearWhereFree`): off only for a replay's comparison (LABELS_M10_NO_BAND_NEARER).
   nonisolated(unsafe) static var bandNearer = ProcessInfo.processInfo.environment["LABELS_M10_NO_BAND_NEARER"] == nil
+
+  /// Whether a label below its peak, within 2 heights of it, comes to the nearest clean spot half its height nearer, with
+  /// room above the picture (`nearWhereFree`): off only for a replay's comparison (LABELS_M10_NO_BELOW_NEARER).
+  nonisolated(unsafe) static var belowNearer = ProcessInfo.processInfo.environment["LABELS_M10_NO_BELOW_NEARER"] == nil
+
+  /// Whether a far neighbour's near zone holds room only against a label nearer its peak than that neighbour is, or as
+  /// near and later in the order (`nearWhereFree`): off only for a replay's comparison (LABELS_M10_ZONES_FOR_ALL).
+  nonisolated(unsafe) static var zonesByNeed = ProcessInfo.processInfo.environment["LABELS_M10_ZONES_FOR_ALL"] == nil
 
   /// Each label drawn smaller, the oldest first: the cheapest clean spot of the biggest form that has one, anywhere in
   /// the graph and the room above, its spots half a gap apart, with the others where they are.
@@ -1351,6 +1388,10 @@ final class LabelSolver: @unchecked Sendable {
   /// and without, the held line's columns, the labels leaving.
   struct Ground {
     let bounds: Box
+    /// Where a label flush with the graph's left edge goes (`PeakLabels.clearLeft`): the bounds' left edge but with the
+    /// band over the left panel, which takes the bounds past it. Spots held at the left edge, and the grids that step
+    /// from it, keep to it as before the band, and the band's spots are added to them.
+    let flush: Double
     let words: [Box]
     let tx: [Double]
     let ty: [Double]
@@ -1372,6 +1413,9 @@ final class LabelSolver: @unchecked Sendable {
     init(_ input: Input, line: PeakLabels.Line) {
       belowLast = input.bounds.minY < 0 ? LabelSolver.belowLast : 0
       bounds = Box(input.bounds)
+      // The panel alone: it reaches over the picture's top, and the analyzer's own words don't. One of those at the
+      // bounds' left edge refuses spots as before, and holds nothing (constrained-961 with the overflow off).
+      flush = Double(PeakLabels.clearLeft(input.bounds, words: input.words.filter { $0.minY < 0 }))
       words = input.words.map(Box.init)
       tx = input.tops.map { Double($0.x) }
       ty = input.tops.map { Double($0.y) }
@@ -1678,7 +1722,8 @@ final class LabelSolver: @unchecked Sendable {
         centres.append(tx + Double(k) * stepX)
         centres.append(tx - Double(k) * stepX)
       }
-      for edge in [bx.x0 + width / 2, bx.x1 - width / 2] where abs(edge - tx) <= width * 1.6 {
+      let edges = [bx.x0 + width / 2, bx.x1 - width / 2] + (ground.flush > bx.x0 + 0.5 ? [ground.flush + width / 2] : [])
+      for edge in edges where abs(edge - tx) <= width * 1.6 {
         centres.append(edge)
       }
       if width / 2 - g > 0 { centres += [tx + width / 2 - g, tx - width / 2 + g] }
@@ -2077,7 +2122,7 @@ final class LabelSolver: @unchecked Sendable {
         let i = members[v]
         let size = field.size(i, forms[v])
         let (w, hh) = (Double(size.width), Double(size.height))
-        let ideal = min(max(g.tx[i] - w / 2, g.bounds.x0), g.bounds.x1 - w)
+        let ideal = min(max(g.tx[i] - w / 2, g.flush), g.bounds.x1 - w)
         var next: [Partial] = []
         for partial in beam {
           for (t, tier) in tiers.enumerated() {
