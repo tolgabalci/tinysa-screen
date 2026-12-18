@@ -1413,9 +1413,7 @@ final class LabelSolver: @unchecked Sendable {
     init(_ input: Input, line: PeakLabels.Line) {
       belowLast = input.bounds.minY < 0 ? LabelSolver.belowLast : 0
       bounds = Box(input.bounds)
-      // The panel alone: it reaches over the picture's top, and the analyzer's own words don't. One of those at the
-      // bounds' left edge refuses spots as before, and holds nothing (constrained-961 with the overflow off).
-      flush = Double(PeakLabels.clearLeft(input.bounds, words: input.words.filter { $0.minY < 0 }))
+      flush = Double(PeakLabels.clearLeft(input.bounds, words: input.words))
       words = input.words.map(Box.init)
       tx = input.tops.map { Double($0.x) }
       ty = input.tops.map { Double($0.y) }
