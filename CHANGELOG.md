@@ -272,7 +272,8 @@ Nothing is lost when the Mac is busy or slow. It may come later.
   tinySA, checking when it lets go no longer takes a steady 9% of a core. A side list row is built again only when what
   it shows changes, not with every sweep that sees its signal. As rows come, the list no longer goes through all of them
   to count the new ones out of sight or to place their tooltips. The seconds Instant replay memory keeps take about 40%
-  less memory, and less time to pack.
+  less memory, and less time to pack. The side list's work on each sweep no longer grows with the rows the session has kept, so a long session at idle
+  takes a fraction of the CPU it did.
 - A drag by the title bar from one screen to another keeps the window under the pointer on macOS 27.
 - The window opens on the screen it was on after that screen's menu bar or Dock changed.
 - A label leaving stays in the picture when the window changes size, never over the toolbar.

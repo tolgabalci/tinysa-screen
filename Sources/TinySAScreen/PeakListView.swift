@@ -52,20 +52,21 @@ final class PeakList: ObservableObject {
 
   @Published private(set) var log = PeakLog() {
     didSet {
-      rowsKept = nil
+      rowsChanged()
       if source == .peaks { fitColumns(changed: true) }
     }
   }
   /// The tinySA's markers as the app placed them, a row a marker on a signal.
   @Published private(set) var markerLog = PeakLog() {
     didSet {
-      rowsKept = nil
+      rowsChanged()
       if source == .markers { fitColumns(changed: true) }
     }
   }
   @Published var source = Source.peaks {
     didSet {
       rowsKept = nil
+      rowsMade = nil
       guard source != oldValue else { return }
       // The highlight was of the other list's rows: Save said "Save 2 Rows" over "No markers".
       highlighted = []
@@ -88,34 +89,118 @@ final class PeakList: ObservableObject {
   @Published var order = Preferences.peakListOrder {
     didSet {
       rowsKept = nil
+      rowsMade = nil
       Preferences.peakListOrder = order
     }
   }
   @Published var reversed = Preferences.peakListReversed {
     didSet {
       rowsKept = nil
+      rowsMade = nil
       Preferences.peakListReversed = reversed
     }
   }
 
-  /// The rows as the list shows them, in its order, sorted once until the rows or the order change: each row's
-  /// background and bar look at the rows beside theirs as they're drawn, which is every frame while marks fade.
-  var rows: [PeakLog.Entry] { kept().rows }
+  /// The rows as the list shows them, in its order: each row's background and bar look at the rows beside theirs as
+  /// they're drawn, which is every frame while marks fade. Made from `rowIDs` as they're asked for, once until the rows
+  /// change.
+  var rows: [PeakLog.Entry] {
+    if let rowsMade { return rowsMade }
+    let kept = kept()
+    let entries = shown.entries
+    let rows = kept.indices.map { entries[$0] }
+    rowsMade = rows
+    return rows
+  }
+
+  /// The rows' ids in the list's order: what the list's rows are made from.
+  var rowIDs: [Int] { kept().ids }
+
+  /// How many rows the list has.
+  var rowCount: Int { shown.entries.count }
 
   /// Where a row is among `rows`, by its id.
   func place(of id: Int) -> Int? { kept().places[id] }
 
   /// Row `id` of `rows`, as it is now: what a row's menu and actions act on, so they keep its id, not a copy of it.
-  func row(_ id: Int) -> PeakLog.Entry? { place(of: id).map { rows[$0] } }
+  func row(_ id: Int) -> PeakLog.Entry? { kept().places[id].map { shown.entries[kept().indices[$0]] } }
 
-  private var rowsKept: (rows: [PeakLog.Entry], places: [Int: Int])?
-  private func kept() -> (rows: [PeakLog.Entry], places: [Int: Int]) {
-    if let rowsKept { return rowsKept }
-    let rows = shown.entries(in: order, reversed: reversed)
+  /// The list's order: the rows' places in the log (`indices`), their ids and each id's place, and what they were
+  /// sorted from. Sorted again only when rows come or go, or a row's change moves it in the order (by level, a held
+  /// signal's level rising), never on a sweep that changes only rows' values. Sorting every row on each sweep, and
+  /// handing the rows to the list as values, made the list's time grow with the session's rows at idle: 99 ms a sweep
+  /// at 20,000 rows (1.8.0).
+  private struct Kept {
+    var indices: [Int]
+    var ids: [Int]
+    var places: [Int: Int]
+    var count: Int
+    var lastID: Int?
+    var order: PeakLog.Order
+    var reversed: Bool
+    var markers: Bool
+    /// Checked still in order since the log last changed.
+    var checked: Bool
+  }
+  private var rowsKept: Kept?
+  private var rowsMade: [PeakLog.Entry]?
+
+  /// The log changed: its order is checked again as it's next asked for.
+  private func rowsChanged() {
+    rowsKept?.checked = false
+    rowsMade = nil
+  }
+
+  private func kept() -> Kept {
+    let entries = shown.entries
+    let (order, reversed, markers) = (order, reversed, source == .markers)
+    if var kept = rowsKept, kept.order == order, kept.reversed == reversed, kept.markers == markers,
+      kept.count == entries.count, kept.lastID == entries.last?.id
+    {
+      // The same rows (a log only adds rows, with ids that only grow, and takes some out): kept while still in order.
+      if kept.checked { return kept }
+      if Self.inOrder(kept.indices, of: entries, order, reversed: reversed) {
+        kept.checked = true
+        rowsKept = kept
+        return kept
+      }
+    }
+    let indices = Self.sorted(entries, order, reversed: reversed)
+    let ids = indices.map { entries[$0].id }
     var places: [Int: Int] = [:]
-    for (i, row) in rows.enumerated() { places[row.id] = i }
-    rowsKept = (rows, places)
-    return (rows, places)
+    places.reserveCapacity(ids.count)
+    for (i, id) in ids.enumerated() { places[id] = i }
+    let kept = Kept(
+      indices: indices, ids: ids, places: places, count: entries.count, lastID: entries.last?.id, order: order,
+      reversed: reversed, markers: markers, checked: true)
+    rowsKept = kept
+    rowsMade = nil
+    return kept
+  }
+
+  /// Whether row `a` goes before row `b` in `order` (`PeakLog.entries(in:)`'s).
+  private static func before(_ a: PeakLog.Entry, _ b: PeakLog.Entry, _ order: PeakLog.Order) -> Bool {
+    switch order {
+    case .time: return (a.shownTime, a.id) < (b.shownTime, b.id)
+    case .level: return (a.level, a.id) > (b.level, b.id)
+    case .frequency: return (a.frequency, a.id) < (b.frequency, b.id)
+    }
+  }
+
+  /// The places in `entries` of its rows in `order`, as `PeakLog.entries(in:reversed:)` orders them.
+  static func sorted(_ entries: [PeakLog.Entry], _ order: PeakLog.Order, reversed: Bool) -> [Int] {
+    let sorted = entries.indices.sorted { before(entries[$0], entries[$1], order) }
+    return reversed ? sorted.reversed() : sorted
+  }
+
+  /// Whether `indices` still has `entries` in `order`.
+  static func inOrder(_ indices: [Int], of entries: [PeakLog.Entry], _ order: PeakLog.Order, reversed: Bool) -> Bool {
+    guard indices.count > 1 else { return true }
+    for k in 1..<indices.count {
+      let (a, b) = reversed ? (indices[k], indices[k - 1]) : (indices[k - 1], indices[k])
+      if !before(entries[a], entries[b], order) { return false }
+    }
+    return true
   }
 
   /// Frequency's first click: the lowest at the top, as the screen goes left to right.
@@ -425,8 +510,14 @@ final class PeakList: ObservableObject {
   /// What the rows' keys read of the list (`PeakListView.rowKey`), read once for every row in sight. A published value
   /// read through Combine is cast afresh each time, and the keys read about twenty a row on every update: half of
   /// the rows' own time by the end of a minute's RFID inventory (1.8.0). The same answers as the list's own.
-  struct RowsNow {
-    let rows: [PeakLog.Entry]
+  ///
+  /// A class: the rows' views keep it, and SwiftUI compares what a view keeps on each update, a class by which one it
+  /// is but a value by what it holds, every row of it (1.8.0).
+  final class RowsNow {
+    /// The rows' ids in the list's order, and the log's rows by their places (`indices`).
+    let ids: [Int]
+    let entries: [PeakLog.Entry]
+    let indices: [Int]
     let places: [Int: Int]
     let highlighted: Set<Int>
     let flashing: Set<Int>
@@ -438,8 +529,30 @@ final class PeakList: ObservableObject {
     let spurFindings: SpurCheck.Findings
     let minimumHeight: Double
 
+    init(
+      ids: [Int], entries: [PeakLog.Entry], indices: [Int], places: [Int: Int], highlighted: Set<Int>,
+      flashing: Set<Int>, source: Source, marksShown: Bool, phases: MarkPhases, arrivals: [Int: Arrival],
+      warnings: [Int: InputWarning], spurFindings: SpurCheck.Findings, minimumHeight: Double
+    ) {
+      self.ids = ids
+      self.entries = entries
+      self.indices = indices
+      self.places = places
+      self.highlighted = highlighted
+      self.flashing = flashing
+      self.source = source
+      self.marksShown = marksShown
+      self.phases = phases
+      self.arrivals = arrivals
+      self.warnings = warnings
+      self.spurFindings = spurFindings
+      self.minimumHeight = minimumHeight
+    }
+
     private func key(_ id: Int) -> Int { source == .markers ? -id - 1 : id }
     func place(of id: Int) -> Int? { places[id] }
+    /// Row `id` as it is now, one of `ids`.
+    func row(_ id: Int) -> PeakLog.Entry { entries[indices[places[id]!]] }
     func lit(_ id: Int) -> Bool { highlighted.contains(id) || flashing.contains(id) }
     func washing(_ id: Int) -> Bool { marksShown && phases.washing.contains(key(id)) }
     func barred(_ id: Int) -> Bool { marksShown && phases.barred.contains(key(id)) }
@@ -456,7 +569,7 @@ final class PeakList: ObservableObject {
   func rowsNow() -> RowsNow {
     let kept = kept()
     return RowsNow(
-      rows: kept.rows, places: kept.places, highlighted: Set(highlighted), flashing: flashing, source: source,
+      ids: kept.ids, entries: shown.entries, indices: kept.indices, places: kept.places, highlighted: Set(highlighted), flashing: flashing, source: source,
       marksShown: marksShown, phases: phases, arrivals: arrivals, warnings: inputWarnings, spurFindings: spurFindings,
       minimumHeight: minimumHeight)
   }
@@ -947,8 +1060,11 @@ struct PeakListView: View {
     let now = list.rowsNow()
     let hovered = hovered
     return LazyVStack(alignment: .leading, spacing: 0) {
-      ForEach(now.rows) { entry in
-        PeakRowView(key: rowKey(entry, context, now, hovered: hovered)) { peakRow(entry) }.equatable().id(entry.id)
+      // By the rows' ids: the list compares the ids alone as it's updated, not every row's values.
+      // One view an id, with no condition: a lazy stack then makes only the rows in sight.
+      ForEach(now.ids, id: \.self) { id in
+        let entry = now.row(id)
+        PeakRowView(key: rowKey(entry, context, now, hovered: hovered)) { peakRow(entry) }.equatable().id(id)
       }
     }
     .padding(.vertical, Self.rowsPadding * s)
@@ -977,10 +1093,10 @@ struct PeakListView: View {
   private func rowKey(_ entry: PeakLog.Entry, _ context: RowKey.Context, _ now: PeakList.RowsNow, hovered: Int?)
     -> RowKey
   {
-    let rows = now.rows
+    let ids = now.ids
     func neighbour(_ i: Int?) -> RowKey.Neighbour? {
-      guard let i, rows.indices.contains(i) else { return nil }
-      let id = rows[i].id
+      guard let i, ids.indices.contains(i) else { return nil }
+      let id = ids[i]
       return RowKey.Neighbour(
         id: id, lit: now.lit(id), washing: now.washing(id), barred: now.barred(id), batch: now.arrival(id)?.batch)
     }
@@ -1083,7 +1199,7 @@ struct PeakListView: View {
               textSize: list.textSize, list: list, follows: list.follows,
               keepsFromBottom: list.order == .time && list.reversed,
               tips: RowTips(
-                count: list.shown.entries.isEmpty ? 0 : list.rows.count, top: Self.rowsPadding * s, height: rowHeight,
+                count: list.rowCount, top: Self.rowsPadding * s, height: rowHeight,
                 text: { [list] i in
                   let rows = list.rows
                   return rows.indices.contains(i) ? Self.rowTip(rows[i], list: list) : nil
@@ -1093,7 +1209,7 @@ struct PeakListView: View {
       // highlight away as a click on a row does. Rows that fill the list leave no such space.
       .overlay(alignment: .bottom) {
         GeometryReader { area in
-          let space = Self.spaceBelowRows(count: list.rows.count, size: list.textSize, shown: area.size.height)
+          let space = Self.spaceBelowRows(count: list.rowCount, size: list.textSize, shown: area.size.height)
           if space >= 1 {
             ListSpace(place: "below the rows", clicked: { list.highlighted = [] })
               .frame(height: space)
@@ -1362,9 +1478,8 @@ struct PeakListView: View {
   }
 
   /// Highlighted by a drag, or just copied: filled, its words in the full ink.
-  private func lit(_ entry: PeakLog.Entry) -> Bool {
-    list.highlighted.contains(entry.id) || list.flashing.contains(entry.id)
-  }
+  private func lit(_ entry: PeakLog.Entry) -> Bool { lit(entry.id) }
+  private func lit(_ id: Int) -> Bool { list.highlighted.contains(id) || list.flashing.contains(id) }
 
   /// A row's fill, as the look has it (`SideListLook`): under the pointer, highlighted, or lit for the moment after a
   /// copy. In the app's own look a little in from the panel's edges with round corners, and highlighted rows one
@@ -1377,14 +1492,14 @@ struct PeakListView: View {
     var below = false
     let washes = list.washing(entry.id) && !highlighted && !flashing
     if highlighted || flashing || washes {
-      let rows = list.rows
+      let ids = list.rowIDs
       if let at = list.place(of: entry.id) {
         // Highlighted rows one after another make one block, and so do the washes of rows that came together.
         func joins(_ i: Int) -> Bool {
-          guard rows.indices.contains(i) else { return false }
+          guard ids.indices.contains(i) else { return false }
           return washes
-            ? list.sameBatch(entry.id, rows[i].id) && list.washing(rows[i].id) && !self.lit(rows[i])
-            : self.lit(rows[i])
+            ? list.sameBatch(entry.id, ids[i]) && list.washing(ids[i]) && !self.lit(ids[i])
+            : self.lit(ids[i])
         }
         above = joins(at - 1)
         below = joins(at + 1)
@@ -1413,12 +1528,12 @@ struct PeakListView: View {
   /// at its ends only. In the highlight's words' colour on a highlighted row, so it still shows. Wider and opaque with
   /// Increase Contrast.
   private func newBar(_ entry: PeakLog.Entry, began: Date, highlighted: Bool) -> RowMarks.Bar {
-    let rows = list.rows
+    let ids = list.rowIDs
     var above = false
     var below = false
     if let at = list.place(of: entry.id) {
-      above = at > 0 && list.sameBatch(entry.id, rows[at - 1].id)
-      below = at + 1 < rows.count && list.sameBatch(entry.id, rows[at + 1].id)
+      above = at > 0 && list.sameBatch(entry.id, ids[at - 1])
+      below = at + 1 < ids.count && list.sameBatch(entry.id, ids[at + 1])
     }
     let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
     let width = (contrast ? 4 : NewMark.barWidth) * s
