@@ -1133,6 +1133,11 @@ final class LabelSolver: @unchecked Sendable {
   /// near and later in the order (`nearWhereFree`): off only for a replay's comparison (LABELS_M10_ZONES_FOR_ALL).
   nonisolated(unsafe) static var zonesByNeed = ProcessInfo.processInfo.environment["LABELS_M10_ZONES_FOR_ALL"] == nil
 
+  /// Which labels with arrows the second layout lays out again to their signals' real tips with room above the picture
+  /// (`PeakLabels.toTips`): "all", as the shared layout does, "far" (over 2 heights from the peak) or "none"
+  /// (LABELS_M10_TIPS_ROOM, a comparison's switch).
+  nonisolated(unsafe) static var tipsRoom = ProcessInfo.processInfo.environment["LABELS_M10_TIPS_ROOM"] ?? "all"
+
   /// Each label drawn smaller, the oldest first: the cheapest clean spot of the biggest form that has one, anywhere in
   /// the graph and the room above, its spots half a gap apart, with the others where they are.
   private func findMissed(_ s: inout State, in other: Field? = nil) {

@@ -322,7 +322,7 @@ public enum PeakLabels {
       var again = false
       let (placed, gone) = toTips(
         tops, tips, within: bounds, gap: gap, trace: trace, words: words, others: others, around: taken,
-        roomAbove: roomAbove
+        roomAbove: roomAbove && LabelSolver.tipsRoom != "none", roomFarOnly: LabelSolver.tipsRoom == "far"
       ) { at in
         if again { solver.take(kept) }
         again = true
@@ -366,7 +366,7 @@ public enum PeakLabels {
   /// inventory). Without room above, every label laid out so drew more labels smaller (232 to 257 at 1300 points).
   static func toTips(
     _ tops: [CGPoint], _ tips: [CGPoint?], within bounds: CGRect, gap: CGFloat, trace: [CGPoint?], words: [CGRect],
-    others: [CGPoint], around taken: [Taken], roomAbove: Bool = false,
+    others: [CGPoint], around taken: [Taken], roomAbove: Bool = false, roomFarOnly: Bool = false,
     layOut: ([CGPoint]) -> (placed: [(place: Place, form: Form)], gone: Set<Int>)
   ) -> (placed: [(place: Place, form: Form)], gone: Set<Int>) {
     var laid = layOut(tops)
@@ -385,7 +385,9 @@ public enum PeakLabels {
         others: others, around: staying)
       let short = at.indices.filter { i in
         i < tips.count && i < aim.places.count && tips[i] != nil && aim.places[i].arrowStart != nil
-          && (aim.tops[i] != tips[i] || (roomAbove && tipsWithRoom && at[i] != tips[i]))
+          && (aim.tops[i] != tips[i]
+            || (roomAbove && tipsWithRoom && at[i] != tips[i]
+              && (!roomFarOnly || reach(aim.places[i].rect, to: aim.tops[i]) > 2 * aim.places[i].rect.height)))
       }
       guard !short.isEmpty else { break }
       for i in short { at[i] = tips[i]! }
