@@ -1071,8 +1071,10 @@ final class PeakOverlay {
           whole: forms.first ?? .full
         ).map { state.peaks[$0].number })
     }
-    // With room above the picture, a label doesn't go back onto a spot it left a moment ago while where it is now is
-    // still clean (`PeakLabels.notBack`), on either path a layout takes. The moves are noted for the next.
+    // A label doesn't go back onto a spot it left a moment ago while where it is now is still clean (`PeakLabels.notBack`),
+    // on either path a layout takes, with room above the picture or none: the owner's rule 7, everywhere. With none it
+    // was off, and the second layout went out and back 6 times over five raw captures (raw-929 at 2001 and 1300 points,
+    // constrained-961 at 1300). The moves are noted for the next.
     let moment = state.times.compactMap { $0 }.max() ?? Date()
     // On the layout itself, before the labels are homed and their arrows aimed (`PeakLabels.homed`, `aimed`): a label
     // kept where it was gets its arrow aimed from there, at its real tip, and moves after the layout no further than
@@ -1081,8 +1083,7 @@ final class PeakOverlay {
     func notBack(
       _ places: [PeakLabels.Place], around: [PeakLabels.Taken], reused: Bool
     ) -> [PeakLabels.Place] {
-      guard above > 0 else { return places }
-      return PeakLabels.notBack(
+      PeakLabels.notBack(
         places, previous: previous, numbers: state.peaks.map(\.number), memory: memory, at: moment, tops: tops,
         within: graph, gap: CGFloat(gap) * scale, trace: trace, words: words, others: others, taken: around,
         reused: reused)

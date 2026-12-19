@@ -630,12 +630,12 @@ struct PeakPicture {
         others: others, around: taken)
     }
     let previous = memory?.previous(for: state) ?? []
-    // With room above the picture, as in the window (`PeakOverlay.layOut`): a label doesn't go back onto a spot it
-    // left a moment ago while where it is now is still clean, and a crowd around a label far from its peak is laid out
-    // afresh where that's clearly nearer.
+    // As in the window (`PeakOverlay.layOut`): a label doesn't go back onto a spot it left a moment ago while where it is
+    // now is still clean, with room above the picture or none, and with room, a crowd around a label far from its peak
+    // is laid out afresh where that's clearly nearer.
     let moment = state.times.compactMap { $0 }.max() ?? Date()
     func notBack(_ places: [PeakLabels.Place], reused: Bool) -> [PeakLabels.Place] {
-      guard above > 0, let memory else { return places }
+      guard let memory else { return places }
       return PeakLabels.notBack(
         places, previous: previous, numbers: state.peaks.map(\.number), memory: memory, at: moment, tops: tops,
         within: graph, gap: CGFloat(gap * scale), trace: trace, words: words, others: others, taken: taken,
