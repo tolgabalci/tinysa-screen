@@ -149,9 +149,8 @@ public struct LabelRoom: Equatable, Sendable {
   /// How many steps more a layout wants (0 none): `now`, what it gives up with the room it has, and `more`, what it
   /// gives up laid out again with each further step's room, the next first (nil for a step that gives no more room, or
   /// whose layout puts no label in the room it adds). The smallest step that spares the most: a bigger one only where it
-  /// spares a label the smaller ones don't (the owner, 2026-12-16: "only shrink as much as you need"). Any layout engine
-  /// answers it the same way, laying out once with the room it has and once with each further step's (`ScreenView`'s
-  /// `roomsAbove`), and the window makes the room (`laidOut`): the window's free room first, then a slide, then a shrink
+  /// spares a label the smaller ones don't (the owner, 2026-12-16: "only shrink as much as you need"). The window answers
+  /// it by laying out once with the room it has and once with each further step's (`ScreenView`'s `roomsAbove`), and the window makes the room (`laidOut`): the window's free room first, then a slide, then a shrink
   /// with a slide (`place`).
   ///
   /// `lastResort`: the further step, by its place in `more`, taken only where it spares a label drawn smaller: the last

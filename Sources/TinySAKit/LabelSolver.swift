@@ -551,11 +551,11 @@ final class LabelSolver: @unchecked Sendable {
     return flush - back * step
   }
 
-  /// A label whose spot of last time is still clean stays put (the owner's requirement, 7), as `PeakLabels.backWhereClean`
-  /// has it: each label the layout moved goes back to its spot of last time, in the form the layout gave it, where that's
-  /// clean by every rule with the others where the layout put them; one in the way of a label the layout moved or placed
-  /// goes where the layout put it, and of two put back in each other's way the newer does. One the layout brought right
-  /// by its peak, with no arrow, keeps that.
+  /// A label whose spot of last time is still clean stays put (the owner's requirement, 7): each label the layout moved
+  /// goes back to its spot of last time, in the form the layout gave it, where that's clean by every rule with the others
+  /// where the layout put them; one in the way of a label the layout moved or placed goes where the layout put it, and of
+  /// two put back in each other's way the newer does. One the layout brought right by its peak, with no arrow, keeps
+  /// that.
   private func stayPut(_ s: inout State) {
     let field = s.field
     var back: [Int: Cand] = [:]

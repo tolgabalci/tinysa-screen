@@ -105,7 +105,7 @@ final class LabelChurnReplayTests: XCTestCase {
     // spot (not CHURN_ASYNC) when CHURN_PROBE isn't asked.
     var cornerLayouts = 0
     var cornered = Set<String>()
-    // CHURN_SCORE: the counts that compare the two layouts (`PeakLabels.engine`), for each label each layout drew:
+    // CHURN_SCORE: the counts that compare layouts, for each label each layout drew:
     // below its peak, over the held line, further than two of its heights from its peak with a clean spot within them
     // free (any, and one in no other peak's near zone), and each layout's CPU time; no assertions.
     let scoring = env["CHURN_SCORE"] != nil
