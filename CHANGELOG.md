@@ -68,6 +68,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - An RBW change, a MEASURE mode or a new waterfall size keeps the held peaks too. A new span starts the hold over at
   once.
 - With the tinySA's menu open, the peaks carry on as they were, drawn up to the menu's edge.
+- **Labels are placed anew.** They come closer to their peaks more often, with straight and angled arrows as the room
+  allows, and a label right on its peak sits the same small gap above it every time.
 - Peak labels stay near their peaks, however many there are. Only where a label's whole form has no room anywhere on the
   graph does it show smaller, as its frequency and level on one line, then its frequency ("909 MHz"), then its figures
   ("909"), and every label shows. It's whole again as soon as there's room, further from its peak with an arrow if it
@@ -81,10 +83,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   overflow off, labels stay on the screen as before. Settings › GIFs has a switch of the same name for GIFs, which
   `record` and `capture` follow unless given `--label-overflow` or `--no-label-overflow`. A GIF or a screenshot has the
   same room above the picture, as much as the labels used, and a GIF its third row only where it spares a label drawn smaller.
-- The window keeps up in crowded scenes. Labels are placed in a twentieth of a second, and a label drawn smaller grows
-  back over the next moments. They no longer line up in a row away from their peaks and come straight back, or move onto
-  the analyzer's own words and off again, and they stay put while nothing on the screen changes. A label leaving makes
-  way at once for a new one with no room beside it.
+- The window keeps up in crowded scenes. Labels are placed apart from the drawing, most in a few thousandths of a second
+  and nearly all within a tenth, and a label drawn smaller grows back over the next moments. They no longer line up in
+  a row away from their peaks and come straight back, or move onto the analyzer's own words and off again, and they
+  stay put while nothing on the screen changes. A label leaving makes way at once for a new one with no room beside it.
 - A label that leaves no longer vanishes. It stays where it was and fades out, in the window, in Replay and in
   recordings' GIFs, so you can see what left, and new labels keep clear of it. Its peak stays whole in the held line
   until the label has gone, then goes at once, and the line joins it to the peak beside it with no dip to the noise
