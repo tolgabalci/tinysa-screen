@@ -52,7 +52,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - The pen draws over the peak labels.
 - The toolbar's right-click menu (Icon and Text, Icon Only, Text Only) is gone.
 - **About tinySA Screen** is a new window, with artwork, the tagline, and links to GitHub, the guide and this version's
-  release notes.
+  release notes, each with its own tooltip.
 
 ### Peaks and labels
 
@@ -79,7 +79,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   at the top, even in a window the picture fills, the picture slides down, then shrinks to make room, only as much as
   the labels need and only when a label goes into it, before any label goes below its peak, onto the trace, far from it
   or smaller. Its third step, where it means shrinking the picture, only spares a label drawn smaller. It grows back in
-  one move once the room has gone unused for a minute. The tinySA's own settings never change for labels. With Settings › Peaks › Allow label
+  one move once the room has gone unused for a minute. The tinySA's own settings, its reference level among them, never change for labels. With Settings › Peaks › Allow label
   overflow off, labels stay on the screen as before. Settings › GIFs has a switch of the same name for GIFs, which
   `record` and `capture` follow unless given `--label-overflow` or `--no-label-overflow`. A GIF or a screenshot has the
   same room above the picture, as much as the labels used, and a GIF its third row only where it spares a label drawn smaller.
@@ -289,6 +289,7 @@ Nothing is lost when the Mac is busy or slow. It may come later.
 - A drag by the title bar from one screen to another keeps the window under the pointer on macOS 27.
 - The window opens on the screen it was on after that screen's menu bar or Dock changed.
 - A label leaving stays in the picture when the window changes size, never over the toolbar.
+- A label beside its peak no longer flashes an arrow for a moment while the labels are laid out again.
 - The reference level hold works again with the tinySA's level in dBµV or dBmV. Since 1.7.1 it did nothing there.
 - The title bar's symbols are sharp on a screen without Retina.
 - The tinySA's yellow readouts are no longer taken for signals or for the live trace.
