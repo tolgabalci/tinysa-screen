@@ -42,6 +42,7 @@ enum CommandLineTool {
       }
     #endif
     Preferences.register()  // Settings' defaults, for the peaks programs ask for
+    Preferences.useFifteenPeaks()  // as the app does as it first starts, for a command run before it has
     LabelCache.enabled = true  // labels read before, by the app or an earlier command, known at once
     var args = Array(arguments.dropFirst())
     json = args.contains("--json")

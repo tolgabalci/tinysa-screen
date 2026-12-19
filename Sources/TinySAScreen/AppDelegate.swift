@@ -210,6 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     Self.log.notice("labels laid out by the \(PeakLabels.engine.rawValue, privacy: .public) layout")
     AppAppearance.apply()  // light, dark or as the Mac is, before a window shows
     Preferences.useFiveMinutes()
+    Preferences.useFifteenPeaks()
     Preferences.moveListToSideList()
     NSWindow.allowsAutomaticWindowTabbing = false  // one window: no tab bar items in the menus
     // Whether the window can be seen, as the app starts and as that changes (the Mac's log): a window covered by others,
@@ -3978,7 +3979,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         self.applyDecayRule(announce: false)
         if !holding, !quietly {
           self.view.flash(Self.inUseNote(inUse))
-        } else if count > AnalyzerMarkers.count {
+        } else if Preferences.saysOnlyEightMarked(count) {
           self.view.flash("The tinySA has \(AnalyzerMarkers.count) markers, so only its 8 highest peaks are marked.")
         }
         return
@@ -4010,7 +4011,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if let sent = markersSent {
       if sent.count != count, programLock == nil, status.settable {
         markersSent = (count, sent.held)
-        if count > AnalyzerMarkers.count {
+        if Preferences.saysOnlyEightMarked(count) {
           view.flash("The tinySA has \(AnalyzerMarkers.count) markers, so only its 8 highest peaks are marked.")
         }
         // Placed by the app: it follows the count itself.

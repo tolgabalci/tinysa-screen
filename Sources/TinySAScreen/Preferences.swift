@@ -92,6 +92,8 @@ enum Preferences {
     static let editorHeight = "editorHeight"
     /// Set once Instant replay memory and Stop recording after were put at 5 minutes (`useFiveMinutes`).
     static let fiveMinutesSet = "fiveMinutesSet"
+    /// Set once Number of peaks was put at 15 in the window and the GIF editor (`useFifteenPeaks`).
+    static let fifteenPeaksSet = "fifteenPeaksSet"
   }
 
   /// The app's settings: the command line run through its link to the app's program reads the app's too. Every
@@ -152,7 +154,7 @@ enum Preferences {
       Key.peakColor: PeakColor.cyan.rawValue,
       Key.lineAtPeakMinimum: false,
       Key.allowLabelOverflow: true,
-      Key.peakCount: 15,
+      Key.peakCount: defaultPeakCount,
       Key.peakMinHeight: Int(PeakRule.standard.minimumHeight),
       Key.peakRelativeHeight: Int(PeakRule.standard.relativeHeight),
       Key.peakDisplay: PeakDisplay.labels.rawValue,
@@ -169,7 +171,7 @@ enum Preferences {
       Key.gifSpeed: 10,
       Key.gifFramesPerSecond: 0,  // every frame
       Key.gifHoldSeconds: 0,  // the entire recording
-      Key.gifPeakCount: 15,
+      Key.gifPeakCount: defaultPeakCount,
       Key.gifAllowLabelOverflow: true,
     ])
   }
@@ -182,6 +184,26 @@ enum Preferences {
     defaults.set(300, forKey: Key.keepRecentSeconds)
     defaults.set(300, forKey: Key.recordLongest)
     defaults.set(true, forKey: Key.fiveMinutesSet)
+  }
+
+  /// Number of peaks to begin with, in the window and the GIF editor, from 1.8.0: labels stay near their peaks however
+  /// many there are.
+  static let defaultPeakCount = 15
+
+  /// Once, the first time a version from 1.8.0 on runs: Number of peaks at 15 in the window and the GIF editor,
+  /// whatever they were. With tinySA Markers chosen then, the window's stays as it is, the markers' number, and the
+  /// GIF editor's still goes to 15, as GIFs never show the tinySA's markers. A number chosen after is kept.
+  static func useFifteenPeaks(in defaults: UserDefaults = Preferences.defaults) {
+    guard !defaults.bool(forKey: Key.fifteenPeaksSet) else { return }
+    if !defaults.bool(forKey: Key.analyzerMarkers) { defaults.set(defaultPeakCount, forKey: Key.peakCount) }
+    defaults.set(defaultPeakCount, forKey: Key.gifPeakCount)
+    defaults.set(true, forKey: Key.fifteenPeaksSet)
+  }
+
+  /// Whether turning on tinySA Markers with Number of peaks at `count` says that only the tinySA's 8 are marked: for a
+  /// number chosen over 8, not for the default 15, which means as many as there are.
+  static func saysOnlyEightMarked(_ count: Int) -> Bool {
+    count > AnalyzerMarkers.count && count != defaultPeakCount
   }
 
   /// Peaks › List up to 1.7, a choice beside Labels and Box: Labels with the Side List on from 1.8.0, which shows the

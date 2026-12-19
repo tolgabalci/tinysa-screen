@@ -839,7 +839,7 @@ struct PeakListView: View {
   @AppStorage(Preferences.Key.peakWindow, store: Preferences.defaults) private var peakWindow = 60
   /// Read so the list is made again as the theme colour changes: its highlighted rows are in it.
   @AppStorage(Preferences.Key.themeColor, store: Preferences.defaults) private var themeColor = ThemeColor.macOS.rawValue
-  @AppStorage(Preferences.Key.peakCount, store: Preferences.defaults) private var peakCount = 15
+  @AppStorage(Preferences.Key.peakCount, store: Preferences.defaults) private var peakCount = Preferences.defaultPeakCount
 
   /// The header's width at a text size, the widest its one row can be with its words shortest: the most peaks, the
   /// widest Peak hold time and Save 99 Rows (more rows say "123 Rows"), or paused if that's wider. Measured once a

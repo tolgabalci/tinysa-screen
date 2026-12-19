@@ -5,9 +5,9 @@ import XCTest
 @testable import TinySAScreen
 
 /// Someone on 1.7.1 (or older) who installs this version: the settings 1.7.1 wrote are all there is, and what the app
-/// does as it starts (`Preferences.register`, `useFiveMinutes`, `moveListToSideList`) must give every setting new
-/// since then its default, keep every choice made in 1.7.1, make each documented move once, and write nothing of
-/// the trial builds' settings. Then a guard: every setting the app keeps has a registered default or is read with
+/// does as it starts (`Preferences.register`, `useFiveMinutes`, `useFifteenPeaks`, `moveListToSideList`) must give
+/// every setting new since then its default, keep every choice made in 1.7.1 but Number of peaks, which goes to 15
+/// once, make each documented move once, and write nothing of the trial builds' settings. Then a guard: every setting the app keeps has a registered default or is read with
 /// one of its own.
 @MainActor
 final class UpgradeFrom171Tests: XCTestCase {
@@ -102,6 +102,7 @@ final class UpgradeFrom171Tests: XCTestCase {
   private func launch() {
     Preferences.register()
     Preferences.useFiveMinutes()
+    Preferences.useFifteenPeaks()
     Preferences.moveListToSideList()
   }
 
@@ -127,6 +128,7 @@ final class UpgradeFrom171Tests: XCTestCase {
     defaults.keys = []
     Preferences.register(in: defaults)
     Preferences.useFiveMinutes(in: defaults)
+    Preferences.useFifteenPeaks(in: defaults)
     Preferences.moveListToSideList(in: defaults)
     return defaults.keys
   }
@@ -149,7 +151,9 @@ final class UpgradeFrom171Tests: XCTestCase {
         XCTAssertEqual(Preferences.peakLeaveSound, Preferences.defaultPeakLeaveSound, name)
         XCTAssertEqual(Preferences.enterVolume, PeakSoundLevel.enter, name)
         XCTAssertEqual(Preferences.leaveVolume, PeakSoundLevel.leave, name)
-        // Peaks.
+        // Peaks: 15 in the window and the GIF editor.
+        XCTAssertEqual(Preferences.peakCount, 15, name)
+        XCTAssertEqual(GIFChoices.kept().peakCount, 15, name)
         XCTAssertFalse(Preferences.lineAtPeakMinimum, name)
         XCTAssertTrue(Preferences.allowLabelOverflow, name)
         XCTAssertTrue(GIFChoices.kept().labelsAbove, name)
@@ -177,18 +181,63 @@ final class UpgradeFrom171Tests: XCTestCase {
       }
       let written = try writes(launching: stored)
       XCTAssertEqual(
-        written, stored.isEmpty ? Set(Self.untouched171.keys) : [],
-        "\(name): the launch writes nothing but 1.6.0's five minutes, once")
+        written, (stored.isEmpty ? Set(Self.untouched171.keys) : []).union(Self.fifteenPeaks),
+        "\(name): the launch writes nothing but 1.6.0's five minutes and 1.8.0's 15 peaks, once each")
     }
   }
 
+  /// What `useFifteenPeaks` writes, the first time, off tinySA Markers.
+  static let fifteenPeaks: Set<String> = [
+    Preferences.Key.peakCount, Preferences.Key.gifPeakCount, Preferences.Key.fifteenPeaksSet,
+  ]
+
+  /// Number of peaks goes to 15 in the window and the GIF editor the first time 1.8.0 runs, whatever it was, and never
+  /// again: a number chosen after is kept. On tinySA Markers the window's is left as it is, the GIF editor's still 15.
+  func testNumberOfPeaksGoesToFifteenOnce() throws {
+    try with([Preferences.Key.peakCount: 5, Preferences.Key.gifPeakCount: 10, "fiveMinutesSet": true]) {
+      launch()
+      XCTAssertEqual(Preferences.peakCount, 15, "5 before")
+      XCTAssertEqual(GIFChoices.kept().peakCount, 15, "10 before")
+      XCTAssertTrue(Preferences.defaults.bool(forKey: Preferences.Key.fifteenPeaksSet))
+      Preferences.defaults.set(7, forKey: Preferences.Key.peakCount)
+      Preferences.defaults.set(4, forKey: Preferences.Key.gifPeakCount)
+      launch()
+      XCTAssertEqual(Preferences.peakCount, 7, "chosen after: kept")
+      XCTAssertEqual(GIFChoices.kept().peakCount, 4, "chosen after: kept")
+    }
+    try with([Preferences.Key.peakCount: 6, Preferences.Key.gifPeakCount: 10, Preferences.Key.analyzerMarkers: true]) {
+      launch()
+      XCTAssertEqual(Preferences.peakCount, 6, "tinySA Markers: the markers' number kept")
+      XCTAssertEqual(GIFChoices.kept().peakCount, 15, "GIFs show no markers")
+      XCTAssertTrue(Preferences.defaults.bool(forKey: Preferences.Key.fifteenPeaksSet), "written either way")
+      Preferences.analyzerMarkers = false
+      launch()
+      XCTAssertEqual(Preferences.peakCount, 6, "once: not again off the markers")
+    }
+    try with([:]) {
+      launch()
+      XCTAssertEqual(Preferences.peakCount, 15, "a new user")
+      XCTAssertEqual(GIFChoices.kept().peakCount, 15, "a new user")
+    }
+  }
+
+  /// Turning on tinySA Markers says only 8 are marked for a number chosen over 8, not for the default 15.
+  func testOnlyAChosenNumberSaysEightAreMarked() {
+    XCTAssertFalse(Preferences.saysOnlyEightMarked(Preferences.defaultPeakCount), "the default: as many as there are")
+    XCTAssertTrue(Preferences.saysOnlyEightMarked(12))
+    XCTAssertTrue(Preferences.saysOnlyEightMarked(20))
+    XCTAssertFalse(Preferences.saysOnlyEightMarked(8))
+    XCTAssertFalse(Preferences.saysOnlyEightMarked(5))
+  }
+
   /// A 1.7.1 user who changed everything, Peaks › List among it: every choice is kept, List becomes Labels with the
-  /// Side List on, once, and every new setting still has its default.
+  /// Side List on, once, and every new setting still has its default. On tinySA Markers, the window's Number of peaks
+  /// is kept, and the GIF editor's goes to 15.
   func testA171ChoiceIsKeptAfterAnUpgrade() throws {
     try with(Self.changed171) {
       launch()
       let defaults = Preferences.defaults
-      for (key, value) in Self.changed171 where key != Preferences.Key.peakDisplay {
+      for (key, value) in Self.changed171 where ![Preferences.Key.peakDisplay, Preferences.Key.gifPeakCount].contains(key) {
         XCTAssertTrue((defaults.object(forKey: key) as AnyObject).isEqual(value), "\(key) kept")
       }
       XCTAssertEqual(Preferences.peakLabelColor, .red, "a colour chosen is kept")
@@ -199,6 +248,8 @@ final class UpgradeFrom171Tests: XCTestCase {
       XCTAssertTrue(Preferences.analyzerMarkers)
       XCTAssertEqual(Preferences.markersHeldOn, 2)
       XCTAssertEqual(Preferences.peakListOrder, .level)
+      XCTAssertEqual(Preferences.peakCount, 8, "the markers' number, kept")
+      XCTAssertEqual(GIFChoices.kept().peakCount, 15)
       // The set-up's items 1.7.1 had are off as chosen; Points, new, is on.
       XCTAssertEqual(Preferences.setupItems, AnalyzerSetup.Item.required.union([.points]))
       // Peaks › List: Labels, with the Side List.
@@ -225,7 +276,10 @@ final class UpgradeFrom171Tests: XCTestCase {
       XCTAssertEqual(Preferences.recordLongest, 600, "five minutes put once, in 1.6.0")
     }
     let written = try writes(launching: Self.changed171)
-    XCTAssertEqual(written, [Preferences.Key.peakDisplay, Preferences.Key.sideList], "the move to the Side List alone")
+    XCTAssertEqual(
+      written,
+      [Preferences.Key.peakDisplay, Preferences.Key.sideList, Preferences.Key.gifPeakCount, Preferences.Key.fifteenPeaksSet],
+      "the move to the Side List, and the GIF's 15 peaks")
   }
 
   /// Every key the app keeps has a default registered as it starts, or is read with one of its own (below, each
@@ -272,6 +326,7 @@ final class UpgradeFrom171Tests: XCTestCase {
       Preferences.Key.editorWidth: "the editor's own size",
       Preferences.Key.editorHeight: "the editor's own size",
       Preferences.Key.fiveMinutesSet: "not yet: useFiveMinutes runs once",
+      Preferences.Key.fifteenPeaksSet: "not yet: useFifteenPeaks runs once",
     ]
     let every = try Self.keys180()
     XCTAssertGreaterThan(every.count, 70, "the keys found in Preferences.swift")

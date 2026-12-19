@@ -62,8 +62,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   peak, so every peak rises out of it and what's at the line gets no label. It's off unless you turn it on.
 - Changing Number of peaks or Peak hold time keeps what's held. More peaks add the next highest, fewer drop those
   past the count, and a hold time counts from when each level was last reached.
-- **Number of peaks** is 15 unless you change it, in Settings and in the GIF editor, where it was 5 and 10. A number
-  you chose is kept. With tinySA Markers it uses all 8 of the tinySA's markers.
+- **Number of peaks** is 15 in Settings and in the GIF editor, where it was 5 and 10. Updating sets both to 15 once,
+  whatever they were, and a number you choose after is kept. If you're using tinySA Markers when you update, the
+  window's number stays as it is. With 15, tinySA Markers uses all 8 of the tinySA's markers.
 - An RBW change, a MEASURE mode or a new waterfall size keeps the held peaks too. A new span starts the hold over at
   once.
 - With the tinySA's menu open, the peaks carry on as they were, drawn up to the menu's edge.
