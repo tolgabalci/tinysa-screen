@@ -346,16 +346,15 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   fields bring their own and crash on another. A text field in an alert is a `ThemedTextField`. The keyboard's
   focus ring, menus' highlights and an alert's default button have no colour a program can set, and stay the Mac's.
 - **The held line.** It follows the held levels, as an analyzer's max hold does, unless Settings › Peaks › Line at peak
-  minimum is on (`PeakHold.flatLine`, off by default, as up to 1.7). With it on, it's drawn no lower than
-  1 dB below the level a top must reach to be a peak, the rule's Minimum height over the held line's floor
-  (`PeakHold.State.threshold`, `lineRows`, `flatRow`: whole rows rounded up, a row at least), so it's flat where
-  nothing stands and every peak rises out of it. A top at the line is no peak (1.8.0 build 1028: a peak drawn on the
-  line's own row had a label with nothing under it). Its flat part
-  is drawn faint (`PeakHold.flatOpacity`) and what rises above it at full strength (`risen`). That's the line's look
-  alone, in the window, GIFs and screenshots: the peaks, the side list, `peaks` and MCP go by the held rows. A custom
-  label goes only on a top at or above that level (`handPick`'s `underLine`), and lets go once its top falls under it
-  (`handTops`), so no label points at something the line covers. Nothing cuts into the line: drawn from valley to valley
-  around a labelled peak, it dived into the noise (1.8.0).
+  minimum is on (`PeakHold.flatLine`, off by default, as up to 1.7). With it on, it's drawn no lower than 1 dB below the
+  level a top must reach to be a peak, the rule's Minimum height over the held line's floor (`PeakHold.State.threshold`,
+  `lineRows`, `flatRow`: whole rows rounded up, a row at least), so it's flat where nothing stands and every peak rises
+  out of it. A top at the line is no peak, since a peak drawn on the line's own row would have a label with nothing
+  under it. Its flat part is drawn faint (`PeakHold.flatOpacity`) and what rises above it at full strength (`risen`).
+  That's the line's look alone, in the window, GIFs and screenshots: the peaks, the side list, `peaks` and MCP go by the
+  held rows. A custom label goes only on a top at or above that level (`handPick`'s `underLine`), and lets go once its
+  top falls under it (`handTops`), so no label points at something the line covers. Nothing cuts into the line: drawn
+  from valley to valley around a labelled peak, it dived into the noise (1.8.0).
 - **Under the tinySA's menu the hold carries on.** The menu covers the levels at the graph's right edge, which the
   labels' fingerprint goes by, so the hold tells whether the labels changed by what the menu leaves in sight
   (`Graph.sidePrint`). The hold is drawn up to the menu's edge (`PeakHold.menuEdge`, 80 pixels from the right on
@@ -366,7 +365,7 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   `stepsWanted`: the layout laid out once more with each further step's room), the window takes the smallest step that
   spares the most, never one whose layout leaves the room it adds empty (three at most): its free room first, then a
   slide, then a shrink with a slide. It grows back in one move to the smallest step still in use once the rest has gone
-  unused for a minute (`LabelRoom`). The owner: "only shrink as much as you need", never in anticipation. The third
+  unused for a minute (`LabelRoom`). It takes only as much room as the labels need, never in anticipation. The third
   step, where it means scaling the picture down, is a last resort to a label drawn smaller (`LabelRoom.lastResort`):
   labels below their peaks, far from them or on the held line are no reason for it, and a GIF has its third row only
   where it spares a label that two rows would draw smaller (`GIF.render`). Settings ›

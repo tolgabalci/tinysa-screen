@@ -2,7 +2,7 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## 1.8.0 (2026-12-14)
+## 1.8.0
 
 - **A new look.** On macOS 26 and later the window takes the system's Liquid Glass. Elsewhere, or with another theme,
   it has a quieter look of its own, frosted, in Dark, Light or Auto, and in the theme colour you choose.
