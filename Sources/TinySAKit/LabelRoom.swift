@@ -109,30 +109,13 @@ public struct LabelRoom: Equatable, Sendable {
     public var weight: Int { 8 * smaller + 4 * below + 2 * far + overLine }
   }
 
-  /// What the labels `placed` for peaks whose tops are at `tops` give up (`Need`), in a layout's points: `whole` the
-  /// labels' whole form, `gap` the room between a label and its peak right by it, `trace` the held line's points.
+  /// What the labels `placed` for peaks whose tops are at `tops` give up (`Need`), in a layout's points (`whole` the
+  /// labels' whole form, `gap` the room between a label and its peak right by it, `trace` the held line's points), as the
+  /// owner weighed requirement 5 (2026-12-15): room above where it's free, below near and clean before the picture shrinks
+  /// for it, and shrunk for a crowd or where below would be far or ugly. A label below its peak counts only where it's
+  /// far, on the held line, its arrow across the line, or in a crowd (`crowd` labels or more away from their peaks); one
+  /// near below its peak and clean is fine as it is.
   public static func need(
-    _ placed: [(place: PeakLabels.Place, form: PeakLabels.Form)], tops: [CGPoint], whole: PeakLabels.Form,
-    gap: CGFloat, trace: [CGPoint?], within bounds: CGRect
-  ) -> Need {
-    let line = PeakLabels.Line(trace, within: bounds)
-    var need = Need()
-    for (i, label) in placed.enumerated() where i < tops.count && label.place.rect != .zero {
-      let rect = label.place.rect
-      if label.form != whole { need.smaller += 1 }
-      if rect.minY >= tops[i].y + gap - 0.5 { need.below += 1 }
-      if PeakLabels.reach(rect, to: tops[i]) > PeakLabels.nearHeights * rect.height { need.far += 1 }
-      if CGFloat(line.covered(by: rect)) > rect.width / 4 { need.overLine += 1 }
-    }
-    return need
-  }
-
-  /// `need` as the owner weighed requirement 5 (2026-12-15): room above where it's free, below near and clean before the
-  /// picture shrinks for it, and shrunk for a crowd or where below would be far or ugly. A label below its peak counts
-  /// only where it's far, on the held line, its arrow across the line, or in a crowd (`crowd` labels or more away from
-  /// their peaks); one near below its peak and clean is fine as it is. The second layout (`LabelSolver`) asks for room by
-  /// it, through the same steps (`stepsWanted`).
-  public static func weighedNeed(
     _ placed: [(place: PeakLabels.Place, form: PeakLabels.Form)], tops: [CGPoint], whole: PeakLabels.Form,
     gap: CGFloat, trace: [CGPoint?], within bounds: CGRect
   ) -> Need {
@@ -154,7 +137,7 @@ public struct LabelRoom: Equatable, Sendable {
     return need
   }
 
-  /// How many labels away from their peaks (with an arrow) make a layout a crowd (`weighedNeed`). On four RFID
+  /// How many labels away from their peaks (with an arrow) make a layout a crowd (`need`). On four RFID
   /// inventories replayed at the owner's window (2001 × 1358 points), layouts with no crowd had 0 to 3 labels away and
   /// crowds 12 to 20.
   public static let crowd = 4

@@ -652,13 +652,12 @@ struct PeakPicture {
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap * scale), trace: trace,
       previous: previous, previousForms: memory?.previousForms(for: state) ?? [],
       others: others, words: words, around: taken, givingWay: { gone = $0 }, tips: tips, numbers: state.peaks.map(\.number),
-      memory: memory, now: state.times.compactMap { $0 }.max(), roomAbove: above > 0)
+      memory: memory, now: state.times.compactMap { $0 }.max())
     if above > 0, let memory,
       let crowd = PeakLabels.crowdLayout(
         formed, sizes: sizes, forms, tops: tops, order: order, within: graph, gap: CGFloat(gap * scale), trace: trace,
         previous: previous, previousForms: memory.previousForms(for: state), others: others, words: words,
-        taken: taken, tips: tips, numbers: state.peaks.map(\.number), memory: memory, at: moment,
-        skipsRefused: true)
+        taken: taken, tips: tips, numbers: state.peaks.map(\.number), memory: memory, at: moment)
     {
       formed = crowd.placed
       gone = crowd.gone

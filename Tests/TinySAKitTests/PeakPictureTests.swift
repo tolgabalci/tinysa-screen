@@ -385,7 +385,13 @@ final class PeakPictureTests: XCTestCase {
     let tops = [CGPoint(x: 200, y: 200), CGPoint(x: 206, y: 195), CGPoint(x: 194, y: 198)]
     let places = PeakLabels.place([size, size, size], at: tops, order: [2, 0, 1], within: bounds, gap: 4)
     XCTAssertEqual(Self.faults(places, tops, within: bounds), [])
-    XCTAssertGreaterThanOrEqual(places.filter(\.away).count, 2, "one at most right by the three")
+    let over = zip(places, tops).filter { !$0.0.away && $0.0.rect.maxY <= $0.1.y }
+    XCTAssertLessThanOrEqual(over.count, 1, "one at most right above the three")
+    // One right by its peak beside it is on the crowd's outside, nearer its own peak than any other.
+    let (left, right) = (tops.map(\.x).min()!, tops.map(\.x).max()!)
+    for (place, top) in zip(places, tops) where !place.away && place.rect.maxY > top.y {
+      XCTAssertTrue(place.rect.minX >= right || place.rect.maxX <= left, "beside its peak, outside the crowd")
+    }
     for (place, top) in zip(places, tops) where place.away {
       let start = try! XCTUnwrap(place.arrowStart)
       XCTAssertGreaterThanOrEqual(hypot(top.x - start.x, top.y - start.y), 20, "an arrow long enough to see")

@@ -106,7 +106,6 @@ final class LabelReplayTests: XCTestCase {
     var shortenedOnsets = 0
     var checked = 0
     var hadWholeSpot = 0
-    var hadWholeRow = 0
     /// Labels drawn smaller (LABELS_CHECK), a picture each, by what made them so: (pictures, of those with a whole spot).
     var causes: [String: (Int, Int)] = [:]
     /// Labels that moved more than their height from a spot still clean and came back within 2 s, and rows of 4 or
@@ -166,7 +165,6 @@ final class LabelReplayTests: XCTestCase {
       shortenedOnsets += other.shortenedOnsets
       checked += other.checked
       hadWholeSpot += other.hadWholeSpot
-      hadWholeRow += other.hadWholeRow
       jumps += other.jumps
       rowsBriefly += other.rowsBriefly
       smallerSettling += other.smallerSettling
@@ -199,7 +197,7 @@ final class LabelReplayTests: XCTestCase {
         + String(format: "held line under the live trace in %d pictures (%d columns); ", underLive, underColumns)
         + String(format: "held labels gone at once in %d pictures, held peaks lost in %d; ", vanished, lost)
         + String(format: "jumps out and back %d, rows formed and gone within 2 s %d; laid out again, moved %d, far %d; moved off a clean spot %d, with no label new or gone %d, further out %d; smaller settling %d, steady %d; ", jumps, rowsBriefly, againAny, againFar, unforced, unforcedQuiet, unforcedOut, smallerSettling, smallerSteady)
-        + String(format: "smaller labels %d a picture each, %d as they begin; checked %d, of those with a whole spot %d, a whole row %d; ", shortened, shortenedOnsets, checked, hadWholeSpot, hadWholeRow)
+        + String(format: "smaller labels %d a picture each, %d as they begin; checked %d, of those with a whole spot %d; ", shortened, shortenedOnsets, checked, hadWholeSpot)
         + (causes.isEmpty ? "" : "smaller by cause (pictures, with a whole spot): " + causes.sorted { $0.value.0 > $1.value.0 }.map { "\($0.key) \($0.value.0) (\($0.value.1))" }.joined(separator: ", ") + "; ")
         + kinds.joined(separator: "; ")
     }
@@ -240,13 +238,6 @@ final class LabelReplayTests: XCTestCase {
       throw XCTSkip("TINYSA_SCREEN_LABELS names no folder of recordings")
     }
     let env = ProcessInfo.processInfo.environment
-    // LABELS_PINS: labels with a clean spot kept there outright (`PeakLabels.pins`), a comparison only.
-    PeakLabels.keepsLabels = env["LABELS_PINS"] != nil
-    PeakLabels.freesKeptLabels = env["LABELS_PINS_FREE"] != nil
-    defer {
-      PeakLabels.keepsLabels = false
-      PeakLabels.freesKeptLabels = false
-    }
     let counts = (env["LABELS_COUNTS"] ?? "10,15,20").split(separator: ",").compactMap { Int($0) }
     // The labels as they ship (B) unless asked; "today", every label whole with no smaller forms, is a comparison only.
     let variants = (env["LABELS_VARIANTS"] ?? "B").split(separator: ",").map(String.init)
@@ -352,36 +343,6 @@ final class LabelReplayTests: XCTestCase {
     PeakLabels.refusals(
       i, rect: rect, tops: tops, places: places, names: numbers.map(String.init), taken: taken, within: s.bounds,
       words: s.words, trace: s.trace, others: s.others, gap: gap)
-  }
-
-  /// Whether label `i` and its nearest neighbours across, up to `most` of them, all whole, fit side by side in a row
-  /// (`PeakLabels.Layout.row`), the others where they are: the labels of that row.
-  static func wholeRow(
-    _ i: Int, sizes: [CGSize], tops: [CGPoint], places: [PeakLabels.Place], taken: [PeakLabels.Taken],
-    surroundings s: (tops: [CGPoint], bounds: CGRect, words: [CGRect], trace: [CGPoint?], others: [CGPoint]),
-    gap: CGFloat, most: Int
-  ) -> [Int]? {
-    let line = PeakLabels.Line(s.trace, within: s.bounds, words: s.words)
-    let across = tops.indices.sorted { (tops[$0].x, $0) < (tops[$1].x, $1) }
-    guard let at = across.firstIndex(of: i) else { return nil }
-    for length in 2...max(2, min(most, across.count)) where length <= across.count {
-      for first in max(0, at - length + 1)...at where first + length <= across.count {
-        let members = Array(across[first..<(first + length)])
-        var trial = PeakLabels.Layout(tops: tops, gap: gap, count: tops.count)
-        trial.taken = taken
-        for (j, place) in places.enumerated() where !members.contains(j) {
-          trial.chosen[j] = PeakLabels.Spot(rect: place.rect, start: place.arrowStart, cost: 0)
-        }
-        trial.row(members, sizes: sizes, within: s.bounds, line: line, others: s.others)
-        guard members.allSatisfy({ trial.chosen[$0] != nil }) else { continue }
-        // None of the others further from its peak than it is: a label isn't moved far to make room for another.
-        func price(_ j: Int, _ rect: CGRect) -> CGFloat {
-          PeakLabels.spot(rect, for: j, tops: tops, within: s.bounds, gap: gap, line: PeakLabels.Line([], within: s.bounds), others: s.others)?.cost ?? .infinity
-        }
-        if members.allSatisfy({ j in j == i || price(j, trial.chosen[j]!.rect) <= price(j, places[j].rect) + 1 }) { return members }
-      }
-    }
-    return nil
   }
 
   /// A picture of a layout (LABELS_PICTURES, at the times LABELS_AT gives): the screen at the picture's scale, the held
@@ -535,7 +496,6 @@ final class LabelReplayTests: XCTestCase {
     let slowShown = ProcessInfo.processInfo.environment["LABELS_SLOW"] != nil
     // LABELS_ALTERNATIVE: at the times LABELS_AT gives, also the layout with labels moved further to make room for
     // those drawn smaller, pictured beside, and how far each moved.
-    let alternative = ProcessInfo.processInfo.environment["LABELS_ALTERNATIVE"] != nil
     var lastChecked = ""
     var lastFound: [Int: Bool] = [:]
     // Each label's place the picture before, its moves out still open (where it was, when it left), and the rows seen.
@@ -681,7 +641,6 @@ final class LabelReplayTests: XCTestCase {
       let dumping = dumpAt.contains { $0 <= at && !dumped.contains($0) }
       whys = [:]
       if dumping || checking || slowShown { PeakLabels.explain = { whys[$0, default: []].append($1) } }
-      let memoryBefore = dumping && alternative ? memory.copy() : nil
       let started = Date()
       // One leaving that leaves a new label no spot even at its smallest goes at once (`givingWay`). No time limit,
       // in any path (1.8.0): the window lays out off the main thread and waits for it.
@@ -940,18 +899,12 @@ final class LabelReplayTests: XCTestCase {
               i, size: fullSizes[i], tops: tops, places: places, taken: taken, surroundings: surroundings, gap: gap,
               step: dumping ? 1 : CGFloat(picture.scale))
             tally.checked += 1
-            // Else whole in a row with its neighbours, whole too, the others where they are.
-            let rowed = found == nil
-              ? Self.wholeRow(i, sizes: fullSizes, tops: tops, places: places, taken: taken, surroundings: surroundings, gap: gap, most: 14)
-              : nil
             if found != nil { tally.hadWholeSpot += 1 }
-            if rowed != nil { tally.hadWholeRow += 1 }
-            lastFound[i] = found != nil || rowed != nil
-            tallyCause(i, found: found != nil || rowed != nil)
+            lastFound[i] = found != nil
+            tallyCause(i, found: found != nil)
             check = found.map { " WHOLE SPOT at \($0.rect.integral) arrow \($0.arrowStart.map { "\($0)" } ?? "none")" }
-              ?? rowed.map { " WHOLE ROW with \($0.filter { $0 != i }.map { numbers[$0] })" }
-              ?? " no whole spot, nor a whole row with up to 13 neighbours: " + stopped.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
-            if found != nil || rowed != nil, !dumping, ProcessInfo.processInfo.environment["LABELS_MISSED"] != nil {
+              ?? " no whole spot: " + stopped.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
+            if found != nil, !dumping, ProcessInfo.processInfo.environment["LABELS_MISSED"] != nil {
               SignalsReplay.report(String(format: "  MISSED %@ %@ %d peaks, %.1f s: %@ %@%@", variant, name, count, at, wholes[i].joined(separator: " "), "\(form)", check))
             }
           }
@@ -974,25 +927,6 @@ final class LabelReplayTests: XCTestCase {
               i, rect: rect, tops: tops, places: places, numbers: numbers, taken: taken,
               surroundings: picture.labelSurroundings(state), gap: CGFloat(PeakLabels.labelGap * picture.scale))
             SignalsReplay.report("    PROBE \(number) \(wholes[i].joined(separator: " ")) at \(rect.integral): " + (found.isEmpty ? "breaks no rule" : found.joined(separator: "; ")))
-          }
-          if let folder = ProcessInfo.processInfo.environment["LABELS_PICTURES"], let before = memoryBefore {
-            PeakLabels.othersMayMoveFurther = true
-            let alt = picture.labelLayout(state, memory: before, taken: taken)
-            PeakLabels.othersMayMoveFurther = false
-            var moves: [String] = []
-            for k in places.indices where alt.places[k].rect != places[k].rect || alt.lines[k] != lines[k] {
-              let d = hypot(alt.places[k].rect.midX - places[k].rect.midX, alt.places[k].rect.midY - places[k].rect.midY)
-              moves.append(String(format: "%@ %@→%@ moved %.1f heights", wholes[k][1], "\(Self.form(lines[k], whole: wholes[k]))",
-                "\(Self.form(alt.lines[k], whole: wholes[k]))", d / max(places[k].rect.height, 1)))
-            }
-            SignalsReplay.report("    OTHERS MAKE ROOM: " + (moves.isEmpty ? "no other arrangement" : moves.joined(separator: "; ")))
-            let small = alt.lines.indices.filter { Self.form(alt.lines[$0], whole: wholes[$0]) != .full }.count
-            let file = String(format: "%@-%dp-%04.0fs-%@-others-make-room.png", (name as NSString).deletingPathExtension, count, at, variant)
-            Self.savePicture(
-              URL(fileURLWithPath: folder).appendingPathComponent(file), screen: frame.snapshot, scale: picture.scale,
-              state: state, lines: alt.lines, tops: alt.tops, places: alt.places, leaving: taken,
-              note: String(format: "%@ at %.1f s, %d peaks, others moved to make room: %d smaller", name, at, count, small),
-              marked: alt.lines.indices.filter { Self.form(alt.lines[$0], whole: wholes[$0]) != .full })
           }
           if let folder = ProcessInfo.processInfo.environment["LABELS_PICTURES"] {
             let file = String(format: "%@-%dp-%04.0fs-%@.png", (name as NSString).deletingPathExtension, count, at, variant)

@@ -200,14 +200,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       }
     #endif
     Preferences.register()
-    // The labels' layout, for comparing the two in one build: LABELS_ENGINE, or the hidden setting LabelsEngine
-    // (`defaults write … LabelsEngine m10`), where an app opened from the Finder has no environment of its own.
-    if ProcessInfo.processInfo.environment["LABELS_ENGINE"] == nil,
-      let engine = Preferences.defaults.string(forKey: "LabelsEngine").flatMap(PeakLabels.Engine.init(rawValue:))
-    {
-      PeakLabels.engine = engine
-    }
-    Self.log.notice("labels laid out by the \(PeakLabels.engine.rawValue, privacy: .public) layout")
     AppAppearance.apply()  // light, dark or as the Mac is, before a window shows
     Preferences.useFiveMinutes()
     Preferences.useFifteenPeaks()

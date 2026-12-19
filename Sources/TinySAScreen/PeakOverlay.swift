@@ -1073,7 +1073,7 @@ final class PeakOverlay {
     }
     // A label doesn't go back onto a spot it left a moment ago while where it is now is still clean (`PeakLabels.notBack`),
     // on either path a layout takes, with room above the picture or none: the owner's rule 7, everywhere. With none it
-    // was off, and the second layout went out and back 6 times over five raw captures (raw-929 at 2001 and 1300 points,
+    // was off, and labels went out and back 6 times over five raw captures (raw-929 at 2001 and 1300 points,
     // constrained-961 at 1300). The moves are noted for the next.
     let moment = state.times.compactMap { $0 }.max() ?? Date()
     // On the layout itself, before the labels are homed and their arrows aimed (`PeakLabels.homed`, `aimed`): a label
@@ -1099,24 +1099,21 @@ final class PeakOverlay {
     }
     let why = memory.miss(inputs, others: others)
     let fresh = Set(state.peaks.indices.filter { $0 >= previous.count || previous[$0] == nil }.map { state.peaks[$0].number })
-    // The first layout's spots, for a crowd's trial of the same moment (`PeakLabels.SharedSpots`).
-    let shared = PeakLabels.SharedSpots()
     memory.markSolver(0)
     var formed = PeakLabels.place(
       forms: sizes, forms, at: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
       previous: previous, previousForms: memory.previousForms(for: state), others: others,
       words: words, around: taken, givingWay: { gone = $0 }, tips: tips, numbers: state.peaks.map(\.number),
-      memory: memory, now: state.times.compactMap { $0 }.max(), roomAbove: above > 0, shared: shared)
+      memory: memory, now: state.times.compactMap { $0 }.max())
     // With room above the picture, a label over 2 heights from its peak and its neighbours laid out afresh, the rest
     // where they are, and taken where it's clearly nearer (`PeakLabels.loosened`, `clearlyNearer`). A label moved so a
-    // moment ago stays out of the next one, and never goes back onto the spot it left for it. The second layout's memory
-    // goes from where the layout before the trial began, and back where the trial isn't taken (`crowdLayout`).
+    // moment ago stays out of the next one, and never goes back onto the spot it left for it. The layout's memory goes
+    // from where the layout before the trial began, and back where the trial isn't taken (`crowdLayout`).
     if above > 0,
       let crowd = PeakLabels.crowdLayout(
         formed, sizes: sizes, forms, tops: tops, order: order, within: graph, gap: CGFloat(gap) * scale, trace: trace,
         previous: previous, previousForms: memory.previousForms(for: state), others: others, words: words,
-        taken: taken, tips: tips, numbers: state.peaks.map(\.number), memory: memory, at: moment, shared: shared,
-        skipsRefused: true)
+        taken: taken, tips: tips, numbers: state.peaks.map(\.number), memory: memory, at: moment)
     {
       formed = crowd.placed
       gone = crowd.gone
@@ -1140,9 +1137,7 @@ final class PeakOverlay {
     if more.contains(where: { $0 > above + 0.5 }) {
       let whole = forms.first ?? .full
       let g = CGFloat(gap) * scale
-      // The second layout asks for room as the owner weighed it (`LabelRoom.weighedNeed`); this one as it was.
-      let need = PeakLabels.engine == .m10 ? LabelRoom.weighedNeed : LabelRoom.need
-      let now = need(formed, tops, whole, g, trace, graph)
+      let now = LabelRoom.need(formed, tops: tops, whole: whole, gap: g, trace: trace, within: graph)
       if now.weight > 0 {
         var tried: [LabelRoom.Need?] = []
         var last = above
@@ -1157,15 +1152,14 @@ final class PeakOverlay {
           let placed = PeakLabels.place(
             forms: sizes, forms, at: tops, order: order, within: roomier, gap: g, trace: trace, previous: previous,
             previousForms: memory.previousForms(for: state), others: others,
-            words: analyzerWords + PeakLabels.panel(state.graph, scale: scale, above: room), around: taken, tips: tips,
-            roomAbove: room > 0)
+            words: analyzerWords + PeakLabels.panel(state.graph, scale: scale, above: room), around: taken, tips: tips)
           // A step whose layout puts no label in the room it adds is no use (the owner: a full shrink with the room above
           // empty).
           guard placed.contains(where: { $0.place.rect != .zero && $0.place.rect.minY < graph.minY - 0.5 }) else {
             tried.append(nil)
             continue
           }
-          tried.append(need(placed, tops, whole, g, trace, roomier))
+          tried.append(LabelRoom.need(placed, tops: tops, whole: whole, gap: g, trace: trace, within: roomier))
         }
         wants = LabelRoom.stepsWanted(now, tried, lastResort: lastResort)
       }

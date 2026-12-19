@@ -28,9 +28,6 @@ final class LabelChurnReplayTests: XCTestCase {
     let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
     LabelFlight.heard = { said.append($0) }
     LabelFlight.clock = { start.addingTimeInterval(now) }
-    // CHURN_PINS, CHURN_PINS_FREE: labels with a clean spot kept there (`PeakLabels.keepsLabels`), a comparison.
-    PeakLabels.keepsLabels = env["CHURN_PINS"] != nil
-    PeakLabels.freesKeptLabels = env["CHURN_PINS_FREE"] != nil
     // CHURN_ASYNC: laid out off the main thread as the app does, each layout drawn as it comes before the next
     // picture; CHURN_AGAINST_WAITING, what changed said as up to build 929.
     PeakOverlay.inline = env["CHURN_ASYNC"] == nil
@@ -40,8 +37,6 @@ final class LabelChurnReplayTests: XCTestCase {
       LabelFlight.againstWaiting = false
       LabelFlight.heard = nil
       LabelFlight.clock = nil
-      PeakLabels.keepsLabels = false
-      PeakLabels.freesKeptLabels = false
     }
     // CHURN_PROBE="915 MHz@95-105": in each layout of that stretch, the spots nearer its peak than where that label
     // went, the nearest first, and what refused each.
@@ -908,7 +903,7 @@ final class LabelChurnReplayTests: XCTestCase {
         let sorted = cpu.sorted()
         func at(_ q: Double) -> Double { sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, Int(Double(sorted.count) * q))] }
         let backClean = needless.count
-        var score = "CHURN SCORE engine=\(PeakLabels.engine.rawValue) file=\(url.lastPathComponent) width=\(width)"
+        var score = "CHURN SCORE file=\(url.lastPathComponent) width=\(width)"
         score += " height=\(env["CHURN_HEIGHT"] ?? "-") room=\(PeakOverlay.roomAbove ? "on" : "off")"
         score += " layouts=\(probed) labels=\(seen) faults=\(faults)"
         score += " below=\(below) overLine=\(overLine) far=\(far) farNearFree=\(farFree) farNearFreeZoned=\(farFreeZoned)"
