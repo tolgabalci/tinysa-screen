@@ -136,51 +136,57 @@ line and its MCP server. The files, by part (`.swift` left out):
 - **The analyzer** (TinySAKit): `SerialPort` (finding it on USB, a NanoVNA too, and opening its port), `Session` (the
   thread that keeps the connection: the live screen, taps, programs' jobs), `ScreenStream` (the live screen's regions),
   `LiveConsole` (the sweeps the live screen shows), `Capture` (whole-screen captures), `LiveCaptures` (captures sent
-  with a drawing, and the one a picture waits for), `Framebuffer` and `Snapshot` (the copy of the screen),
-  `ScreenState` (what covers the graph), `DragPickup` (where a press on the graph picks up a marker or the trigger
-  line), `AnalyzerConsole` (what programs may send, and how the analyzer refuses a command), `NumberKeypad` (the
-  tinySA's number keypad, read from its picture) and `KeypadInput` (what a key typed on the Mac does to it).
+  with a drawing, and the one a picture waits for), `Framebuffer` and `Snapshot` (the copy of the screen), `ScreenState`
+  (what covers the graph), `DragPickup` (where a press on the graph picks up a marker or the trigger line),
+  `AnalyzerConsole` (what programs may send, and how the analyzer refuses a command), `NumberKeypad` (the tinySA's
+  number keypad, read from its picture) `KeypadInput` (what a key typed on the Mac does to it) and `HeldKeys` (keys
+  typed for a keypad that isn't showing yet, kept in order).
 - **The setup** (TinySAKit): `AnalyzerSetup`, `AnalyzerTraces`, `SetupKeeper`, `FreezeWatch` (Trace 1 frozen),
   `ReferenceHold` (Ref level hold), `LevelUnit` (the tinySA's level unit), `InputLevel` (the input's limits and the
-  compression warnings), `InputWatch` (the input read off each sweep), `SpurCheck` (Peaks › Check for tinySA
-  Spurs), `AttenuationHold` (Attenuation hold).
-- **Peaks** (TinySAKit): `Graph` (the graph, its trace and its labels, read with Vision), `LabelCache`, `PeakHold`,
-  `PeakRule` (which tops get labels), `PeakLabels` (the rules labels keep), `LabelSolver` (where they go), `LabelRoom`
-  (their room above the picture), `MarkersWait`, `PeakLog` (the list beside the screen), `PeakTally`
-  (a recording's peaks), `LevelHold` and `LevelPeaks` (peaks from levels read with `data 2`), and
-  `CustomLabelExample` (the scene Peaks › Custom Labels… pictures). The tinySA's own markers: `RollingHold` (the
-  held trace they sit on, let go point by point), `MarkerPlacement` (where the app puts them), `KnownMarkers` (where
-  they are, without asking) and `MarkerSpots` (where they are on the picture, for the side list's circles).
+  compression warnings), `InputWatch` (the input read off each sweep), `SpurCheck` (Peaks › Check for tinySA Spurs),
+  `AttenuationHold` (Attenuation hold), `PanelRereads` (when the left panel is read again) and `OneAtATime` (work such
+  as the panel's reads, done one at a time).
+- **Peaks** (TinySAKit): `Graph` (the graph, its trace and its labels, read with Vision), `LabelCache` (the analyzer's
+  own labels, read before), `PeakHold`, `PeakRule` (which tops get labels), `PeakLabels` (the rules labels keep),
+  `LabelSolver` (where they go), `LabelRoom` (their room above the picture), `LabelGroups` (a signal's tips as one
+  label), `LabelWash` (a new label's wash), `MarkersWait`, `PeakLog` (the list beside the screen), `PeakLogRows` (the
+  rows a sweep can change), `Plateaus` (wideband signals on the held line), `SideListSignals` and `PeakLogSignals`
+  (their rows in the side list), `PeakTally` (a recording's peaks), `LevelHold` and `LevelPeaks` (peaks from levels read
+  with `data 2`), and `CustomLabelExample` (the scene Peaks › Custom Labels… pictures). The tinySA's own markers:
+  `RollingHold` (the held trace they sit on, let go point by point), `MarkerPlacement` (where the app puts them),
+  `KnownMarkers` (where they are, without asking) `MarkerSpots` (where they are on the picture, for the side list's
+  circles) and `ListedMarkers` (the markers as the tinySA lists them, for the side list).
 - **Spans** (TinySAKit): `Band` (spans and frequencies), `FrequencyChart` (the span picker's scale, the band list, the
   analyzer's range, its markers and its waterfall), `ChartBands` (the span picker's bands).
-- **Recordings** (TinySAKit): `FrameRecorder` (the frames kept), `PeakMoments` (what a long recording keeps in a
-  file), `PictureLog` (when the picture stopped and came back), `QuietSpell` (the quiet a recording that starts clean
-  waits for), `Replay`, `Trim`, `GIF/` (the encoder, its LZW, the strip under the screen, the peaks drawn in, and
-  `GIFComment`, what a GIF says of itself), `GIFViewer`, `SaveFolder`, and `BusiestFrame` and `ThumbnailPicture`
-  (the frame and the part of it that stand for a recording in the toolbar).
+- **Recordings** (TinySAKit): `FrameRecorder` (the frames kept), `PeakMoments` (what a long recording keeps in a file),
+  `PictureLog` (when the picture stopped and came back), `QuietSpell` (the quiet a recording that starts clean waits
+  for), `Replay`, `Trim`, `GIF/` (the encoder, its LZW, `Caption`, the strip under the screen, `PeakPicture`, the peaks
+  drawn in, `GIFComment`, what a GIF says of itself, and `GIFLeftovers`, the files a GIF leaves while it's written),
+  `GIFViewer`, `SaveFolder`, and `BusiestFrame` and `ThumbnailPicture` (the frame and the part of it that stand for a
+  recording in the toolbar).
 - **Other programs** (TinySAKit): `Integration` (borrowing and feeding), `Control` (the control socket's requests,
   replies, server and client), `Automation` (what programs can ask), `Sessions` and `SessionInput` (programs'
   sessions).
 - **The app** (TinySAScreen, and `TitleBar` in TinySAKit): `main` (the menu bar), `AppDelegate` (the window, its toolbar
   and the menus' actions), `MainWindow` and `SystemDrag` (a drag by the title bar, and one the app asks for),
-  `ScreenView` (the picture, its clicks sent as taps), `ClickGate` (clicks
-  kept from the tinySA), `QuitQuestions` (the questions a quit settles), `StartGate` (what waits for the set-up made
-  as the tinySA is found), `EscapeRun`, `KeypadTyping` (a value typed on the Mac for the tinySA's keypad),
-  `PeakOverlay`, `PeakListView`, `CustomLabels` (Peaks › Custom Labels…), `HeldMarkers` (tinySA Markers' held
-  trace and placement), `LastRecording` and `RecordingPreview` (the toolbar's picture of the last recording and its
-  preview),
-  `BandController`, `BandListEditor`, `SpanPicker`, `ScrubField`, `TraceController`, `SetupReads` (when the window reads
-  the setup), `DecayRule` (when the window hides or shows Max Decay, the person's choice with the Max Decay button, and
-  the button), `GIFController`, `RecordingEditor`, `GIFChoices`, `SettingsView`, `SettingsSeen` (which changes of the settings
-  are the app's own), `Preferences`, `Shortcut`,
+  `ScreenView` (the picture, its clicks sent as taps), `WindowPicture` (the picture in the window's colours),
+  `WindowTitle` (the title, the toolbar's first item), `ClickGate` (clicks kept from the tinySA), `QuitQuestions` (the
+  questions a quit settles), `QuitWait` (a quit that waits for recordings to be saved), `StartGate` (what waits for the
+  set-up made as the tinySA is found), `EscapeRun`, `KeypadTyping` (a value typed on the Mac for the tinySA's keypad),
+  `PeakOverlay` (the window's labels), `LabelFlight` (the labels' flight recorder, the log's "labels"), `PeakListView`,
+  `CustomLabels` (Peaks › Custom Labels…), `HeldMarkers` (tinySA Markers' held trace and placement), `LastRecording` and
+  `RecordingPreview` (the toolbar's picture of the last recording and its preview), `BandController`, `BandListEditor`,
+  `SpanPicker`, `ScrubField`, `TraceController`, `SetupReads` (when the window reads the setup), `DecayRule` (when the
+  window hides or shows Max Decay, the person's choice with the Max Decay button, and the button), `GIFController`,
+  `RecordingEditor`, `GIFChoices`, `SettingsView`, `AnalyzerInput` (Settings › Device's Input pad), `AboutWindow` (About
+  tinySA Screen), `SettingsSeen` (which changes of the settings are the app's own), `Preferences`, `Shortcut`,
   `ShortcutsWindow` (Help › Keyboard Shortcuts, from `Shortcut`'s list), `TitleBar`. Both looks: `ToolbarPlan` (the
-  toolbar's buttons, order and groups, said once), `SideListLook` (how the side list is drawn in each) and
-  `ThemeColor` (the theme, and the theme colour). The app's own look: `Look` (its
-  colors and sizes), `LineIcon` (the icons, drawn by the app), `ToolbarLook` (the toolbar's buttons), `MenuLook` (the
-  rows of the window's own menus), `Frost` and `ScreenAndList` (the frosted material under the whole window). Liquid
-  Glass, on macOS 26 and later: `GlassSegments` (the toolbar's groups, the system's segmented controls) and
-  `ScreenAndInspector` (the window on one sheet of the system's glass). `LookChoice` picks the look as the app
-  starts.
+  toolbar's buttons, order and groups, said once), `SideListLook` (how the side list is drawn in each) and `ThemeColor`
+  (the theme, and the theme colour). The app's own look: `Look` (its colors and sizes), `LineIcon` (the icons, drawn by
+  the app), `ToolbarLook` (the toolbar's buttons), `MenuLook` (the rows of the window's own menus), `Frost` and
+  `ScreenAndList` (the frosted material under the whole window). Liquid Glass, on macOS 26 and later: `GlassSegments`
+  (the toolbar's groups, the system's segmented controls) and `ScreenAndInspector` (the window on one sheet of the
+  system's glass). `LookChoice` picks the look as the app starts.
 - **The command line and MCP** (TinySAScreen): `CommandLineTool`, `CommandLineExtras` (waiting, the console, zsh
   completions), `Help`, `MCPServer`.
 - **Debug builds only** (TinySAScreen): `DebugHost` (`debug-host`, for `scripts/mcp-check.py`), `Showcase` (the
