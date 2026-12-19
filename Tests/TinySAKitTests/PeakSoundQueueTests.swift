@@ -24,6 +24,19 @@ final class PeakSoundQueueTests: XCTestCase {
     return peak
   }
 
+  /// Numbers from 0 up to 1 that are the same every run for a seed (SplitMix64), for a test that mustn't hang on luck.
+  private struct Seeded {
+    var state: UInt64
+    init(seed: UInt64) { state = seed }
+    mutating func next() -> Double {
+      state &+= 0x9E37_79B9_7F4A_7C15
+      var z = state
+      z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+      z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+      return Double((z ^ (z >> 31)) >> 11) / Double(1 << 53)
+    }
+  }
+
   private func enter(_ label: Int) -> PeakSoundQueue.Event { .init(label: label, enter: true) }
   private func leave(_ label: Int) -> PeakSoundQueue.Event { .init(label: label, enter: false) }
 
@@ -210,23 +223,32 @@ final class PeakSoundQueueTests: XCTestCase {
   }
 
   func testAVersionAndANudgeAreNeverTheSameTwiceInARow() {
-    var queue = PeakSoundQueue()
-    var starts: [PeakSoundQueue.Start] = []
-    var from = 0.0
-    for k in 0..<45 {
-      queue.add([(ping, enter(2 * k)), (back, leave(2 * k + 1))])
-      let run = played(&queue, from: from)
-      starts += run.map(\.start)
-      from = (run.last?.at ?? from) + 3
+    // 100 queues, each with numbers of its own that are the same every run: 45 pings each, never a version or a nudge
+    // twice in a row. Every version plays, counted over them all: 45 pings of one queue miss one of the eight now and
+    // then (about 1 queue in 130), which says nothing about the rule.
+    var versions: Set<Int> = []
+    for seed in 1...100 {
+      var numbers = Seeded(seed: UInt64(seed))
+      var queue = PeakSoundQueue(random: { numbers.next() })
+      var starts: [PeakSoundQueue.Start] = []
+      var from = 0.0
+      for k in 0..<45 {
+        queue.add([(ping, enter(2 * k)), (back, leave(2 * k + 1))])
+        let run = played(&queue, from: from)
+        starts += run.map(\.start)
+        from = (run.last?.at ?? from) + 3
+      }
+      let pings = starts.filter { $0.sound == "Ping" }
+      XCTAssertEqual(pings.count, 45, "seed \(seed)")
+      for (a, b) in zip(pings, pings.dropFirst()) {
+        XCTAssertNotEqual(a.version, b.version, "seed \(seed)")
+        XCTAssertNotEqual(a.rate, b.rate, "seed \(seed)")
+      }
+      XCTAssertTrue(
+        pings.allSatisfy { abs($0.rate - 1) <= 0.004 && $0.decibels <= 0 && $0.decibels >= -1.2 }, "seed \(seed)")
+      versions.formUnion(pings.map(\.version))
     }
-    let pings = starts.filter { $0.sound == "Ping" }
-    XCTAssertEqual(pings.count, 45)
-    for (a, b) in zip(pings, pings.dropFirst()) {
-      XCTAssertNotEqual(a.version, b.version)
-      XCTAssertNotEqual(a.rate, b.rate)
-    }
-    XCTAssertEqual(Set(pings.map(\.version)).count, 8, "every version plays")
-    XCTAssertTrue(pings.allSatisfy { abs($0.rate - 1) <= 0.004 && $0.decibels <= 0 && $0.decibels >= -1.2 })
+    XCTAssertEqual(versions, Set(0..<8), "every version plays")
     // Even a random number that never changes.
     var still = PeakSoundQueue(random: { 0.3 })
     still.add([ping, ping, pop, pop])
