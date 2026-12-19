@@ -3122,6 +3122,9 @@ public final class LabelMemory: @unchecked Sendable {
   private var graph: Graph?
   private var places: [Int: (rect: CGRect, column: Int)] = [:]
   private var forms: [Int: (form: PeakLabels.Form, column: Int)] = [:]
+  /// Each label as the window last drew it, by number: its box and whether it had an arrow (`lastDrawn`). Only for the
+  /// drawing while a layout is worked out; layouts go by `places`.
+  private var drawn: [Int: (rect: CGRect, arrow: Bool)] = [:]
   private var lastInputs: Inputs?
   private var lastPlaced: [(place: PeakLabels.Place, form: PeakLabels.Form)] = []
   private var lastStanding: [Int8] = []
@@ -3325,6 +3328,7 @@ public final class LabelMemory: @unchecked Sendable {
         CGRect(x: r.minX * ratio, y: r.minY * ratio, width: r.width * ratio, height: r.height * ratio)
       }
       places = places.mapValues { (scaled($0.rect), $0.column) }
+      drawn = drawn.mapValues { (scaled($0.rect), $0.arrow) }
       lastInputs = nil
       lastPlaced = []
       lastStanding = []
@@ -3340,6 +3344,7 @@ public final class LabelMemory: @unchecked Sendable {
       other.graph = graph
       other.places = places
       other.forms = forms
+      other.drawn = drawn
       other.lastInputs = lastInputs
       other.lastPlaced = lastPlaced
       other.lastStanding = lastStanding
@@ -3434,6 +3439,7 @@ public final class LabelMemory: @unchecked Sendable {
       since = labels.since
       graph = labels.graph
       forms = [:]
+      drawn = [:]
       places = [:]
       lastInputs = nil
       lastPlaced = []
@@ -3458,6 +3464,28 @@ public final class LabelMemory: @unchecked Sendable {
       guard since == state.since, graph == state.graph else { return Array(repeating: nil, count: state.peaks.count) }
       let from = sources(for: state)
       return state.peaks.indices.map { k in from[k].flatMap { forms[$0]?.form } }
+    }
+  }
+
+  /// The labels as the window drew them (not a drawing that waited for its layout): each box and whether it had an
+  /// arrow, by its peak's number (`lastDrawn`).
+  public func noteDrawn(_ placed: [PeakLabels.Place], for state: PeakHold.State) {
+    lock.locked {
+      guard since == state.since, graph == state.graph else { return }
+      drawn = [:]
+      for (peak, place) in zip(state.peaks, placed) where place.rect != .zero {
+        drawn[peak.number] = (place.rect, place.arrowStart != nil)
+      }
+    }
+  }
+
+  /// Each of `state`'s peaks' labels as the window last drew it, as `previous` finds their places: the window draws a
+  /// label waiting for its layout as it last drew it (`PeakOverlay.asItWas`), where it was and with an arrow or none.
+  public func lastDrawn(for state: PeakHold.State) -> [(rect: CGRect, arrow: Bool)?] {
+    lock.locked {
+      guard since == state.since, graph == state.graph else { return Array(repeating: nil, count: state.peaks.count) }
+      let from = sources(for: state)
+      return state.peaks.indices.map { k in from[k].flatMap { drawn[$0] } }
     }
   }
 }

@@ -588,7 +588,29 @@ final class LabelChurnReplayTests: XCTestCase {
       // CHURN_DRAWN=111-113: every drawing of that stretch, its labels and those leaving, with their opacities.
       let drawnSpan = env["CHURN_DRAWN"].map { $0.split(separator: "-").compactMap { Double($0) } } ?? []
       var cutShort = Set<String>()
+      // A drawing waiting for its layout that draws a label's arrow otherwise than the drawing before it: at the same box,
+      // an arrow flashing on or off for the 3 to 15 ms till the layout comes (`PeakOverlay.asItWas`); with the box moved
+      // too, a label going early where its layout starts from (its peak taking the spot of a number gone). Only with
+      // CHURN_ASYNC, as the app lays out; laid out on the spot, nothing waits.
+      var last: [Int: (arrow: Bool, box: CGRect)] = [:]
+      var drawingBoxes: [CGRect] = []
+      var (waitingFlickers, waitingMoved) = (0, 0)
+      PeakOverlay.drewArrows = { labels, waiting in
+        let boxes = labels.indices.map { $0 < drawingBoxes.count ? drawingBoxes[$0] : .zero }
+        if waiting {
+          for ((number, arrow), box) in zip(labels, boxes) {
+            guard let was = last[number], was.arrow != arrow else { continue }
+            // The same box within a point: a box drawn again from its centre comes out a hair different.
+            let same = abs(was.box.midX - box.midX) < 1 && abs(was.box.midY - box.midY) < 1
+            if same { waitingFlickers += 1 } else { waitingMoved += 1 }
+          }
+        } else {
+          last = Dictionary(zip(labels, boxes).map { ($0.0.0, ($0.0.1, $0.1)) }, uniquingKeysWith: { first, _ in first })
+        }
+      }
+      defer { PeakOverlay.drewArrows = nil }
       PeakOverlay.drewLabels = { labels, leaving, waiting in
+        drawingBoxes = labels.map(\.0)
         for l in leaving where l.1.contains("(gave way)") { cutShort.insert(l.1 + NSStringFromRect(l.0)) }
         if drawnSpan.count == 2, now >= drawnSpan[0], now <= drawnSpan[1] {
           print(String(format: "DRAWN %.2f s%@", now, waiting ? " (waiting for its layout)" : ""))
@@ -826,6 +848,8 @@ final class LabelChurnReplayTests: XCTestCase {
         reasons[why, default: 0] += 1
       }
       print("CHURN drawings waiting for their layout: \(LabelFlight.waitingDrawings)")
+      print("CHURN WAITING ARROWS drawn waiting for their layout, the arrow otherwise than the drawing before: at the same box (a flicker) \(waitingFlickers), the box moved too \(waitingMoved)")
+      (waitingFlickers, waitingMoved, last) = (0, 0, [:])
       print("CHURN layouts with an arrow under a label's corner: \(cornerLayouts), labels \(cornered.sorted())")
       print("CHURN faults \(faults) in \(probed) layouts, layouts with a label over 4 heights from its peak \(farLayouts), with one above the picture \(aboveLayouts); the picture rescaled or moved for the labels' room \(view.labelRoomChanges) times, at most step \(maxLevel)")
       print(String(format: "CHURN labels in layouts %d: below their peak %d, over the held line %d, over 4 heights from their peak %d; the picture rescaled %d times (%.2f a minute), only moved %d times, in %.0f s", shownLabels, belowLabels, traceLabels, farLabels, rescales, Double(rescales) / max(time, 1) * 60, slides, time))

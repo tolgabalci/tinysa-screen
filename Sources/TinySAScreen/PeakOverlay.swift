@@ -630,6 +630,8 @@ final class PeakOverlay {
       let (tops, places, chosen, gone) = place(
         sizes, forms, for: state, scale: scale, gap: PeakLabels.labelGap, memory: labelMemory, taken: taken,
         above: above, more: more, lastResort: lastResort)
+      // As drawn, for a drawing that waits for its next layout (`asItWas`).
+      if !lastLayout.waiting { labelMemory.noteDrawn(places, for: state) }
       if !lastLayout.cached, let noted = labelMemory.places(scale: scale, at: Date()) { labelsNoted?(noted) }
       if !lastLayout.cached {
         // How much of the room above the picture the labels take, in the screen's pixels, and whether they want more:
@@ -704,6 +706,9 @@ final class PeakOverlay {
             let r = place.rect
             return (CGRect(x: rect.minX + r.minX, y: rect.maxY - r.maxY, width: r.width, height: r.height), words)
           }, leavingBoxes, lastLayout.waiting)
+        Self.drewArrows?(
+          zip(state.peaks, places).filter { $0.1.rect != .zero }.map { ($0.0.number, $0.1.arrowStart != nil) },
+          lastLayout.waiting)
       #endif
       return
     }
@@ -862,9 +867,10 @@ final class PeakOverlay {
     }
   }
 
-  /// The labels as they were till the layout's ready: each where `memory` has it, in its form, its arrow to its peak's
-  /// top as it is now; those with no place yet at `.zero`, not drawn.
-  private static func asItWas(
+  /// The labels as they were till the layout's ready: each as the window last drew it, where it was and with an arrow or
+  /// none (`LabelMemory.lastDrawn`), else where `memory` has it, in its form, its arrow aimed at its peak's top as it is
+  /// now; those with no place yet at `.zero`, not drawn.
+  static func asItWas(
     _ sizes: [[CGSize]], _ forms: [PeakLabels.Form], for state: PeakHold.State, scale: CGFloat, gap: Int,
     memory: LabelMemory
   ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>) {
@@ -872,11 +878,13 @@ final class PeakOverlay {
     var aims = tops
     let previous = memory.previous(for: state)
     let previousForms = memory.previousForms(for: state)
+    let drawn = memory.lastDrawn(for: state)
     var places: [PeakLabels.Place] = []
     var chosen: [PeakLabels.Form] = []
     for k in state.peaks.indices {
       let form = (k < previousForms.count ? previousForms[k] : nil) ?? forms[0]
-      guard k < previous.count, let was = previous[k], k < sizes.count,
+      let last = k < drawn.count ? drawn[k] : nil
+      guard k < previous.count, let was = last?.rect ?? previous[k], k < sizes.count,
         let size = forms.firstIndex(of: form).flatMap({ $0 < sizes[k].count ? sizes[k][$0] : nil })
       else {
         places.append(PeakLabels.Place(rect: .zero))
@@ -885,9 +893,13 @@ final class PeakOverlay {
       }
       let rect = CGRect(x: was.midX - size.width / 2, y: was.midY - size.height / 2, width: size.width, height: size.height)
       let top = tops[k]
-      // An arrow unless it's right over its top, as a layout would have it.
-      let touching = rect.maxY <= top.y && rect.maxY >= top.y - CGFloat(gap) * scale * 3 && rect.minX <= top.x
-        && rect.maxX >= top.x
+      // An arrow where the window last drew one. A label beside its peak has none, and with a test of its own it had
+      // one here for the 3 to 15 ms until its layout came, a flash between its side and its peak (915 MHz at 08:31,
+      // build 1057; in 22 to 46% of layouts over five raw captures). Only where none was drawn yet, right over its top.
+      let touching =
+        last.map { !$0.arrow }
+        ?? (rect.maxY <= top.y && rect.maxY >= top.y - CGFloat(gap) * scale * 3 && rect.minX <= top.x
+          && rect.maxX >= top.x)
       // Its arrow to a real tip where its signal's tips are joined (`PeakLabels.aimed`).
       let aim = touching ? top : state.peaks[k].tip.map { CGPoint(x: (CGFloat($0) + 0.5) * scale, y: top.y) } ?? top
       aims[k] = aim
@@ -924,6 +936,9 @@ final class PeakOverlay {
     /// Each drawing of the labels, for a replay to check what's on the screen: the labels' boxes and words, those
     /// leaving with their opacities, in the layer's points, and whether it waits for its layout (`asItWas`).
     nonisolated(unsafe) static var drewLabels: (([(CGRect, String)], [(CGRect, String, Float)], Bool) -> Void)?
+    /// Each drawing's labels by their peaks' numbers, whether each has an arrow, and whether it waits for its layout: for a replay
+    /// to check that a drawing waiting for its layout draws each label's arrow as its layout did (`asItWas`).
+    nonisolated(unsafe) static var drewArrows: (([(Int, Bool)], Bool) -> Void)?
     private var leavingBoxes: [(CGRect, String, Float)] = []
   #endif
   private typealias Laid = (

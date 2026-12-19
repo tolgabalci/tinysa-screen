@@ -33,6 +33,39 @@ final class LabelsComeLateTests: XCTestCase {
     return state
   }
 
+  /// While its layout is worked out, each label is drawn as the window last drew it (`PeakOverlay.asItWas`): a label
+  /// beside its peak with no arrow, none. It had one there for the 3 to 15 ms till the layout came, a flash between its
+  /// side and its peak (915 MHz at 08:31, build 1057). A label away with an arrow keeps its arrow, and one the window
+  /// drew where it was kept (`PeakLabels.notBack`), not where its layout went, stays there.
+  func testALabelWaitingForItsLayoutIsDrawnAsItWasDrawn() {
+    let held = state([(number: 1, column: 200), (number: 2, column: 300), (number: 3, column: 420)], frame: 0)
+    let scale: CGFloat = 2
+    let gap = PeakLabels.labelGap
+    let tops = held.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
+    let size = CGSize(width: 80, height: 40)
+    // Beside its peak, to its right, level with its top.
+    let beside = CGRect(
+      x: tops[0].x + CGFloat(gap) * scale, y: tops[0].y - size.height / 2, width: size.width, height: size.height)
+    // High over its peak, with an arrow down to it.
+    let high = CGRect(x: tops[1].x - size.width / 2, y: tops[1].y - 200, width: size.width, height: size.height)
+    // Laid out right above its peak, drawn kept higher, with an arrow.
+    let laidOut = CGRect(
+      x: tops[2].x - size.width / 2, y: tops[2].y - CGFloat(gap) * scale - size.height, width: size.width,
+      height: size.height)
+    let kept = laidOut.offsetBy(dx: 0, dy: -120)
+    let arrow = { (r: CGRect) in PeakLabels.Place(rect: r, arrowStart: CGPoint(x: r.midX, y: r.maxY)) }
+    let memory = LabelMemory()
+    memory.remember([PeakLabels.Place(rect: beside), arrow(high), PeakLabels.Place(rect: laidOut)], for: held)
+    memory.noteDrawn([PeakLabels.Place(rect: beside), arrow(high), arrow(kept)], for: held)
+    let waiting = PeakOverlay.asItWas(
+      [[size], [size], [size]], [.full], for: held, scale: scale, gap: gap, memory: memory)
+    XCTAssertEqual(waiting.places[0].rect, beside)
+    XCTAssertNil(waiting.places[0].arrowStart, "a label beside its peak waits for its layout with no arrow")
+    XCTAssertNotNil(waiting.places[1].arrowStart, "a label away from its peak keeps its arrow while it waits")
+    XCTAssertEqual(waiting.places[2].rect, kept, "a label kept where it was waits there")
+    XCTAssertNotNil(waiting.places[2].arrowStart)
+  }
+
   func testALabelComesLateButNeverGoesMissing() throws {
     try XCTSkipUnless(ProcessInfo.processInfo.environment["TINYSA_SCREEN_SCENARIOS"] != nil, "scripts/scenarios.sh label-states")
     PeakOverlay.inline = false
