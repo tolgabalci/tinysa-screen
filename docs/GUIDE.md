@@ -147,9 +147,10 @@ the tinySA's own screen, without the value you're typing.
 ## Peak hold
 
 **Peaks** in the title bar holds the highest level the analyzer's live trace (the yellow one) reaches at each
-frequency, as a cyan line over the picture, and points out the highest peaks with when each one came in. Its menu
-chooses how they show, and ⌘P turns it on and off. Each choice has its key: None ⌥0, Labels ⌥L, Box ⌥B, Custom
-Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peaks too.
+frequency, as a cyan line over the picture, and points out the highest peaks with when each one came in, 15 of them
+to begin with (Settings › Peaks › Number of peaks, and the GIF editor has its own). Its menu chooses how they show,
+and ⌘P turns it on and off. Each choice has its key: None ⌥0, Labels ⌥L, Box ⌥B, Custom Labels… ⌥C, tinySA Markers ⌥M
+and Side List ⌘B. They're in View › Peaks too.
 
 - **Labels** (the default): the time, the frequency to the nearest megahertz and the level, right above
   each peak and centred on it: "11:09:21 / 911 MHz / −58 dBm". When a new peak comes up close to one that's labeled, its
