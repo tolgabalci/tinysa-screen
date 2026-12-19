@@ -15,8 +15,9 @@
   /// is lent to …"; without it, as with a tinySA Ultra on USB), _WIDTH its width in points (960), and _NOGIF leaves the
   /// app's GIF out; _STILL adds `still.png`, the app's screenshot (⌘S) of the last frame. TINYSA_SCREEN_SHOWCASE_SPAN
   /// pictures Custom Span (`spanIfAsked`), and TINYSA_SCREEN_SHOWCASE_TOOLBAR checks the title bar at every width
-  /// (`AppDelegate.toolbarSweep`). TINYSA_SCREEN_SHOWCASE_EDITOR_SIZES pictures the editor once at each content size
-  /// it lists instead of playing it, and TINYSA_SCREEN_SHOWCASE_DRAG_TO drags its start back to that many seconds after
+  /// (`AppDelegate.toolbarSweep`). TINYSA_SCREEN_SHOWCASE_EDITOR_SIZE plays the editor at that content size
+  /// ("1030x870") instead of its first size on this Mac's screen, TINYSA_SCREEN_SHOWCASE_EDITOR_SIZES pictures the
+  /// editor once at each content size it lists instead of playing it, and TINYSA_SCREEN_SHOWCASE_DRAG_TO drags its start back to that many seconds after
   /// the first frame as soon as it's ready, then plays it from there. TINYSA_SCREEN_SHOWCASE_BANDS pictures Edit Band
   /// List (`bandsIfAsked`), and TINYSA_SCREEN_SHOWCASE_SHORTCUTS Help › Keyboard Shortcuts in light and dark
   /// (`shortcutsIfAsked`), TINYSA_SCREEN_SHOWCASE_ABOUT the About box the same way (`aboutIfAsked`),
@@ -658,6 +659,12 @@
       let model = TrimModel(clip: clip, began: start, trim: Trim(clip, began: start, leadIn: 5))
       let editor = EditorWindow(model: model, note: nil, inFront: true) { _ in exit(0) }
       editor.show(over: parent)
+      // The editor at a content size of its own for the whole run (TINYSA_SCREEN_SHOWCASE_EDITOR_SIZE=1030x870), in
+      // place of the first size the app gives it on this Mac's screen.
+      let asked = (environment["TINYSA_SCREEN_SHOWCASE_EDITOR_SIZE"] ?? "").split(separator: "x").compactMap {
+        Double($0)
+      }
+      if asked.count == 2 { editor.window.setContentSize(NSSize(width: asked[0], height: asked[1])) }
       EditorDemo.drawInFront(editor.window)
       // The editor at given content sizes instead (TINYSA_SCREEN_SHOWCASE_EDITOR_SIZES="1036x1037,860x1100"): pictured
       // once at each, a moment after it's laid out, as `size-WxH.png`; then the app quits.
