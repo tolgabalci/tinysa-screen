@@ -85,7 +85,7 @@ final class PeakList: ObservableObject {
   private func rowValuesChanged() {
     if drawingPaused { heldBack = true } else { rowValues.objectWillChange.send() }
   }
-  /// The tinySA's markers as the app placed them, a row a marker on a signal.
+  /// The tinySA's markers' rows: a row a signal a marker landed on (`PeakLog.update(markers:)`).
   @Published private(set) var markerLog = PeakLog() {
     didSet {
       rowsChanged(markers: true)
@@ -507,13 +507,17 @@ final class PeakList: ObservableObject {
   func csvFile(_ rows: [PeakLog.Entry]) -> String { csvHeader() + csv(rows) }
 
   /// The tinySA's markers as they are now (nil: none known), the span's hertz between points, in the tinySA's level
-  /// `unit`: a row a marker.
-  func updateMarkers(_ readings: [PeakLog.MarkerReading]?, step: Double, unit: String = LevelUnit.dBm.name) {
+  /// `unit`: a row a signal a marker lands on (`PeakLog.update(markers:)`). The rows a marker landed on and left with
+  /// it, for the peak sounds.
+  @discardableResult
+  func updateMarkers(_ readings: [PeakLog.MarkerReading]?, step: Double, unit: String = LevelUnit.dBm.name)
+    -> PeakLog.MarkerChanges
+  {
     var log = markerLog
-    if log.update(markers: readings, step: step, unit: unit) {
-      markerLog = log
-      noteArrivals(in: log, markers: true)
-    }
+    guard log.update(markers: readings, step: step, unit: unit) else { return PeakLog.MarkerChanges() }
+    markerLog = log
+    noteArrivals(in: log, markers: true)
+    return log.markerChanges
   }
 
   // MARK: New rows

@@ -442,6 +442,10 @@ final class PeakSounds {
     leavesWaiting = []
     var going: [NewLabels.Gone] = []
     for label in waiting {
+      if label.id < 0 {  // a markers' row: going unless a marker is on it again
+        if markerHolds?(-label.id - 1, false) ?? true { going.append(label) } else { unleft?(label.id) }
+        continue
+      }
       if let view, view.labelGaveWay(label.id) { continue }  // gone already, quickly
       if let view, view.labelOnGraph(label.id) || view.labelShowsAgain(label) {
         unleft?(label.id)
@@ -460,6 +464,7 @@ final class PeakSounds {
   /// Whether a sound's reason holds at its turn: its label shows (an enter), or is still off the graph, none shown
   /// again at its place (a leave).
   private func holds(_ event: PeakSoundQueue.Event) -> Bool {
+    if event.label < 0 { return markerHolds?(-event.label - 1, event.enter) ?? true }  // a markers' row
     guard let view else { return true }
     if event.enter { return view.labelShows(event.label) }
     // One that gave way to a new peak under it has gone already, seen: its leave sound is left out.
@@ -567,6 +572,23 @@ final class PeakSounds {
       }
     }
     RunLoop.main.add(ramp, forMode: .common)
+  }
+
+  // MARK: The tinySA's markers
+
+  /// A tinySA Markers row as the sounds' events know it: a number of its own, apart from the labels'.
+  static func markerKey(_ row: Int) -> Int { -row - 1 }
+  /// Whether a markers' row's sound still holds as its turn comes: a marker still on it (an enter, `enter` true), or
+  /// none on it (a leave). Nil: it holds.
+  var markerHolds: ((_ row: Int, _ enter: Bool) -> Bool)?
+
+  /// The tinySA's markers, as their rows changed (`PeakLog.update(markers:)`): an enter sound for each row a marker
+  /// landed on, queued and paced as the labels' are, and one leave sound for the rows every marker left together, as
+  /// for labels gone together. tinySA Markers draws no labels, so none sounded before (1.8.0).
+  func markers(landed: [Int], left: [Int], at time: Date = Date()) {
+    picture(
+      entered: landed.map(Self.markerKey),
+      left: left.map { NewLabels.Gone(id: Self.markerKey($0), column: 0, time: nil, at: time) })
   }
 
   /// A live picture of `view`'s: sounds for what came and went on it (`changes`), then a leave sounded for labels

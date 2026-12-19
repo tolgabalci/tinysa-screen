@@ -844,45 +844,89 @@ public struct PeakLog: Sendable {
     }
   }
 
-  /// The tinySA's markers as they are now into the list, a row a marker, numbered as the tinySA numbers them: where the
-  /// marker is and its level, brought up to date as it moves (a marker following the peaks moves every sweep, and a row
-  /// for each place filled the list with copies). A marker turned off keeps its row, no longer held, where it was last;
-  /// turned on again, the same row is held again. `step`: the span's hertz between points, for the megahertz's
-  /// decimals. Nil: none known (the markers off, or not known), every row kept, no longer held. Whether the list
-  /// changed.
+  /// The tinySA's markers as they are now into the list: a row a signal a marker lands on, the markers' rows building
+  /// up as the peaks' do. A marker within `markerReach` sweep points of a row's signal (where the row began) is on that
+  /// row, whatever its level, so a marker coming back takes its row again, and a marker on a signal with none makes a
+  /// row of its own. A row shows the number of the marker on it now (`held`), and stays, no longer held, once the marker
+  /// leaves. Its time is when a marker first landed on it, and its level the highest a marker read there. A second
+  /// marker on a row shares it (`sharedBy`). `step`: the span's hertz between points, for the reach and the megahertz's
+  /// decimals. Nil: none known (the markers off, or not known), every row kept, none held. Whether the list changed;
+  /// the rows a marker landed on and the ones it left are in `markerChanges`.
+  ///
+  /// A row a marker kept up to date as it moved filled the list with as many rows as markers, each moving about, while
+  /// the eight markers showed the same on the screen (1.8.0).
   @discardableResult
   public mutating func update(markers: [MarkerReading]?, step: Double, unit: String = LevelUnit.dBm.name) -> Bool {
     let (before, beforeTitle, beforeUnit) = (entries, title, unit)
     touched = nil  // the markers' rows are few: any may have changed
     title = "tinySA Markers"
     self.unit = unit
-    var seen = Set<Int>()
-    for marker in markers ?? [] {
+    let wasHeld = Set(entries.filter(\.held).map(\.id))
+    var marked = Set<Int>()
+    for i in entries.indices { entries[i].sharedBy = [] }
+    let step = max(step, 1)
+    for marker in (markers ?? []).sorted(by: { $0.number < $1.number }) {
       let megahertz = PeakHold.frequency(marker.frequency, resolution: step).replacingOccurrences(of: " MHz", with: "")
       let dBm = PeakHold.levelNumber(marker.level, resolution: 0.1)
-      let same = entries.indices.last { !seen.contains($0) && entries[$0].number == marker.number }
-      if let i = same {
-        if !entries[i].held { entries[i].came = marker.time }
-        entries[i].time = marker.time
+      // The row of its signal: where the row began (its `anchor`, in hertz) within reach, the one this marker was on
+      // first, then the nearest, then the newest.
+      let reach = Double(Self.markerReach) * step
+      func off(_ i: Int) -> Double { abs(Double(entries[i].anchor ?? Int(entries[i].frequency)) - Double(marker.frequency)) }
+      let near = entries.indices.filter { off($0) <= reach + 0.5 }
+      let same = near.min { a, b in
+        func rank(_ i: Int) -> (Int, Double, Int) {
+          (entries[i].held && entries[i].number == marker.number ? 0 : 1, off(i), -i)
+        }
+        return rank(a) < rank(b)
+      }
+      if let i = same, marked.contains(i) {
+        entries[i].sharedBy.append(marker.number)  // two markers on one signal: one row
+      } else if let i = same {
+        entries[i].number = marker.number
         entries[i].frequency = marker.frequency
         entries[i].megahertz = megahertz
-        entries[i].level = marker.level
-        entries[i].dBm = dBm
+        if !entries[i].held { entries[i].came = marker.time }
+        if marker.level > entries[i].level {
+          entries[i].level = marker.level
+          entries[i].dBm = dBm
+        }
         entries[i].held = true
-        seen.insert(i)
+        marked.insert(i)
       } else {
-        entries.append(
-          Entry(
-            id: nextID, number: marker.number, column: 0, time: marker.time, frequency: marker.frequency,
-            megahertz: megahertz, level: marker.level, dBm: dBm, held: true))
-        entries[entries.count - 1].came = marker.time
+        var entry = Entry(
+          id: nextID, number: marker.number, column: 0, time: marker.time, frequency: marker.frequency,
+          megahertz: megahertz, level: marker.level, dBm: dBm, held: true)
+        entry.came = marker.time
+        entry.began = marker.time
+        entry.anchor = Int(marker.frequency)
+        entries.append(entry)
         nextID += 1
-        seen.insert(entries.count - 1)
+        marked.insert(entries.count - 1)
       }
     }
-    for i in entries.indices where entries[i].held && !seen.contains(i) { entries[i].held = false }
+    for i in entries.indices where entries[i].held && !marked.contains(i) { entries[i].held = false }
+    let nowHeld = Set(entries.filter(\.held).map(\.id))
+    markerChanges = MarkerChanges(
+      landed: entries.filter { $0.held && !wasHeld.contains($0.id) },
+      left: before.filter { wasHeld.contains($0.id) && !nowHeld.contains($0.id) })
     return entries != before || title != beforeTitle || unit != beforeUnit
   }
+
+  /// How many sweep points from where a markers' row began a marker is still on its signal.
+  public static let markerReach = 3
+
+  /// The markers' rows a marker landed on with the latest update (a signal with no row yet, or one no marker was on),
+  /// and the ones every marker left, as they were: what the peak sounds play for in tinySA Markers.
+  public struct MarkerChanges: Equatable, Sendable {
+    public var landed: [Entry] = []
+    public var left: [Entry] = []
+
+    public init(landed: [Entry] = [], left: [Entry] = []) {
+      self.landed = landed
+      self.left = left
+    }
+  }
+  public internal(set) var markerChanges = MarkerChanges()
 
   /// The list as a CSV file for a spreadsheet: a row a peak, in `order` as the list shows it, its number, the date and
   /// time its level came in, to the second ("2026-11-28 12:05:31 AM"), its frequency in megahertz and its level in the

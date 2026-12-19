@@ -172,7 +172,9 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   takes (4 s, and less in Replay and GIFs played faster, down to 2 s at 20×), in the window, in Replay and in
   recordings, the command line's too. A GIF dissolves it, its pixels thinning out, which keeps its colours.
 - **Sounds**: with Peak sounds on, a sound for each label that comes on the graph, one at a time, so you hear and see
-  each together. They follow the labels, never the side list. Labels that leave the graph together leave with one leave
+  each together. They follow the labels, never the side list. With tinySA Markers, which draws no labels, they follow
+  the markers: an enter sound as a marker lands on a signal, and one leave sound for the signals the markers leave
+  together, as for labels. Labels that leave the graph together leave with one leave
   sound, at once, whatever else plays, and fade with it. Labels that leave while it plays stay as they were until it
   has finished, then leave together with one sound of their own, and one back by then stays. A sound on its own starts when the one before has finished, a quarter of
   a second after it at the least, and rings out. A new label shows at once, dim, its box solid and its edge and words
@@ -232,10 +234,11 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   reference level changes, nor a level drawn at the graph's top. It grows
   while the signal is seen, paused or not, and while paused no new rows open. The tinySA's own signal at 0 Hz, on a span
   from 0 Hz, has no row and no label.
-  With tinySA Markers the rows are the markers on the tinySA, whoever turned them on, a row each, numbered as the
-  tinySA numbers them, with the level the tinySA shows for each and no "+ secs". A marker's time is when its signal
-  came in for a marker the app placed, else when the marker came on. A row follows its marker as it moves, and a
-  marker turned off keeps its row where it was last, grayed, until it's on again. The rows on the screen now are
+  With tinySA Markers the rows build up a signal each, as the markers on the tinySA land on them, whoever turned the
+  markers on: a row for each signal a marker lands on, numbered as the tinySA numbers the marker on it now, with the
+  highest level the tinySA showed there and no "+ secs". A row's time is when a marker first landed on its signal. A
+  row stays, grayed, once its marker moves on, and a marker that comes back within 3 sweep points of where the row
+  began takes it again, whatever the level. Two markers on one signal share its row. The rows on the screen now are
   bright, and a peak no longer there stays, grayed. A row
   that just came has a bar in your theme colour at its right for 10 seconds, rows that came together sharing one, and
   every new row is washed in the colour as it comes, fading over four seconds, a burst's rows all of them. The bar goes by the row's age, not by whether you looked, and stays with its row whatever the order.

@@ -151,10 +151,11 @@ final class PeakLogTests: XCTestCase {
     XCTAssertEqual(log.csv(timeZone: utc), log.csv(order: .time, timeZone: utc), "by time unless told")
   }
 
-  /// The tinySA's markers feed the list: a row a marker, numbered as the tinySA numbers them, its place, level and time
-  /// brought up to date as it moves, so a marker that moves back and forth adds no rows. One turned off keeps its row,
-  /// no longer held, and turned on again holds the same row; none known keeps every row, none held.
-  func testTheMarkersFeedTheList() {
+  /// The tinySA's markers build up the list: a row a signal a marker lands on, numbered as the tinySA numbers the
+  /// marker on it now, kept greyed once the marker leaves, and taken again when a marker comes back within 3 sweep
+  /// points of where it began, whatever its level. Two markers on one signal share its row. What landed and what was
+  /// left is told for the sounds. None known keeps every row, none held.
+  func testTheMarkersBuildUpTheList() {
     var log = PeakLog()
     let step = 26e6 / 449
     func reading(_ n: Int, _ megahertz: Double, _ level: Double, _ seconds: TimeInterval) -> PeakLog.MarkerReading {
@@ -166,21 +167,42 @@ final class PeakLogTests: XCTestCase {
     XCTAssertEqual(log.entries.map(\.number), [1, 2])
     XCTAssertEqual(log.entries.map(\.megahertz), ["915.20", "906.50"])
     XCTAssertEqual(log.entries.map(\.dBm), ["−30.2", "−52.0"])
-    log.update(markers: [reading(1, 915.25, -28, 3), reading(2, 921, -45, 4)], step: step)
-    log.update(markers: [reading(1, 915.25, -28, 3), reading(2, 906.5, -52, 1)], step: step)
-    XCTAssertEqual(log.entries.map(\.number), [1, 2], "marker 2 moved there and back: still its one row")
-    XCTAssertEqual(log.entries[0].level, -28, "marker 1's level came in higher")
-    XCTAssertEqual(log.entries.map(\.held), [true, true])
-    log.update(markers: [reading(1, 915.25, -28, 3)], step: step)
-    XCTAssertEqual(log.entries.map(\.held), [true, false], "marker 2 off: its row kept, greyed")
-    XCTAssertEqual(log.entries[1].megahertz, "906.50", "where it was last")
-    log.update(markers: [reading(1, 915.25, -28, 3), reading(2, 921, -45, 9)], step: step)
-    XCTAssertEqual(log.entries.map(\.number), [1, 2], "on again: the same row")
-    XCTAssertEqual(log.entries.map(\.held), [true, true])
-    XCTAssertEqual(log.entries[1].came, start.addingTimeInterval(9))
-    XCTAssertEqual(log.entries(in: .frequency).map(\.megahertz), ["915.25", "921.00"])
-    XCTAssertTrue(log.update(markers: nil, step: step))
+    // Marker 1 a point up and stronger: its signal still, so its row, at the highest level read there.
+    log.update(markers: [reading(1, 915.25, -28, 3), reading(2, 906.5, -53, 1)], step: step)
     XCTAssertEqual(log.entries.count, 2)
+    XCTAssertEqual(log.entries[0].level, -28, "marker 1's level came in higher")
+    XCTAssertEqual(log.entries[1].level, -52, "the highest marker 2 read there")
+    XCTAssertTrue(log.markerChanges.landed.isEmpty && log.markerChanges.left.isEmpty, "no marker moved to another")
+    // Marker 2 to another signal: a row of its own, the one it left kept, greyed.
+    log.update(markers: [reading(1, 915.25, -28, 3), reading(2, 921, -45, 4)], step: step)
+    XCTAssertEqual(log.entries.map(\.megahertz), ["915.25", "906.50", "921.00"])
+    XCTAssertEqual(log.entries.map(\.held), [true, false, true])
+    XCTAssertEqual(log.markerChanges.landed.map(\.megahertz), ["921.00"])
+    XCTAssertEqual(log.markerChanges.left.map(\.megahertz), ["906.50"])
+    // And back: the row of that signal again, no new one.
+    log.update(markers: [reading(1, 915.25, -28, 3), reading(2, 906.5, -52, 6)], step: step)
+    XCTAssertEqual(log.entries.count, 3, "marker 2 back on its signal: its row")
+    XCTAssertEqual(log.entries.map(\.held), [true, true, false])
+    XCTAssertEqual(log.entries[1].number, 2)
+    XCTAssertEqual(log.entries[1].came, start.addingTimeInterval(6), "when a marker came to it again")
+    XCTAssertEqual(log.entries[1].shownTime, start.addingTimeInterval(1), "its time when a marker first landed there")
+    // Another marker on that signal: the row shows the one on it first, and both ring it.
+    log.update(markers: [reading(1, 915.25, -28, 3), reading(2, 906.5, -52, 6), reading(3, 906.55, -52, 7)], step: step)
+    XCTAssertEqual(log.entries.count, 3)
+    XCTAssertEqual(log.entries[1].sharedBy, [3])
+    // A marker off: its row kept, greyed.
+    log.update(markers: [reading(1, 915.25, -28, 3)], step: step)
+    XCTAssertEqual(log.entries.map(\.held), [true, false, false], "markers 2 and 3 off: their row kept, greyed")
+    XCTAssertEqual(log.markerChanges.left.map(\.megahertz), ["906.50"])
+    // A marker creeping a point at a time stays on its row only within reach of where the row began.
+    for (k, megahertz) in [915.31, 915.37, 915.43].enumerated() {
+      log.update(markers: [reading(1, megahertz, -28, 10 + Double(k))], step: step)
+    }
+    XCTAssertEqual(log.entries.count, 4, "past 3 points from 915.20: another signal")
+    XCTAssertEqual(log.entries.last?.megahertz, "915.43")
+    XCTAssertEqual(log.entries(in: .frequency).map(\.megahertz), ["906.50", "915.37", "915.43", "921.00"])
+    XCTAssertTrue(log.update(markers: nil, step: step))
+    XCTAssertEqual(log.entries.count, 4)
     XCTAssertTrue(log.entries.allSatisfy { !$0.held })
   }
 

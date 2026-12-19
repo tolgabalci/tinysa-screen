@@ -418,10 +418,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       }
     peakList.onSaveRows = { [weak self] rows in self?.savePeakRows(rows) }
     peakList.onPause = { [weak self] in self?.togglePausePeaks(nil) }
-    // The side list's markers, once a second while it shows them: those on the tinySA, as its own list gives them.
+    // The side list's markers, once a second while it shows them or Peak sounds play for them: those on the tinySA, as
+    // its own list gives them.
     Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated {
-        guard let self, self.peakList.source == .markers, self.listShown else { return }
+        guard let self, self.peakList.source == .markers, self.listShown || Preferences.peakSounds else { return }
         self.updateMarkerRows()
         if self.markerRowsWanted { self.ringRows() }
       }
@@ -1554,7 +1555,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     markers.listedAfterPlacing = { [weak self] reply, asked in
       guard let self else { return }
       self.markersListed(reply, asked: asked)
-      if self.peakList.source == .markers, self.listShown { self.updateMarkerRows() }
+      if self.peakList.source == .markers, self.listShown || Preferences.peakSounds { self.updateMarkerRows() }
     }
     // Trace 2 found in another mode under the markers (a program's set-up put Max Decay back on it, say): in Max Hold
     // again, as Clear Peaks puts it, every trace starting over.
@@ -2293,9 +2294,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// When the side list last asked for the list itself, while its answer is still to come.
   private var markersListAsked: Date?
 
-  /// The side list's tinySA Markers rows: the markers on the tinySA, as its own list gives them, whoever turned them on
-  /// (the app placing them, the person, a program, a reset, a measurement), each at the level the tinySA shows for it.
-  /// Its time is the app's for a marker it placed, else when the list first showed it. Where no list is fresh (a
+  /// The side list's tinySA Markers rows, a row a signal a marker lands on (`PeakLog.update(markers:)`), from the
+  /// markers on the tinySA, as its own list gives them, whoever turned them on (the app placing them, the person, a
+  /// program, a reset, a measurement), each at the level the tinySA shows for it. A marker's time is the app's for a
+  /// marker it placed, else when the list first showed it. Where no list is fresh (a
   /// program at work, the tinySA through a feeder), the markers the app placed, at their levels as it worked them out.
   /// In a unit other than decibels, only those. A marker whose frequency is outside the span isn't listed.
   private func updateMarkerRows() {
@@ -2312,7 +2314,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       ? nil
       : listedMarkers.readings(
         at: now, placed: placed?.markers, near: near, within: span.map { ($0.start, $0.stop) }, step: step)
-    peakList.updateMarkers(listed ?? placed?.markers, step: step, unit: unit?.name ?? LevelUnit.dBm.name)
+    let changes = peakList.updateMarkers(listed ?? placed?.markers, step: step, unit: unit?.name ?? LevelUnit.dBm.name)
+    soundMarkers(changes)
+  }
+
+  /// The peak sounds for the tinySA's markers, as their rows changed: an enter sound as a marker lands on a row, and one
+  /// leave sound for the rows every marker left together, as for labels (`PeakSounds.markers`). Live only.
+  private func soundMarkers(_ changes: PeakLog.MarkerChanges) {
+    guard replay == nil, !changes.landed.isEmpty || !changes.left.isEmpty else { return }
+    let sounds = PeakSounds.shared
+    sounds.markerHolds = { [weak self] row, enter in
+      guard let self, let i = self.peakList.markerLog.place(ofID: row) else { return !enter }
+      return self.peakList.markerLog.entries[i].held == enter
+    }
+    sounds.markers(landed: changes.landed.map(\.id), left: changes.left.map(\.id))
   }
 
   /// The tinySA asked for its markers (`marker`: its shell thread, no sweep cut) for the side list, every 2 seconds at

@@ -116,9 +116,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   Zero span's labels, which change every sweep, are no longer read over and over.
 - The Peaks menu's choices have keys: None ⌥0, Labels ⌥L, Box ⌥B, Custom Labels… ⌥C and tinySA Markers ⌥M.
 - The **Band** menu checks the band the tinySA sweeps, however it was set.
-- With **tinySA Markers**, the side list lists every marker the tinySA shows, with the tinySA's own levels, and follows
-  each placement at once, over USB, in a decibel unit and while no program is at work on the tinySA. The app leaves the
+- With **tinySA Markers**, the side list builds up a row for each signal the tinySA's markers land on, with the tinySA's
+  own levels, numbered by the marker on it now, and keeps it, grayed, once the marker moves on. It follows each
+  placement at once, over USB, in a decibel unit and while no program is at work on the tinySA. The app leaves the
   markers alone while MEASURE runs.
+- With **tinySA Markers**, Peak sounds play for the markers: an enter sound as a marker lands on a signal, and one leave
+  sound for the signals they leave together. Before, the speaker showed on and nothing played.
 
 ### The side list
 
