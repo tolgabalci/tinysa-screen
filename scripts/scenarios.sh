@@ -25,7 +25,7 @@ cd "$(dirname "$0")/.." || exit 2
 
 # area;tests (swift test --filter patterns);files that select it (extended regular expressions on paths)
 AREAS=(
-  "peaks;TinySAKitTests.ScenarioTests;TinySAKitTests.PeakHoldTests/testLabelsAfterASpanSetAndInZeroSpan;Sources/TinySAKit/(PeakHold|PeakLog|PeakRule|PeakLabels|PeakMoments|PeakTally|LevelPeaks|LevelHold|RollingHold|Graph|ReferenceHold|LevelUnit)\.swift"
+  "peaks;TinySAKitTests.ScenarioTests;TinySAKitTests.PeakHoldTests/testLabelsAfterASpanSetAndInZeroSpan;Sources/TinySAKit/(PeakHold|PeakLog|PeakRule|PeakLabels|LabelSolver|LabelRoom|PeakMoments|PeakTally|LevelPeaks|LevelHold|RollingHold|Graph|ReferenceHold|LevelUnit)\.swift"
   "menu;TinySAKitTests.ScenarioTests/testTheMenu;TinySAKitTests.ScenarioTests/testAPeakUnderTheMenu;TinySAKitTests.ScenarioTests/testAKeypad;TinySAKitTests.CorpusTests;Sources/TinySAKit/(ScreenState|Graph|NumberKeypad|KeypadInput|PeakHold)\.swift"
   "sidelist;TinySAScreenTests.SideListTests/testTheSideListThroughASession;TinySAKitTests.ScenarioTests/testRandomSequences;Sources/TinySAScreen/(PeakListView|SideListLook)\.swift;Sources/TinySAKit/PeakLog\.swift"
   "recording;TinySAKitTests.ScenarioTests/testARecordingMatchesTheWindow;TinySAKitTests.ScenarioTests/testRandomSequences;TinySAKitTests.PeakMomentsTests/testAReplayItsPeaksAndItsGIFAreTheSameFromTheFile;TinySAKitTests.PeakMomentsTests/testAProgramsLongRecordingIsKeptOutOfMemory;TinySAKitTests.PeakMomentsTests/testAGIFLetsGoOfALevelWhenTheWindowDidFromTheFile;TinySAKitTests.PeakMomentsTests/testAGIFFromAWindowHeldUntilCleared;TinySAKitTests.LabelWashTests/testAGIFWashesANewLabelByItsPlaying;TinySAScreenTests.ProgramGIFTests/testALabelPushedOutAtTheLimitFadesInAProgramsGIF;Sources/TinySAKit/(FrameRecorder|PeakMoments|LabelWash)\.swift;Sources/TinySAKit/GIF/;Tests/TinySAScreenTests/ProgramGIFTests\.swift"
@@ -35,14 +35,14 @@ AREAS=(
   "sidelist-pictures;TinySAScreenTests.SideListTests/test.*Pictured;Sources/TinySAScreen/(PeakListView|SideListLook|Look|ThemeColor)\.swift"
   "setup;TinySAKitTests.AnalyzerSetupTests/testThePanelsReadingsOnTheBandCaptures;TinySAKitTests.AnalyzerSetupTests/testThePanelsReadingsFromPictures;Sources/TinySAKit/AnalyzerSetup\.swift"
   "leaving-replay;TinySAScreenTests.LeavingLinesReplayTests;Sources/TinySAScreen/(PeakOverlay|PeakSounds)\.swift;Sources/TinySAKit/(PeakSoundQueue|LabelWash)\.swift;Tests/TinySAScreenTests/LeavingLinesReplayTests\.swift"
-  "label-churn;TinySAScreenTests.LabelChurnReplayTests;Sources/TinySAKit/PeakLabels\.swift;Sources/TinySAScreen/(PeakOverlay|LabelFlight)\.swift;Tests/TinySAScreenTests/LabelChurnReplayTests\.swift"
+  "label-churn;TinySAScreenTests.LabelChurnReplayTests;Sources/TinySAKit/(PeakLabels|LabelSolver|LabelRoom)\.swift;Sources/TinySAScreen/(PeakOverlay|LabelFlight)\.swift;Tests/TinySAScreenTests/LabelChurnReplayTests\.swift"
   "label-states;TinySAScreenTests.LabelStatesPictureTests;TinySAScreenTests.LabelsComeLateTests;Sources/TinySAScreen/(PeakOverlay|ScreenView|LabelFlight)\.swift;Tests/TinySAScreenTests/(LabelStatesPictureTests|LabelsComeLateTests)\.swift"
   "settings;TinySAScreenTests.SettingsThemeColorTests;Sources/TinySAScreen/(SettingsView|ThemeColor|Look)\.swift;Tests/TinySAScreenTests/SettingsThemeColorTests\.swift"
   "bands;TinySAKitTests.BandsTests;Tests/TinySAKitTests/BandsTests\.swift"
   "input;TinySAKitTests.InputStandInTests;Sources/TinySAKit/(InputLevel|InputWatch|SpurCheck|AttenuationHold)\.swift;scripts/standin-analyzer\.py;Tests/TinySAKitTests/InputStandInTests\.swift"
   "markers;TinySAKitTests.MarkerListStandInTests;Sources/TinySAKit/(MarkerPlacement|ListedMarkers)\.swift;Sources/TinySAScreen/HeldMarkers\.swift;Tests/TinySAKitTests/MarkerListStandInTests\.swift"
   "signals;TinySAKitTests.SignalsReplayTests;Sources/TinySAKit/(Plateaus|SideListSignals)\.swift;Tests/TinySAKitTests/(SignalsReplay|SignalsReplayTests|PlateausTests)\.swift"
-  "labels;TinySAKitTests.LabelReplayTests;TinySAKitTests.PeakPictureTests/testACrowdGoesInTiersNearItsPeaksBeforeAFarRow;Sources/TinySAKit/PeakLabels\.swift;Sources/TinySAKit/GIF/PeakPicture\.swift;Tests/TinySAKitTests/LabelReplayTests\.swift"
+  "labels;TinySAKitTests.LabelReplayTests;TinySAKitTests.PeakPictureTests/testACrowdGoesInTiersNearItsPeaksBeforeAFarRow;Sources/TinySAKit/(PeakLabels|LabelSolver|LabelRoom)\.swift;Sources/TinySAKit/GIF/PeakPicture\.swift;Tests/TinySAKitTests/LabelReplayTests\.swift"
   "rig;TinySAKitTests.ScenarioTests;TinySAScreenTests.SideListTests/testTheSideListThroughASession;Tests/TinySAKitTests/Scenario;Tests/TinySAScreenTests/SideListScenarioTests\.swift"
 )
 
