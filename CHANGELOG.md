@@ -154,6 +154,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   opens GIFs, **Show in Finder**, **Copy File Name**, **Copy Full Path** and **Copy Animated GIF**.
 - Last recording opens the recording once, however often it's pressed.
 - The editor has **Copy Frame** (⌘C), the picture at the playhead, and **Copy GIF** (⌥⌘C).
+- The editor's choices beside the picture stay in one column wherever they fit the window's height, and go into two
+  only where one would have to scroll.
 - The recording editor's preview keeps its labels from frame to frame as the saved GIF does, and a paused frame shows
   the labels the GIF will have. A saved GIF gets the best labels however long that takes, and saving never holds up the
   window.

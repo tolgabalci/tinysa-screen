@@ -9,36 +9,52 @@ final class EditorLayoutTests: XCTestCase {
   /// A tinySA Ultra's screen with the strip under it, in pixels.
   private let ultra = CGSize(width: 480, height: 336)
 
+  /// Where the choices go in an area of `width` × `height` points for the Ultra's screen, the choices `below` tall
+  /// under the picture and `column` tall in one column beside it.
+  private func place(
+    _ width: CGFloat, _ height: CGFloat, below: CGFloat = 260, column: CGFloat = 640, largest: CGFloat = .infinity,
+    screen: CGSize? = nil
+  ) -> RecordingEditor.Arrangement {
+    RecordingEditor.arrangement(
+      for: CGSize(width: width, height: height), screen: screen ?? ultra, below: below, column: column,
+      largest: largest)
+  }
+
   func testATallWindowPutsTheChoicesUnderThePicture() {
     // A window of 1173 × 1406 points: beside the choices the picture is 863 points wide, under them 1133.
-    XCTAssertEqual(RecordingEditor.arrangement(for: CGSize(width: 1133, height: 1150), screen: ultra, below: 260), .below)
-    XCTAssertEqual(RecordingEditor.arrangement(for: CGSize(width: 720, height: 1000), screen: ultra, below: 330), .below)
+    XCTAssertEqual(place(1133, 1150), .below)
+    XCTAssertEqual(place(720, 1000, below: 330), .below)
   }
 
   func testAWindowWiderThanTallKeepsThemBeside() {
-    XCTAssertEqual(RecordingEditor.arrangement(for: CGSize(width: 1260, height: 550), screen: ultra, below: 260), .beside)
-    XCTAssertEqual(RecordingEditor.arrangement(for: CGSize(width: 720, height: 300), screen: ultra, below: 260), .beside)
-    XCTAssertEqual(
-      RecordingEditor.arrangement(for: CGSize(width: 1600, height: 550), screen: ultra, below: 260), .besideInTwo,
-      "two columns where they don't make the picture smaller")
+    XCTAssertEqual(place(1260, 550), .beside)
+    XCTAssertEqual(place(720, 300), .beside)
+    XCTAssertEqual(place(1600, 550), .besideInTwo, "one column would scroll, and two don't make the picture smaller")
+  }
+
+  func testOneColumnWhereItFitsTheHeightHoweverWideTheWindow() {
+    // A tall window with room for two: one column fits, so one.
+    XCTAssertEqual(place(1960, 860), .beside)
+    XCTAssertEqual(place(1600, 640), .beside, "just fits")
+    // A short, wide window, where one column would scroll: two.
+    XCTAssertEqual(place(1960, 400), .besideInTwo)
+    XCTAssertEqual(place(1600, 639), .besideInTwo, "a point short")
+    // Too narrow for two without a smaller picture: one, scrolling.
+    XCTAssertEqual(place(1100, 400), .beside)
   }
 
   func testUnderOnlyWhereThePictureIsClearlyLarger() {
     // About square: under them the picture would be no larger than beside them.
-    XCTAssertEqual(RecordingEditor.arrangement(for: CGSize(width: 960, height: 750), screen: ultra, below: 260), .beside)
+    XCTAssertEqual(place(960, 750), .beside)
     // Choices taller than the room under the picture leave them beside it.
-    XCTAssertEqual(RecordingEditor.arrangement(for: CGSize(width: 1133, height: 1150), screen: ultra, below: 900), .beside)
-    XCTAssertEqual(RecordingEditor.arrangement(for: CGSize(width: 1133, height: 1150), screen: .zero, below: 260), .beside)
+    XCTAssertEqual(place(1133, 1150, below: 900), .beside)
+    XCTAssertEqual(place(1133, 1150, screen: .zero), .beside)
   }
 
   func testNotUnderWhereThePictureIsAsLargeAsItGoesEitherWay() {
     // On a Retina display the picture is two points a pixel at most.
-    XCTAssertEqual(
-      RecordingEditor.arrangement(for: CGSize(width: 1133, height: 1150), screen: ultra, below: 260, largest: 2), .below,
-      "1.8 beside, 2 under")
-    XCTAssertEqual(
-      RecordingEditor.arrangement(for: CGSize(width: 2000, height: 2000), screen: ultra, below: 260, largest: 2), .beside,
-      "2 either way")
+    XCTAssertEqual(place(1133, 1150, largest: 2), .below, "1.8 beside, 2 under")
+    XCTAssertEqual(place(2000, 2000, largest: 2), .beside, "2 either way")
   }
 
   func testTheHeaderSaysHowToTrimInEditorsWords() {

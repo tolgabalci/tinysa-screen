@@ -8,7 +8,8 @@ import UniformTypeIdentifiers
 /// in Settings before Record, to Stop); a handle dragged back takes in more of the seconds before, either one dragged
 /// in trims. The picture shows the frame at the playhead as the GIF will, strip and all, as large as the window lets
 /// it, and follows a handle while it moves; Play plays the part kept in a loop, as the GIF will. Beside it: the GIF's
-/// choices, two columns of them where the window is wide enough, or under it where the window is tall; at the top right
+/// choices, in two columns only where one would have to scroll and the window is wide enough, or under it where the
+/// window is tall; at the top right
 /// its estimated size, always in view; at the bottom, the folder the GIF is saved in, kept for the next.
 struct RecordingEditor: View {
   enum Action { case save, copy }
@@ -26,6 +27,8 @@ struct RecordingEditor: View {
   @State private var arrangement = Arrangement.beside
   /// The choices' height under the picture as last laid out there, and a guess before.
   @State private var belowHeight: CGFloat = 260
+  /// The choices' height in one column beside the picture, measured even while they show in two, and a guess before.
+  @State private var oneColumnHeight: CGFloat = 640
   @Environment(\.displayScale) private var displayScale
 
   /// The column beside the picture, the window's smallest content, and what isn't the picture in its size.
@@ -95,8 +98,6 @@ struct RecordingEditor: View {
               ScrollView(.vertical) {
                 side
                   .modifier(ThemeTint())
-                  .background(
-                    GeometryReader { column in Color.clear.onAppear { model.sideHeight = column.size.height } })
               }
               .frame(width: sideWidth)
             }
@@ -105,6 +106,7 @@ struct RecordingEditor: View {
         .onAppear { arrange(area.size) }
         .onChange(of: area.size) { arrange($0) }
         .onChange(of: belowHeight) { _ in arrange(area.size) }
+        .onChange(of: oneColumnHeight) { _ in arrange(area.size) }
         .onChange(of: captionRows) { _ in arrange(area.size) }
       }
       VStack(spacing: 8) {
@@ -187,22 +189,26 @@ struct RecordingEditor: View {
   private func arrange(_ area: CGSize) {
     let pixels = CGSize(width: screen.width, height: screen.height + captionRows)
     let wanted = Self.arrangement(
-      for: area, screen: pixels, below: belowHeight, largest: 4 / max(displayScale, 1))
+      for: area, screen: pixels, below: belowHeight, column: oneColumnHeight, largest: 4 / max(displayScale, 1))
     if wanted != arrangement { arrangement = wanted }
   }
 
   /// Where the choices go in `area` (the room for the picture and them) for a screen of `screen` pixels, its strip
-  /// included, with the choices `below` tall under the picture and the picture at most `largest` points a pixel: under
-  /// it where that shows the picture a twentieth larger or more than beside it (a window taller than it's wide); else
-  /// beside it, in two columns where those don't make the picture smaller than one does.
+  /// included, with the choices `below` tall under the picture, `column` tall in one column beside it, and the picture
+  /// at most `largest` points a pixel: under it where that shows the picture a twentieth larger or more than beside it
+  /// (a window taller than it's wide); else beside it, in one column where that fits the area's height, and in two only
+  /// where one would scroll and two don't make the picture smaller than one does. The one column's height is the
+  /// same in either, so the choice can't go back and forth; and two columns, by wrapping the header's words into more
+  /// lines, only make the area shorter.
   static func arrangement(
-    for area: CGSize, screen: CGSize, below: CGFloat, largest: CGFloat = .infinity
+    for area: CGSize, screen: CGSize, below: CGFloat, column: CGFloat, largest: CGFloat = .infinity
   ) -> Arrangement {
     guard screen.width > 0, screen.height > 0 else { return .beside }
     let byHeight = area.height / screen.height
     let beside = min((area.width - Self.side - 20) / screen.width, byHeight, largest)
     let under = min(area.width / screen.width, (area.height - below - 20) / screen.height, largest)
     if under > beside * 1.05 { return .below }
+    guard column > area.height else { return .beside }
     return (area.width - Self.wideSide - 20) / screen.width >= byHeight ? .besideInTwo : .beside
   }
 
@@ -347,27 +353,52 @@ struct RecordingEditor: View {
   // MARK: Beside the picture
 
   /// The GIF's choices beside the picture: first Resolution, Speed and Frames a second, which weigh most on its size
-  /// (shown above them), then the peaks, the labels and how it plays. Where the window is wide enough, two columns,
-  /// and choices that fit on a line put on one.
-  private var side: some View {
-    Group {
-      if arrangement == .besideInTwo {
-        HStack(alignment: .top, spacing: 20) {
-          column { making }
-          column {
-            peaks
-            labelsAndPlaying
-          }
-        }
-      } else {
-        VStack(alignment: .leading, spacing: Self.groupSpacing) {
-          making
+  /// (shown above them), then the peaks, the labels and how it plays. Where one column would scroll and the window is
+  /// wide enough, two columns, and choices that fit on a line put on one. The one column's height is measured either
+  /// way, from a hidden copy of it while two show, for the choice between them (`arrangement`) and the window's first
+  /// size.
+  @ViewBuilder private var side: some View {
+    if arrangement == .besideInTwo {
+      HStack(alignment: .top, spacing: 20) {
+        column { making }
+        column {
           peaks
           labelsAndPlaying
         }
       }
+      .padding(.trailing, 4)
+      .background(alignment: .topLeading) {
+        oneColumn
+          .frame(width: Self.side)
+          .fixedSize(horizontal: false, vertical: true)
+          .hidden()
+          .accessibilityHidden(true)
+      }
+    } else {
+      oneColumn
+    }
+  }
+
+  /// The choices beside the picture in one column, its height measured as it's laid out.
+  private var oneColumn: some View {
+    VStack(alignment: .leading, spacing: Self.groupSpacing) {
+      making
+      peaks
+      labelsAndPlaying
     }
     .padding(.trailing, 4)
+    .background(
+      GeometryReader { column in
+        Color.clear
+          .onAppear { measured(column.size.height) }
+          .onChange(of: column.size.height) { measured($0) }
+      })
+  }
+
+  private func measured(_ height: CGFloat) {
+    guard height > 0 else { return }
+    model.sideHeight = height
+    if abs(height - oneColumnHeight) > 0.5 { oneColumnHeight = height }
   }
 
   /// The choices under the picture, where the window is tall: in three columns where they fit (Resolution, Speed and
@@ -1205,8 +1236,9 @@ final class TrimModel: ObservableObject {
   let keptFolderMissing: Bool
   /// The editor's window: for Choose…'s panel, and its undo (⌘Z takes a change of the GIF's ends back).
   weak var window: NSWindow?
-  /// The room for the picture and the picture's size, and the height of the column beside it, at their last layout:
-  /// the window opens without the room neither takes.
+  /// The room for the picture and the picture's size, and the choices' height in one column beside it, at their last
+  /// layout: the window opens without the room neither takes, and with the one column in sight where the screen lets
+  /// it.
   var pictureArea = (CGSize.zero, CGSize.zero)
   var sideHeight: CGFloat = 0
   /// The GIF's choices, all but its ends: as the last GIF saved or copied from the editor left them, kept again
