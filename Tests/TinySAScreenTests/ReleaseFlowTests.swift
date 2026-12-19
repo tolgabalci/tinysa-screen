@@ -10,8 +10,8 @@ final class ReleaseFlowTests: XCTestCase {
     return try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
   }
 
-  /// The scripts are public: none names a folder on anyone's own Mac, and the check script reads its steps from
-  /// the CI workflow, so the two can't drift apart.
+  /// The scripts are public: none names a folder on anyone's own Mac. CI only builds, and the check script runs
+  /// every test itself, then reads CI's own steps from the workflow, so the two can't drift apart.
   func testTheScriptsNameNoHomeFolder() throws {
     for script in ["check.sh", "build-app.sh", "install.sh", "release.sh", "live-check.py", "mcp-check.py",
       "standin-analyzer.py", "standin-feeder.py"]
@@ -21,10 +21,12 @@ final class ReleaseFlowTests: XCTestCase {
       XCTAssertFalse(body.contains(".claude"), script)
     }
     let check = try text("scripts/check.sh")
+    let workflow = try text(".github/workflows/ci.yml")
     XCTAssertTrue(check.contains(".github/workflows/ci.yml"))
-    for step in ["swift test", "scripts/build-app.sh --zip"] {
-      XCTAssertTrue(try text(".github/workflows/ci.yml").contains("run: \(step)"), step)
-      XCTAssertFalse(check.contains("\n\(step)\n"), "read from the workflow, not written again here")
+    XCTAssertTrue(workflow.contains("run: scripts/build-app.sh --zip"))
+    XCTAssertFalse(check.contains("\nscripts/build-app.sh --zip\n"), "read from the workflow, not written again here")
+    for step in ["swift test", "scripts/scenarios.sh --all", "python3 -m unittest discover -s integrations/python -v"] {
+      XCTAssertTrue(check.contains("\"\(step)\""), step)
     }
   }
 
