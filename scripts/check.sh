@@ -1,8 +1,8 @@
 #!/bin/bash
-# Runs what CI runs, on a clean checkout of one commit: each `run:` step of .github/workflows/ci.yml as of that
-# commit, in order, then looks for the artifact CI uploads and for the release notes a tag would publish from
-# CHANGELOG.md. Run it on the commit you're about to push. Uncommitted changes aren't checked. Exits 0 only when
-# everything passed.
+# Runs every test and what CI runs, on a clean checkout of one commit: the tests (swift test, the on-demand suite's
+# areas and the Python helpers' tests), then each `run:` step of .github/workflows/ci.yml as of that commit, in order,
+# then looks for the artifact CI uploads and for the release notes a tag would publish from CHANGELOG.md. CI only
+# builds, so the tests run here. Uncommitted changes aren't checked. Exits 0 only when everything passed.
 #
 #   scripts/check.sh [COMMIT]    a branch, tag or hash of this repository (default: HEAD)
 #   CHECK_DIR=<folder> scripts/check.sh    where the throwaway checkout goes (default: the temporary folder)
@@ -31,6 +31,13 @@ while IFS= read -r step; do STEPS+=("$step"); done < <(git show "$COMMIT:$WORKFL
 ARTIFACTS=()
 while IFS= read -r path; do ARTIFACTS+=("$path"); done < <(git show "$COMMIT:$WORKFLOW" | sed -n -E 's/^[[:space:]]*path:[[:space:]]*//p')
 [ ${#STEPS[@]} -gt 0 ] || { echo "No steps found in $WORKFLOW" >&2; exit 2; }
+# The tests come first, CI's own steps after them, each once.
+TESTS=("swift test" "scripts/scenarios.sh --all" "python3 -m unittest discover -s integrations/python -v")
+ALL=("${STEPS[0]}" "${TESTS[@]}")
+for step in "${STEPS[@]:1}"; do
+  case " ${TESTS[*]} " in *" $step "*) ;; *) ALL+=("$step") ;; esac
+done
+STEPS=("${ALL[@]}")
 for step in "${STEPS[@]}"; do
   case "$step" in
     '|'* | '>'*) echo "$WORKFLOW has a step of several lines, which this script doesn't read: update it" >&2; exit 2 ;;
