@@ -637,16 +637,20 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   line's other peaks, `PeakHold.unlabelled`: every top 6 dB tall, the ones the rising bar left unlabeled among them). No label covers a peak's top, labeled
   or not. An arrow is at least 5 times the gap a label keeps from its peak, so its line shows as well as its head, and
   passes by no other labeled peak's top. An arrow starts at the middle of the label's edge facing the peak: its bottom
-  for a label above the peak, its top for one below, the side for one beside it. Labels are placed in groups of
-  neighbours (peaks closer than their labels' widths): up to four in every order, more in a few likely ones (the order
-  given, oldest peak first, the tallest first, across either way), the cheapest arrangement kept, where every label
-  stays a margin clear of the others and of their arrows, and no arrow crosses another or passes behind a label. Pairs
-  of neighbours are then tried together (twin peaks do better side by side, each with a short arrow). A crowd that still
-  leaves a label without a clear spot is settled by moving it where it blocks the fewest others and moving those next;
-  failing that, its labels go in a row in the order of their peaks across, where no two arrows can cross. Last frame's
-  places (`LabelMemory`, by peak number while the peak is within three columns of where it was) are tried first and
-  priced 80 lower, so a label stays put unless a new peak needs the room or a clearly better spot opens up. About 7 ms a
-  frame in the app as built, 20 at most in a busy 915 MHz band. The labels' edges and the arrows are in a colour of
+  for a label above the peak, its top for one below, the side for one beside it. The labels are laid out together
+  (`LabelSolver`), the oldest peak's first so a newer one gives way. A label whose spot of last time is still clean
+  stays there, in its form. Each other label takes its cheapest clean spot, near its peak, then anywhere in the graph
+  and the room above it: clean meaning a margin clear of every other label and their arrows, with no arrow crossing
+  another or passing behind a label. Where none is clean, the labels around it are freed a ring at a time and laid out
+  again together by an exact search; then its crowd goes in tiers above and below the peaks, or a row side by side, or
+  its arrow runs under another label's corner, and only then does it take a smaller form. The layout then moves each
+  label while one gets cheaper, keeps a clean spot where it was, brings far labels nearer, and swaps two labels whose
+  arrows get shorter or stop crossing. With room above the picture, a far label tries a second round with the room
+  near its far neighbours' peaks freed (a neighbour's room is held only while that neighbour needs it more), and a
+  label far from its peak is laid out afresh with its neighbours once more, taken only where clearly nearer. A label never goes back onto a spot it left a moment ago while where it is now
+  is still clean. Last frame's places (`LabelMemory`, by peak number while the peak is within a few columns of where it
+  was) are where each starts. Laid out off the main thread, most frames in a few thousandths of a second and nearly
+  all within a tenth, on RFID inventories at the window's size. The labels' edges and the arrows are in a colour of
   their own, the Mac's theme colour unless another is chosen, so neither is taken for the held line. With the peaks listed (in a box, or
   in the list beside the screen), each peak's number goes in a small tag of the hold's colour, placed the same way:
   right above its peak where there's room, by the same rules where peaks crowd or the graph's top is too near. A tag
