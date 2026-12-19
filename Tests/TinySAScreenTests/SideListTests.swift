@@ -272,13 +272,17 @@
       XCTAssertEqual(PeakListView.holdChoices.map(\.1), Preferences.peakWindows.map(SettingsView.holding))
       XCTAssertEqual(PeakListView.countChoices(markers: false).map(\.0), Array(0...PeakHold.mostPeaks))
       XCTAssertEqual(PeakListView.countChoices(markers: true).map(\.0), Array(1...8))
+      // The default 15 shows as 15 peaks, and with tinySA Markers as 8, one of their choices.
+      XCTAssertEqual(PeakListView.shownCount(15, markers: false), 15)
+      XCTAssertEqual(PeakListView.shownCount(15, markers: true), 8)
+      XCTAssertEqual(PeakListView.shownCount(0, markers: true), 1)
     }
 
     /// The header is one row at every text size: the title, Pause, Number of peaks and Peak hold time, with Save at
-    /// the right. Paused, the Paused tag takes the popups' place. Every hold time with the most peaks, paused, or
-    /// tinySA Markers' 8, fits the list's width without clipping, with Save 3 Rows too, the popups shown short or
-    /// shortest where their full words don't fit, and the header's height is the same for all: one control's and the
-    /// room above and below it.
+    /// the right. Paused, the Paused tag takes the popups' place. Every hold time with 15 peaks (the default), the most
+    /// peaks, paused, or tinySA Markers' 8 (15 stored), fits the list's width without clipping, with Save 3 Rows too,
+    /// the popups shown short or shortest where their full words don't fit, and the header's height is the same for
+    /// all: one control's and the room above and below it.
     func testTheHeaderIsOneRowThatFits() {
       let list = list(6, order: .time)
       list.updateMarkers(
@@ -297,7 +301,9 @@
           list.textSize = size
           var heights: Set<Int> = []
           var words: [PeakListView.Words: [String]] = [:]
-          for (source, count, paused) in [(PeakList.Source.peaks, 10, true), (.peaks, 10, false), (.markers, 8, false)] {
+          for (source, count, paused) in [
+            (PeakList.Source.peaks, 15, true), (.peaks, 15, false), (.peaks, PeakHold.mostPeaks, false), (.markers, 15, false),
+          ] {
             list.source = source
             list.paused = paused
             list.canPause = source == .peaks

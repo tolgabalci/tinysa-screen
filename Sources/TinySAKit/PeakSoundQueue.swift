@@ -426,9 +426,10 @@ public enum SonarType: String, CaseIterable, Sendable {
 /// every sound peaked, the quiet ones raised to it.
 public enum PeakSoundLevel {
   public static let steps = 1...10
-  /// Each part's step to begin with: a sonar ping at about -40 LUFS, and a sonar return 5 dB under it.
-  public static let enter = 7
-  public static let leave = 3
+  /// Each part's step to begin with: a sonar ping at about -50 LUFS, and a sonar return 5 dB under it. Up to build
+  /// 1057 they were 7 and 3, which a Volume moved across still gets (`PeakSoundVolume.steps`).
+  public static let enter = 5
+  public static let leave = 1
 
   /// The gain, in dB, a sound plays at at `step`: 0 at 10, 5 dB less a step.
   public static func gain(_ step: Int) -> Double { -5 * Double(10 - min(max(step, 1), 10)) }
@@ -440,6 +441,7 @@ public enum PeakSoundVolume: String, CaseIterable, Sendable {
   case medium
   case high
 
-  /// The sliders' steps each comes to: the steps they begin at, whichever it was.
-  public var steps: (enter: Int, leave: Int) { (PeakSoundLevel.enter, PeakSoundLevel.leave) }
+  /// The sliders' steps each comes to, whichever it was: the steps they began at when it was moved across, 7 and 3,
+  /// kept so a move written now is the one written then, whatever `PeakSoundLevel`'s defaults become.
+  public var steps: (enter: Int, leave: Int) { (7, 3) }
 }

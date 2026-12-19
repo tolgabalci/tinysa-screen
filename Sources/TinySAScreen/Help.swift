@@ -62,7 +62,10 @@ enum Help {
       + "                    --no-label-overflow keeps the GIF the screen's height. Without either,\n"
       + "                    Settings › GIFs › Allow label overflow (on by default)",
     "--id": "--id ID             the recording's id (made up by record-start if not given)",
-    "--count": "--count N           how many peaks (5 by default, \(ControlRequest.Ranges.count.upperBound) at most)",
+    "--count":
+      "--count N           how many peaks, \(ControlRequest.Ranges.count.upperBound) at most. Without it, 5, and with --follow or "
+      + "trace --peaks\n"
+      + "                    Settings › Peaks › Number of peaks (15 by default)",
     "--min-height":
       "--min-height DB     label only peaks at least DB over the noise floor and the dips beside them\n"
       + "                    Without it, Settings › Peaks › Minimum height (6 dB by default)",

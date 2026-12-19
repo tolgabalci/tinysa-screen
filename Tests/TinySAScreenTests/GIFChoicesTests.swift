@@ -19,7 +19,7 @@ final class GIFChoicesTests: XCTestCase {
     defaults.removePersistentDomain(forName: suite)
   }
 
-  /// Nothing kept yet: Settings' choices, the GIF at 10× with every frame, its 10 highest peaks held for the entire
+  /// Nothing kept yet: Settings' choices, the GIF at 10× with every frame, its 15 highest peaks held for the entire
   /// recording, whatever the window's hold and number of peaks.
   func testNothingKeptStartsAtTheDefaults() {
     defaults.set(7, forKey: Preferences.Key.peakCount)
@@ -36,10 +36,10 @@ final class GIFChoicesTests: XCTestCase {
     XCTAssertEqual(choices.speed, 10)
     XCTAssertNil(choices.framesPerSecond)
     XCTAssertEqual(choices.holdSeconds, 0, "the entire recording, not the window's hold")
-    XCTAssertEqual(choices.peakCount, 10, "not Settings' number")
+    XCTAssertEqual(choices.peakCount, 15, "not Settings' number")
     XCTAssertTrue(choices.labelsAbove)
     XCTAssertTrue(choices.options(hasPeaks: true).labelsAbove)
-    XCTAssertEqual(choices.hold, GIFHold(seconds: 0, fresh: true, count: 10))
+    XCTAssertEqual(choices.hold, GIFHold(seconds: 0, fresh: true, count: 15))
   }
 
   /// The peak hold is on in the window from the start, shown as labels.

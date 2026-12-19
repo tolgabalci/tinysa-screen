@@ -119,8 +119,8 @@ enum Preferences {
   }
 
   /// The settings' defaults: a setting never changed has its default, whatever an earlier version had. Among them, the
-  /// peak hold is on and shown as labels, and the editor's GIFs play at 10× and label their 10 highest peaks, held for
-  /// the entire recording.
+  /// peak hold is on and shown as labels with 15 peaks, and the editor's GIFs play at 10× and label their 15 highest
+  /// peaks, held for the entire recording.
   static func register(in defaults: UserDefaults = Preferences.defaults) {
     migrateTheme(in: defaults, glassOffered: LookChoice.offered)
     migrateSounds(in: defaults)
@@ -152,7 +152,7 @@ enum Preferences {
       Key.peakColor: PeakColor.cyan.rawValue,
       Key.lineAtPeakMinimum: false,
       Key.allowLabelOverflow: true,
-      Key.peakCount: 5,
+      Key.peakCount: 15,
       Key.peakMinHeight: Int(PeakRule.standard.minimumHeight),
       Key.peakRelativeHeight: Int(PeakRule.standard.relativeHeight),
       Key.peakDisplay: PeakDisplay.labels.rawValue,
@@ -169,7 +169,7 @@ enum Preferences {
       Key.gifSpeed: 10,
       Key.gifFramesPerSecond: 0,  // every frame
       Key.gifHoldSeconds: 0,  // the entire recording
-      Key.gifPeakCount: 10,
+      Key.gifPeakCount: 15,
       Key.gifAllowLabelOverflow: true,
     ])
   }

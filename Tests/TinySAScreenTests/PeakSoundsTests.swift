@@ -143,8 +143,9 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertEqual(try moved(leave: 7, sound: "Pop").0, 7, "another sound")
     XCTAssertEqual(try moved(leave: 6, sound: nil, evened: true).0, 6, "moved already by a trial build: as it is")
     XCTAssertEqual(try moved(leave: nil, sound: nil).0, 0, "none saved: the default")
-    XCTAssertEqual(try moved(leave: nil, sound: nil, volume: "high").0, PeakSoundLevel.leave, "from the one Volume")
-    // With the defaults registered first, as at a second start: none of these, nothing written, Leave 3; set since,
+    XCTAssertEqual(try moved(leave: nil, sound: nil, volume: "high").0, 3, "from the one Volume: its step of then")
+    XCTAssertEqual(try moved(leave: nil, sound: nil, volume: "low").1, 7, "from the one Volume: its step of then")
+    // With the defaults registered first, as at a second start: none of these, nothing written, Leave 1; set since,
     // never moved; a trial build's 7 for a return, 3.
     let suite = "tinysa-screen-tests-\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -154,7 +155,7 @@ final class PeakSoundsTests: XCTestCase {
     ])
     Preferences.migrateSounds(in: defaults)
     XCTAssertTrue((defaults.persistentDomain(forName: suite) ?? [:]).isEmpty, "nothing written")
-    XCTAssertEqual(defaults.integer(forKey: Preferences.Key.peakLeaveVolume), 3, "the default, not moved")
+    XCTAssertEqual(defaults.integer(forKey: Preferences.Key.peakLeaveVolume), 1, "the default, not moved")
     defaults.set(5, forKey: Preferences.Key.peakLeaveVolume)
     Preferences.migrateSounds(in: defaults)
     XCTAssertEqual(defaults.integer(forKey: Preferences.Key.peakLeaveVolume), 5, "set since")
@@ -200,8 +201,8 @@ final class PeakSoundsTests: XCTestCase {
     for key in keys { Preferences.defaults.removeObject(forKey: key) }
     Preferences.register()
     XCTAssertTrue(Preferences.peakSounds, "on")
-    XCTAssertEqual(Preferences.enterVolume, 7)
-    XCTAssertEqual(Preferences.leaveVolume, 3)
+    XCTAssertEqual(Preferences.enterVolume, 5)
+    XCTAssertEqual(Preferences.leaveVolume, 1)
     XCTAssertEqual(Preferences.enterSound, "Sonar")
     XCTAssertEqual(Preferences.leaveSound, "Sonar Return")
     // Any two pair: a sonar ping with another leave sound, another enter sound with a sonar return.
@@ -214,8 +215,8 @@ final class PeakSoundsTests: XCTestCase {
   }
 
   /// At 10 a sound plays as its file is, and each step down is 5 dB quieter, whatever the sound: each keeps its own
-  /// loudness, and none plays louder than its file. The defaults, Enter 7 and Leave 3, play a sonar ping at about
-  /// -40 LUFS and a return 5 dB under it, the pings 15 dB under the returns at one step.
+  /// loudness, and none plays louder than its file. The defaults, Enter 5 and Leave 1, play a sonar ping at about
+  /// -50 LUFS and a return 5 dB under it, the pings 15 dB under the returns at one step.
   func testTheVolume() throws {
     for step in PeakSoundLevel.steps {
       XCTAssertEqual(PeakSoundLevel.gain(step), -5 * Double(10 - step), accuracy: 1e-9)
@@ -232,12 +233,12 @@ final class PeakSoundsTests: XCTestCase {
     for key in [Preferences.Key.peakEnterVolume, Preferences.Key.peakLeaveVolume] {
       Preferences.defaults.removeObject(forKey: key)
     }
-    XCTAssertEqual(Preferences.enterVolume, 7)
-    XCTAssertEqual(Preferences.leaveVolume, 3)
+    XCTAssertEqual(Preferences.enterVolume, 5)
+    XCTAssertEqual(Preferences.leaveVolume, 1)
     let ping = Self.loudness(of: "Sonar") + PeakSounds.gain(of: "Sonar", enter: true)
     let back = Self.loudness(of: "Sonar Return") + PeakSounds.gain(of: "Sonar Return", enter: false)
-    XCTAssertEqual(ping, -40, accuracy: 1, "Enter 7")
-    XCTAssertEqual(back - ping, -5, accuracy: 1, "Leave 3")
+    XCTAssertEqual(ping, -50, accuracy: 1, "Enter 5")
+    XCTAssertEqual(back - ping, -5, accuracy: 1, "Leave 1")
   }
 
   /// Sound `name`'s loudness at its loudest moment, as it plays at 10: momentary LUFS (BS.1770, K-weighted, 400 ms

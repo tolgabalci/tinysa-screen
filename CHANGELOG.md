@@ -62,6 +62,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   peak, so every peak rises out of it and what's at the line gets no label. It's off unless you turn it on.
 - Changing Number of peaks or Peak hold time keeps what's held. More peaks add the next highest, fewer drop those
   past the count, and a hold time counts from when each level was last reached.
+- **Number of peaks** is 15 unless you change it, in Settings and in the GIF editor, where it was 5 and 10. A number
+  you chose is kept. With tinySA Markers it uses all 8 of the tinySA's markers.
 - An RBW change, a MEASURE mode or a new waterfall size keeps the held peaks too. A new span starts the hold over at
   once.
 - With the tinySA's menu open, the peaks carry on as they were, drawn up to the menu's edge.
@@ -102,7 +104,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   label's coming and for its going, the sonar's first: Sonar, Sonar Deep Water or Sonar Short Pulse to enter, and Sonar
   Return, Sonar Shallows, Sonar Undertow, Sonar Abyss or Sonar Echo to leave, then the app's own, in the public domain
   and in named groups, and your Mac's. Each plays as you move over it. Enter volume and Leave volume go from 1 to 10,
-  beginning at 7 and 3. At 10 every sound but the sonar's plays at one loudness, and the sonar's pings play 15 dB under
+  beginning at 5 and 1. At 10 every sound but the sonar's plays at one loudness, and the sonar's pings play 15 dB under
   its returns so small speakers don't buzz. Each step down is 5 dB quieter. A volume slider plays its sound as it rests
   a second at a level, and as it's let go. Peaks › Edit Sounds… opens the section.
 - A speaker button beside Peaks in the toolbar turns the peak sounds on and off.

@@ -839,7 +839,7 @@ struct PeakListView: View {
   @AppStorage(Preferences.Key.peakWindow, store: Preferences.defaults) private var peakWindow = 60
   /// Read so the list is made again as the theme colour changes: its highlighted rows are in it.
   @AppStorage(Preferences.Key.themeColor, store: Preferences.defaults) private var themeColor = ThemeColor.macOS.rawValue
-  @AppStorage(Preferences.Key.peakCount, store: Preferences.defaults) private var peakCount = 5
+  @AppStorage(Preferences.Key.peakCount, store: Preferences.defaults) private var peakCount = 15
 
   /// The header's width at a text size, the widest its one row can be with its words shortest: the most peaks, the
   /// widest Peak hold time and Save 99 Rows (more rows say "123 Rows"), or paused if that's wider. Measured once a
@@ -986,7 +986,7 @@ struct PeakListView: View {
   /// markers' number, 8 at most. The popups' choices in `words`.
   private func settings(_ words: Words) -> some View {
     let most = list.source == .markers ? AnalyzerMarkers.count : PeakHold.mostPeaks
-    let count = widest != nil ? most : min(peakCount, most)
+    let count = widest != nil ? most : Self.shownCount(peakCount, markers: list.source == .markers)
     let hold = widest ?? peakWindow
     let countName = list.source == .markers ? "\(count) markers" : "\(count) peaks"
     return HStack(spacing: look.controlSpacing * s) {
@@ -1028,6 +1028,12 @@ struct PeakListView: View {
 
   /// Peak hold time's choices, as Settings and View › Hold Peaks For have them.
   static var holdChoices: [(Int, String)] { Preferences.peakWindows.map { ($0, SettingsView.holding($0)) } }
+
+  /// Number of peaks as the header shows it: with tinySA Markers, as many markers as the tinySA marks, 8 at most, so
+  /// 15 peaks show as 8 markers.
+  static func shownCount(_ count: Int, markers: Bool) -> Int {
+    min(max(count, markers ? 1 : 0), markers ? AnalyzerMarkers.count : PeakHold.mostPeaks)
+  }
 
   /// Number of peaks' choices, as Settings has them; with tinySA Markers, 1 to 8.
   static func countChoices(markers: Bool) -> [(Int, String)] {

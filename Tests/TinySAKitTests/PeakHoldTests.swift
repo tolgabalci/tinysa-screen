@@ -470,6 +470,10 @@ final class PeakHoldTests: XCTestCase {
     XCTAssertEqual(on.filter { $0.hasSuffix("tracking on") }.count, 5)
     XCTAssertEqual(on.filter { $0.hasSuffix("tracking off") }, (6...8).map { "marker \($0) tracking off" })
     XCTAssertEqual(on.filter { $0.range(of: #"^marker \d off$"#, options: .regularExpression) != nil }.count, 3)
+    // Number of peaks' default, 15: all eight, none off.
+    let all = AnalyzerMarkers.on(15)
+    XCTAssertEqual(all.filter { $0.hasSuffix("tracking on") }.count, 8)
+    XCTAssertFalse(all.contains { $0.range(of: #"^marker \d off$"#, options: .regularExpression) != nil })
     XCTAssertEqual(AnalyzerMarkers.off.filter { $0.hasSuffix("tracking off") }.count, 8)
     XCTAssertEqual(AnalyzerMarkers.off.filter { $0.range(of: #"^marker \d off$"#, options: .regularExpression) != nil }.count, 8)
   }

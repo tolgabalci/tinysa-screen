@@ -24,7 +24,7 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.lineAtPeakMinimum, store: Preferences.defaults) private var lineAtPeakMinimum = false
   @AppStorage(Preferences.Key.allowLabelOverflow, store: Preferences.defaults) private var allowLabelOverflow = true
   @AppStorage(Preferences.Key.gifAllowLabelOverflow, store: Preferences.defaults) private var gifAllowLabelOverflow = true
-  @AppStorage(Preferences.Key.peakCount, store: Preferences.defaults) private var peakCount = 5
+  @AppStorage(Preferences.Key.peakCount, store: Preferences.defaults) private var peakCount = 15
   @AppStorage(Preferences.Key.peakMinHeight, store: Preferences.defaults)
     private var peakMinHeight = Int(PeakRule.standard.minimumHeight)
   @AppStorage(Preferences.Key.peakRelativeHeight, store: Preferences.defaults)

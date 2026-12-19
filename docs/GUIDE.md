@@ -190,7 +190,7 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   volume** under them how loud it plays, from 1 to
   10 under your Mac's own volume: at 10 every sound plays as loud as the others, evened from its file, and the
   sonar's as loud as each other, each step down 5 dB quieter, and its sound plays as the slider rests a second at a
-  level, the button still down, and as it's let go. They begin at 7 and 3, a return sounding far off. Each pop-up lists
+  level, the button still down, and as it's let go. They begin at 5 and 1, a return sounding far off. Each pop-up lists
   None, the sonar's (Sonar, to begin with, Sonar Deep Water or Sonar Short Pulse to enter, and Sonar Return, to begin
   with, Sonar Shallows, Sonar Undertow, Sonar Abyss or Sonar Echo to leave, the first four under the ping and wavering,
   the last a far double echo at the ping's pitch), then the app's own, in groups, Bells and Chimes, Glass, Drops, Tones,
@@ -274,7 +274,7 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   Medium (the default) or Large, also in Settings › Peaks › Side list text size, which Settings › Appearance shows too.
   The list is one width at each size, taking the room from the screen. A longer value takes from the gap before its
   column, and only a much longer one widens the list, until Clear Peaks. Where the list is narrow, its top shows Peak
-  hold time and Number of peaks short ("1 min", "5"). With the list hidden, the keys change the size it shows at next.
+  hold time and Number of peaks short ("1 min", "15"). With the list hidden, the keys change the size it shows at next.
   Peaks › List, a choice of its own up to 1.7, is Labels with the Side List on now.
   A wideband signal, such as a Wi-Fi or LTE channel held over time, is one row at the centre of its block, with its
   width after the frequency in a lighter ink ("5.775 GHz  78 MHz", in its tooltip where the column has no room):
@@ -460,7 +460,7 @@ yellow handles:
 - **Peaks**: None, Labels or Box, where the hold was on while recording. **New peak capture at the start**, on unless
   you uncheck it, starts the hold over at the GIF's first frame, as if you'd pressed Clear Peaks right then, so people
   watching see only the peaks that came in during the GIF. Unchecked, the hold carries on from the recording. **Number
-  of peaks** sets how many of the highest peaks the GIF labels, 10 unless you change it.
+  of peaks** sets how many of the highest peaks the GIF labels, 15 unless you change it.
 - **Peak hold time**: how long the GIF's peak hold keeps each level: the entire recording unless you change it, or 1
   to 5 minutes, a minute apart. The whole GIF uses it, even if you changed the window's period while recording. Clear
   Peaks pressed while recording still starts the GIF's hold over at that moment. The hold counts the recording's time,
