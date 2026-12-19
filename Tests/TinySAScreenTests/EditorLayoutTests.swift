@@ -43,6 +43,35 @@ final class EditorLayoutTests: XCTestCase {
     XCTAssertEqual(place(1100, 400), .beside)
   }
 
+  func testAFreshEditorShowsEveryChoice() {
+    // The header, the trim strip and the bottom bar, as a Retina screen lays them out, and the one column's height.
+    let rest = CGSize(width: 40, height: 253)
+    func first(_ picture: CGSize, room: NSSize) -> NSSize {
+      EditorWindow.firstSize(picture: picture, column: 583, rest: rest, room: room)
+    }
+    // A 1512 × 982 MacBook Pro: the one column fits under the menu bar.
+    XCTAssertEqual(
+      first(CGSize(width: 720, height: 504), room: NSSize(width: 1496, height: 900)),
+      NSSize(width: 1030, height: 836))
+    // A 1080p screen at a point a pixel: the picture at twice its size, taller than the column.
+    XCTAssertEqual(
+      first(CGSize(width: 960, height: 704), room: NSSize(width: 1904, height: 1011)),
+      NSSize(width: 1270, height: 957))
+    // A 1440 × 900 MacBook Air: one column would be 10 points short, so two, as tall as the picture.
+    let air = first(CGSize(width: 720, height: 504), room: NSSize(width: 1424, height: 826))
+    XCTAssertEqual(air, NSSize(width: 1360, height: 757))
+    XCTAssertEqual(
+      place(air.width - rest.width, air.height - rest.height, column: 583), .besideInTwo, "and the choice is two")
+    // A 1280 × 800 screen, the picture at its own size: two.
+    XCTAssertEqual(
+      first(CGSize(width: 480, height: 352), room: NSSize(width: 1264, height: 756)),
+      NSSize(width: 1120, height: 605))
+    // No room for two either: one column, scrolling.
+    XCTAssertEqual(
+      first(CGSize(width: 960, height: 704), room: NSSize(width: 1500, height: 826)),
+      NSSize(width: 1270, height: 957))
+  }
+
   func testUnderOnlyWhereThePictureIsClearlyLarger() {
     // About square: under them the picture would be no larger than beside them.
     XCTAssertEqual(place(960, 750), .beside)

@@ -35,6 +35,8 @@ struct RecordingEditor: View {
   static let side: CGFloat = 250
   /// The column as two, side by side (each wide enough for Resolution's two sizes on a line).
   static let wideSide: CGFloat = 2 * 280 + 20
+  /// The two columns' height, about: the taller of them, the peaks, the labels and playing.
+  static let twoColumns: CGFloat = 340
   /// Each of those two columns (less the scroller's margin), and each column under the picture.
   static let columnWidth: CGFloat = (wideSide - 20 - 4) / 2
   /// The room between one group of choices and the next: more than within a group, so that each reads as its own.
@@ -209,7 +211,8 @@ struct RecordingEditor: View {
     let under = min(area.width / screen.width, (area.height - below - 20) / screen.height, largest)
     if under > beside * 1.05 { return .below }
     guard column > area.height else { return .beside }
-    return (area.width - Self.wideSide - 20) / screen.width >= byHeight ? .besideInTwo : .beside
+    // Within a point of the picture's width, as the window's first size for two columns can leave it (`firstSize`).
+    return area.width - Self.wideSide - 20 + 1 >= byHeight * screen.width ? .besideInTwo : .beside
   }
 
   /// How to trim, in the words video editors use: QuickTime Player's yellow handles, and the In and Out points that
@@ -256,6 +259,7 @@ struct RecordingEditor: View {
       // On whole display pixels, so a picture shown at its own pixels isn't blurred by half a pixel.
       let x = ((area.size.width - width) / 2 * displayScale).rounded(.down) / displayScale
       let _ = model.pictureArea = (area.size, CGSize(width: width, height: height))
+      let _ = model.inTwoColumns = arrangement == .besideInTwo
       picture(image, width: width, height: height, whole: abs(exact - CGFloat(pixels)) < 0.01)
         .offset(x: x)
     }
@@ -881,17 +885,20 @@ final class EditorWindow: NSObject, NSWindowDelegate {
     }
     place(size)
     if remembered == nil {
-      // Laid out, the window is made the size that gives the picture its own: room for it and the column beside it,
-      // no more (the header takes fewer lines in a wider window, and the column can be taller than the picture). Twice,
-      // as the header can wrap the first time.
-      for _ in 0..<2 {
+      // Laid out, the window is made the size that gives the picture its own: room for it and the choices beside it,
+      // no more (`firstSize`). Three times, as the header can wrap the first time and again in two columns.
+      for _ in 0..<3 {
         window.contentView?.layoutSubtreeIfNeeded()
-        let area = model.pictureArea.0
-        let wanted = CGSize(width: picture.width, height: max(picture.height, model.sideHeight))
-        let change = CGSize(width: wanted.width - area.width, height: wanted.height - area.height)
-        guard abs(change.width) > 1 || abs(change.height) > 1 else { break }
-        size.width = min(max(size.width + change.width, least.width), room.width)
-        size.height = min(max(size.height + change.height, least.height), room.height)
+        // What isn't the room for the picture and the choices: the header, the trim strip and the bar at the bottom.
+        let rest = CGSize(
+          width: size.width - model.pictureArea.0.width, height: size.height - model.pictureArea.0.height)
+        let column = model.inTwoColumns ? RecordingEditor.wideSide : RecordingEditor.side
+        let wanted = Self.firstSize(
+          picture: picture, column: model.sideHeight,
+          rest: CGSize(width: rest.width - column - 20, height: rest.height), room: room)
+        guard abs(wanted.width - size.width) > 1 || abs(wanted.height - size.height) > 1 else { break }
+        size.width = min(max(wanted.width, least.width), room.width)
+        size.height = min(max(wanted.height, least.height), room.height)
         place(size)
       }
     }
@@ -899,6 +906,22 @@ final class EditorWindow: NSObject, NSWindowDelegate {
       if Showcase.editorAsked { return }  // drawn for the README's pictures, never shown
     #endif
     window.makeKeyAndOrderFront(nil)
+  }
+
+  /// The content size that gives a `picture` its own room and the choices theirs beside it, where `column` is the
+  /// choices' height in one column and `rest` the content that's neither (the header, the trim strip and the bottom
+  /// bar, with the room around them): one column as tall as it is, where `room` has the height; else two columns, as
+  /// tall as the picture, where it has the width (`arrangement` puts them in two there, as one would scroll); else one
+  /// column as tall as `room` lets it be, which scrolls.
+  nonisolated static func firstSize(picture: CGSize, column: CGFloat, rest: CGSize, room: NSSize) -> NSSize {
+    let one = NSSize(
+      width: rest.width + picture.width + 20 + RecordingEditor.side,
+      height: rest.height + max(picture.height, column))
+    guard one.height > room.height else { return one }
+    let two = NSSize(
+      width: rest.width + picture.width + 20 + RecordingEditor.wideSide,
+      height: rest.height + max(picture.height, RecordingEditor.twoColumns))
+    return two.width <= room.width ? two : one
   }
 
   /// The content size, roughly, for the picture at the largest scale whose pixels show whole (half points on a Retina
@@ -1241,6 +1264,8 @@ final class TrimModel: ObservableObject {
   /// it.
   var pictureArea = (CGSize.zero, CGSize.zero)
   var sideHeight: CGFloat = 0
+  /// The choices beside the picture in two columns at the last layout.
+  var inTwoColumns = false
   /// The GIF's choices, all but its ends: as the last GIF saved or copied from the editor left them, kept again
   /// (`GIFChoices.keep`) once this one is; Cancel keeps none.
   @Published var choices = GIFChoices.kept()
