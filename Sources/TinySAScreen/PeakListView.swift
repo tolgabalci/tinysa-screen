@@ -21,6 +21,10 @@ final class PeakList: ObservableObject {
     let objectWillChange = ObservableObjectPublisher()
   }
   let gate = Gate()
+  /// What the rows in sight watch for their own changes: a sweep that changes rows' values but not which rows there are
+  /// or their order goes to them alone (`LiveRow`), so the list isn't made again, which walks every row's id. Every
+  /// sweep made it again, and the list's time grew with the session's rows: 11 % of a core after 28 hours (1.8.0).
+  let rowValues = Gate()
   private var gateLink: AnyCancellable?
   private var heldBack = false
 
@@ -50,16 +54,41 @@ final class PeakList: ObservableObject {
     }
   }
 
-  @Published private(set) var log = PeakLog() {
-    didSet {
-      rowsChanged()
-      if source == .peaks { fitColumns(changed: true) }
+  /// The peaks' rows. Not published: a change of which rows there are or their order makes the list again, and any
+  /// other change goes to the rows in sight (`rowValues`).
+  private(set) var log: PeakLog {
+    get { logKept }
+    set {
+      logKept = newValue
+      logChanged()
     }
+  }
+  private var logKept = PeakLog()
+  /// The log is the one `update` made from the last: what it says it touched (`PeakLog.touched`) is what changed since
+  /// the list last had it. Any other log (`show`, Clear Peaks) may differ anywhere.
+  private var updating = false
+  /// The rows the log's last change may have changed, as far as known (nil: any).
+  private var touchedNow: [Int]?
+
+  private func logChanged() {
+    touchedNow = updating ? log.touched : nil
+    if source == .peaks {
+      if rowsChanged(touchedNow) { objectWillChange.send() } else { rowValuesChanged() }
+      fitColumns(changed: true)
+    } else {
+      rowsChanged(markers: false)
+      objectWillChange.send()
+    }
+  }
+
+  /// Rows' values changed, their order not: the rows in sight told, unless the window can't be seen.
+  private func rowValuesChanged() {
+    if drawingPaused { heldBack = true } else { rowValues.objectWillChange.send() }
   }
   /// The tinySA's markers as the app placed them, a row a marker on a signal.
   @Published private(set) var markerLog = PeakLog() {
     didSet {
-      rowsChanged()
+      rowsChanged(markers: true)
       if source == .markers { fitColumns(changed: true) }
     }
   }
@@ -145,10 +174,88 @@ final class PeakList: ObservableObject {
   private var rowsKept: Kept?
   private var rowsMade: [PeakLog.Entry]?
 
-  /// The log changed: its order is checked again as it's next asked for.
-  private func rowsChanged() {
+  /// A log changed, the markers' or the peaks': if it's the one the order was kept for, the order is checked again as
+  /// it's next asked for.
+  private func rowsChanged(markers: Bool) {
+    guard rowsKept == nil || rowsKept?.markers == markers else { return }
     rowsKept?.checked = false
     rowsMade = nil
+  }
+
+  /// The peaks' log changed, `touched` the places of the rows that may have (nil: any): the order kept up to date, by
+  /// those rows alone. Whether the list's rows or their order changed, or may have.
+  private func rowsChanged(_ touched: [Int]?) -> Bool {
+    rowsMade = nil
+    let entries = log.entries
+    guard var kept = rowsKept, kept.checked, kept.order == order, kept.reversed == reversed, !kept.markers,
+      let touched, kept.count <= entries.count, kept.count == 0 || entries[kept.count - 1].id == kept.lastID
+    else {
+      rowsKept?.checked = false
+      return true
+    }
+    let came = kept.count < entries.count
+    if !came, touched.allSatisfy({ Self.inPlace($0, kept, entries) }) { return false }
+    // Rows that moved in the order out, then in again where they go, with any new rows: the rest stay in order.
+    var out = Set(touched.filter { $0 < kept.count && !Self.inPlace($0, kept, entries) })
+    while !out.isEmpty {
+      let left = Self.without(out, kept)
+      let more = touched.filter { $0 < kept.count && !out.contains($0) && !Self.inPlace($0, left, entries) }
+      if more.isEmpty {
+        kept = left
+        break
+      }
+      out.formUnion(more)
+    }
+    var first = kept.indices.count
+    for i in out.sorted() + Array(kept.count..<entries.count) {
+      let at = Self.insertion(i, in: kept.indices, entries, order, reversed: reversed)
+      kept.indices.insert(i, at: at)
+      kept.ids.insert(entries[i].id, at: at)
+      first = min(first, at)
+    }
+    for k in first..<kept.ids.count { kept.places[kept.ids[k]] = k }
+    kept.count = entries.count
+    kept.lastID = entries.last?.id
+    rowsKept = kept
+    return true
+  }
+
+  /// Whether log row `i` is still where `kept` has it among the rows beside it.
+  private static func inPlace(_ i: Int, _ kept: Kept, _ entries: [PeakLog.Entry]) -> Bool {
+    guard let at = kept.places[entries[i].id], kept.indices[at] == i else { return false }
+    func ordered(_ a: Int, _ b: Int) -> Bool {
+      kept.reversed ? before(entries[b], entries[a], kept.order) : before(entries[a], entries[b], kept.order)
+    }
+    if at > 0, !ordered(kept.indices[at - 1], i) { return false }
+    if at + 1 < kept.indices.count, !ordered(i, kept.indices[at + 1]) { return false }
+    return true
+  }
+
+  /// `kept` without the log rows `out`.
+  private static func without(_ out: Set<Int>, _ kept: Kept) -> Kept {
+    var left = kept
+    let staying = kept.indices.indices.filter { !out.contains(kept.indices[$0]) }
+    left.indices = staying.map { kept.indices[$0] }
+    left.ids = staying.map { kept.ids[$0] }
+    left.places = [:]
+    left.places.reserveCapacity(left.ids.count)
+    for (k, id) in left.ids.enumerated() { left.places[id] = k }
+    return left
+  }
+
+  /// Where log row `i` goes among `indices`, in the order shown.
+  private static func insertion(
+    _ i: Int, in indices: [Int], _ entries: [PeakLog.Entry], _ order: PeakLog.Order, reversed: Bool
+  ) -> Int {
+    var low = 0
+    var high = indices.count
+    while low < high {
+      let mid = (low + high) / 2
+      let goesAfter =
+        reversed ? before(entries[i], entries[indices[mid]], order) : before(entries[indices[mid]], entries[i], order)
+      if goesAfter { low = mid + 1 } else { high = mid }
+    }
+    return low
   }
 
   private func kept() -> Kept {
@@ -337,10 +444,16 @@ final class PeakList: ObservableObject {
   }
 
   func update(_ state: PeakHold.State?) {
+    // A sweep taken in changes the log: its rows taken out of the list's hands first, so the log has the only hold on
+    // them and changes them in place. Shared, the first change of a sweep copied every row the session had kept.
+    let taking = log.takes(state)
     var log = self.log
+    if taking { logKept = PeakLog() }
     log.rbw = rbw  // a wideband signal is a few RBWs wide at least
-    if log.update(with: state) {
+    if log.update(with: state) || taking {
+      updating = true
       self.log = log
+      updating = false
       noteArrivals(in: log, markers: false)
     }
     if let state {
@@ -513,9 +626,9 @@ final class PeakList: ObservableObject {
   /// A class: the rows' views keep it, and SwiftUI compares what a view keeps on each update, a class by which one it
   /// is but a value by what it holds, every row of it (1.8.0).
   final class RowsNow {
-    /// The rows' ids in the list's order, and the log's rows by their places (`indices`).
+    /// The rows' ids in the list's order, and their places in the log (`indices`). Not the rows themselves: kept
+    /// here, they'd be the log's to copy whole as a sweep changes it (`PeakList.update`).
     let ids: [Int]
-    let entries: [PeakLog.Entry]
     let indices: [Int]
     let places: [Int: Int]
     let highlighted: Set<Int>
@@ -529,12 +642,11 @@ final class PeakList: ObservableObject {
     let minimumHeight: Double
 
     init(
-      ids: [Int], entries: [PeakLog.Entry], indices: [Int], places: [Int: Int], highlighted: Set<Int>,
+      ids: [Int], indices: [Int], places: [Int: Int], highlighted: Set<Int>,
       flashing: Set<Int>, source: Source, marksShown: Bool, phases: MarkPhases, arrivals: [Int: Arrival],
       warnings: [Int: InputWarning], spurFindings: SpurCheck.Findings, minimumHeight: Double
     ) {
       self.ids = ids
-      self.entries = entries
       self.indices = indices
       self.places = places
       self.highlighted = highlighted
@@ -550,8 +662,6 @@ final class PeakList: ObservableObject {
 
     private func key(_ id: Int) -> Int { source == .markers ? -id - 1 : id }
     func place(of id: Int) -> Int? { places[id] }
-    /// Row `id` as it is now, one of `ids`.
-    func row(_ id: Int) -> PeakLog.Entry { entries[indices[places[id]!]] }
     func lit(_ id: Int) -> Bool { highlighted.contains(id) || flashing.contains(id) }
     func washing(_ id: Int) -> Bool { marksShown && phases.washing.contains(key(id)) }
     func barred(_ id: Int) -> Bool { marksShown && phases.barred.contains(key(id)) }
@@ -564,11 +674,23 @@ final class PeakList: ObservableObject {
     }
   }
 
+  /// Row `id` as the log has it now, for a row in sight made again as its values change (`LiveRow`): where `now`
+  /// placed it, the rows having neither come nor gone since, else as `now` had it.
+  func liveRow(_ id: Int, _ now: RowsNow) -> PeakLog.Entry {
+    let shown = source == .markers ? markerLog : log
+    if let place = now.place(of: id) {
+      let i = now.indices[place]
+      if i < shown.entries.count, shown.entries[i].id == id { return shown.entries[i] }
+    }
+    // Rows taken out since, the list about to be made again: found by id, or a blank row for the moment.
+    return shown.place(ofID: id).map { shown.entries[$0] } ?? PeakLog.blankRow(id)
+  }
+
   /// The list as the rows' keys read it now.
   func rowsNow() -> RowsNow {
     let kept = kept()
     return RowsNow(
-      ids: kept.ids, entries: shown.entries, indices: kept.indices, places: kept.places, highlighted: Set(highlighted), flashing: flashing, source: source,
+      ids: kept.ids, indices: kept.indices, places: kept.places, highlighted: Set(highlighted), flashing: flashing, source: source,
       marksShown: marksShown, phases: phases, arrivals: arrivals, warnings: inputWarnings, spurFindings: spurFindings,
       minimumHeight: minimumHeight)
   }
@@ -685,9 +807,14 @@ final class PeakList: ObservableObject {
     // session's rows (`PeakLog.places`).
     let entries = shown.entries
     let fitted = self.fitted
-    let measured = all ? Array(entries.indices) : PeakLog.places(in: entries) {
-      $0.present || $0.held || !fitted.contains($0.id)
-    }
+    // A sweep's update of the peaks' log says which rows it may have changed (`PeakLog.touched`): the open and labelled
+    // ones, and the ones that closed or came with it. Those alone are measured.
+    let touched = keyed ? nil : touchedNow
+    let measured =
+      all
+      ? Array(entries.indices)
+      : touched?.filter { $0 < entries.count }
+        ?? PeakLog.places(in: entries) { $0.present || $0.held || !fitted.contains($0.id) }
     for entry in measured.lazy.map({ entries[$0] }) {
       numbers.append("\(entry.number)")
       if let time = PeakLog.lasted(entry) { lasted.append(time) }
@@ -1072,10 +1199,16 @@ struct PeakListView: View {
     let hovered = hovered
     return LazyVStack(alignment: .leading, spacing: 0) {
       // By the rows' ids: the list compares the ids alone as it's updated, not every row's values.
-      // One view an id, with no condition: a lazy stack then makes only the rows in sight.
+      // One view an id, with no condition: a lazy stack then makes only the rows in sight. Each row in sight reads its
+      // row as it is now, as its values change (`LiveRow`): the list is made again only as rows come, go or move.
       ForEach(now.ids, id: \.self) { id in
-        let entry = now.row(id)
-        PeakRowView(key: rowKey(entry, context, now, hovered: hovered)) { peakRow(entry) }.equatable().id(id)
+        LiveRow(values: list.rowValues, id: id) { id in
+          let entry = list.liveRow(id, now)
+          var context = context
+          context.sweepTime = list.shown.sweepTime
+          return PeakRowView(key: rowKey(entry, context, now, hovered: hovered)) { peakRow(entry) }.equatable()
+        }
+        .id(id)
       }
     }
     .padding(.vertical, Self.rowsPadding * s)
@@ -2078,6 +2211,17 @@ struct RowKey: Equatable {
   var arrival: PeakList.Arrival?
   var above: Neighbour?
   var below: Neighbour?
+}
+
+/// A side list row in sight, made again as the rows' values change (`PeakList.rowValues`), not only as the list is: a
+/// sweep that changes rows' values but not which rows there are, or their order, goes to the rows in sight alone.
+struct LiveRow<Row: View>: View {
+  @ObservedObject var values: PeakList.Gate
+  let id: Int
+  let row: (Int) -> Row
+
+  /// One view, always: a condition here, as in the list's `ForEach`, has the lazy stack make every row.
+  var body: some View { row(id) }
 }
 
 /// A side list row, built (`content`) only when its key changes.

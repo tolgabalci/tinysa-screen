@@ -92,6 +92,7 @@
 
     func testIdleSweepsByRows() throws {
       try XCTSkipUnless(ProcessInfo.processInfo.environment["TINYSA_SCREEN_IDLE_BENCH"] != nil)
+      PeakLog.checkRows = false  // a benchmark: the log's bookkeeping isn't checked against every row
       _ = NSApplication.shared
       let env = ProcessInfo.processInfo.environment
       let sizes = (env["IDLE_BENCH_ROWS"] ?? "0,300,3000,10000").split(separator: ",").compactMap { Int($0) }
@@ -104,6 +105,8 @@
       for size in sizes {
         let list = PeakList()
         list.show(oldRows(size))
+        // The rows from before came long ago, as in a long session: none of them new, with a mark and a count.
+        list.now = { Date().addingTimeInterval(3600) }
         var window: NSWindow?
         if drawn {
           let w = NSWindow(

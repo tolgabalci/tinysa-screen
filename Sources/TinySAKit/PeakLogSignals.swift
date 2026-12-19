@@ -26,7 +26,7 @@ extension PeakLog {
   /// the blocks.
   func plateauRow(at column: Int) -> Int? {
     guard let number = lastSignals.plateau(at: column)?.number else { return nil }
-    return entries.indices.first { entries[$0].present && entries[$0].plateau == number }
+    return activePlaces.first { entries[$0].present && entries[$0].plateau == number }
   }
 
   /// The rows `ids` joined into the row `keeper` (a wideband signal's pieces into its block's row): its first sighting
@@ -49,6 +49,7 @@ extension PeakLog {
       entries[k].joined += [o.id] + o.joined
     }
     entries.removeAll { ids.contains($0.id) }
+    rowsTakenOut()
     return entries.firstIndex { $0.id == keeper } ?? 0
   }
 
@@ -82,7 +83,7 @@ extension PeakLog {
     }
     // Blocks being judged claim the open rows inside them.
     for block in found.forming {
-      for k in entries.indices where entries[k].present && entries[k].span == nil {
+      for k in activePlaces where entries[k].present && entries[k].span == nil {
         let c = entries[k].column - left
         if block.covers(c), !block.spikes.contains(where: { abs($0 - c) <= SideListSignals.reach }) {
           entries[k].forming = block.number
@@ -90,7 +91,7 @@ extension PeakLog {
       }
     }
     var handled = Set<Int>()
-    let wasOpen = Set(entries.filter { $0.present && $0.span != nil }.map(\.id))
+    let wasOpen = Set(activePlaces.filter { entries[$0].present && entries[$0].span != nil }.map { entries[$0].id })
     // The blocks found this sweep for each row, and whether any was seen: a row a wideband signal's pieces joined
     // follows them all, seen once.
     var pieces: [Int: [Plateaus.Plateau]] = [:]
@@ -126,6 +127,7 @@ extension PeakLog {
       let i: Int
       if let earliest = mine.min(by: { (since($0), entries[$0].id) < (since($1), entries[$1].id) }) {
         i = join(mine.filter { $0 != earliest }.map { entries[$0].id }, into: entries[earliest].id)
+        activate(i)
         if !entries[i].present { (entries[i].present, entries[i].missed, entries[i].closedSweep) = (true, 0, nil) }
       } else if let back = entries.indices.filter({ k in
         !entries[k].present && entries[k].span.map { overlapping($0, span) } == true
@@ -134,6 +136,7 @@ extension PeakLog {
         // A block found again soon over the same span: its row back, open again from when it began. Its bursts'
         // gaps, or its line no longer flat for a while, closed it and made a row a time.
         i = back
+        activate(i)
         (entries[i].present, entries[i].missed, entries[i].closedSweep) = (true, 0, nil)
       } else {
         // A row of its own once a sweep sees it, as any signal's: timed from when the block was found, or, if its
@@ -147,7 +150,7 @@ extension PeakLog {
         (entry.came, entry.began, entry.firstSeen, entry.lastSeen) = (since, since, since, since)
         entry.present = true
         nextID += 1
-        entries.append(entry)
+        add(entry)
         i = entries.count - 1
       }
       handled.insert(entries[i].id)
@@ -168,7 +171,7 @@ extension PeakLog {
     var merged = true
     while merged {
       merged = false
-      let open = entries.indices.filter { k in
+      let open = activePlaces.filter { k in
         entries[k].present && handled.contains(entries[k].id)
           && entries[k].span.map { Double($0.upperBound - $0.lowerBound) >= wide } == true
           && (pieces[entries[k].id] ?? []).allSatisfy { $0.litShare < Self.bursty }
@@ -199,10 +202,11 @@ extension PeakLog {
     }
     // Each block row as its blocks show it: at the middle of its span (all it has covered while open), as wide, at
     // its highest typical top. Seen once a sweep.
-    for i in entries.indices {
+    // Each is an open row, so an active one.
+    for i in pieces.isEmpty ? [] : activePlaces {
       guard let blocks = pieces[entries[i].id], !blocks.isEmpty, let span = entries[i].span else { continue }
       let centre = (Double(span.lowerBound) + Double(span.upperBound)) / 2
-      entries[i].column = left + Int(((centre - Double(scale.start)) / perColumn).rounded())
+      move(i, to: left + Int(((centre - Double(scale.start)) / perColumn).rounded()))
       entries[i].frequency = Int64(centre.rounded())
       entries[i].megahertz = PeakHold.frequency(entries[i].frequency, resolution: perColumn)
         .replacingOccurrences(of: " MHz", with: "")
@@ -219,7 +223,7 @@ extension PeakLog {
     // A block's row whose block wasn't found this sweep (its line not flat or wide for now, or let go): seen when the
     // sweep lights anything in its span, a top or a run Minimum height over the sweep's floor, as a Wi-Fi channel's
     // bursts do between its found sweeps; missed otherwise, until its tolerance at its own catch rate closes it.
-    for i in entries.indices where entries[i].present && entries[i].plateau != nil && !handled.contains(entries[i].id) {
+    for i in activePlaces where entries[i].present && entries[i].plateau != nil && !handled.contains(entries[i].id) {
       guard let span = entries[i].span else {
         mark(i, seen: false, at: sweep)
         continue
@@ -234,7 +238,8 @@ extension PeakLog {
           || area.seen(live: state.liveRows, liveFloor: floor, minimum: state.minimumRows, reach: found.reach))
       mark(i, seen: lit, at: sweep)
     }
-    for i in entries.indices where wasOpen.contains(entries[i].id) && !entries[i].present {
+    for id in wasOpen.sorted() {
+      guard let i = place(ofID: id), !entries[i].present else { continue }
       entries[i].closedSweep = sweeps
     }
   }

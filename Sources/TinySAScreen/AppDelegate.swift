@@ -5609,6 +5609,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     guard !markers else { return [] }
     var wanted = Set(highlighted)
     if let hovered { wanted.insert(hovered) }
+    // Nothing highlighted or hovered, as most sweeps: no row looked at. Every row was, on every sweep (1.8.0).
+    guard !wanted.isEmpty else { return [] }
     // A row can carry more than one label (a signal's two tips, `sharedBy`): each is ringed. Those numbers are held now,
     // so each is that label alone, wherever on the signal it stands.
     return entries.filter { wanted.contains($0.id) && ($0.held || replaying) }
