@@ -318,29 +318,35 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   order:
   1. Whole: the time, MHz and dBm, wherever a whole label fits, even farther from its peak. A label that can grow back
      to whole only by moving moves.
-  2. Near when there's room: of the spots where the whole label fits, the nearest its peak (right above it, or else
-     higher with an arrow, shifted, beside or below). A label is never drawn or left far while a nearer spot where it
-     fits whole is free. Far is right when nothing nearer fits.
-  3. Not at the crowd's cost: when making one label whole would push many others farther or make them jump, that one
-     may be smaller.
+  2. Near when there's room: of the spots where the whole label fits, the best in this order: right above it, or else
+     higher with an arrow, shifted, beside or below, a longer arrow counting against a spot. With room above the
+     picture, below comes after any spot above. A label further than two of its heights from its peak comes to the
+     nearest spot within them where it fits whole, unless that spot is in another peak's near zone
+     (`PeakLabels.nearZone`) while that peak's own label needs it. Far is right when nothing nearer fits.
+  3. The crowd laid out again: a label with no whole spot, the others where they are, has the labels around it laid out
+     again, a ring at a time, in the cheapest arrangement that keeps every label whole. A label moved for it goes back
+     where it was wherever that's still clean.
   4. Arrows start at the middle of a side and never cross. They run clear of other labels, except, before the two
      steps below, a short way under a label's corner.
-  5. Room above the picture: labels are the window's own drawing, so room for them is made above the analyzer's
-     picture, never by changing the analyzer's settings. Empty space above the picture is used first, as spots higher
-     with an arrow. When a label fits whole nowhere, the window adds a band above the picture in one of a few fixed
-     steps, the picture shrinking to fit as a window resize does, and holds it a while. A GIF is as tall as the most
-     room used in it.
+  5. Room above the picture: labels are the window's own drawing, so room for them is made above the analyzer's picture,
+     never by changing the analyzer's settings. Empty space above the picture is used first, as spots higher with an
+     arrow. When labels would otherwise be drawn smaller, far from their peaks, on the held line, or below their peaks
+     where that's far, on the line or in a crowd, the window makes more room: the smallest of three fixed steps that
+     spares the most, and only one whose room a label uses. The picture slides down first, then shrinks to fit as a
+     window resize does, and the third step, where it shrinks the picture, is only for a label that would be drawn
+     smaller. The room goes back in one move once it's gone unused for a minute. A GIF is as tall as the most room used
+     in it.
   6. Only then smaller, and never less than the 3-digit frequency.
 
-  Labels stay put while their spot stays clean, and nothing goes out and back. No time limit ever changes a label's
-  place or form: a label may come late, never go missing. No label covers the tinySA's own words on the graph (a
-  measurement's readouts, the levels at its right edge: `PeakHold.words`), and labels keep a few pixels off the left
-  panel. Replays of real recordings catch regressions in a placement change, with zero faults. A placement fix counts
-  once it's seen on a live analyzer under heavy traffic. The
-  labels' edges and arrows are in the theme colour (`ThemeColor`), a little translucent, unless Settings › Peaks ›
-  Label color says another (`PeakColor.accent`), and the circles for the side list's rows are always in it, around a peak's top or, with tinySA Markers, around the
-  marker's point as the tinySA draws it (`MarkerSpots`). A recording keeps the colour of
-  when it was made.
+  Labels stay put while their spot stays clean, unless they can come nearer or grow whole, and a label is kept from
+  going back onto a spot it left a moment ago (`PeakLabels.notBack`). No time limit ever changes a label's place or
+  form: a label may come late, never go missing. No label covers the tinySA's own words on the graph (a measurement's
+  readouts, the levels at its right edge: `PeakHold.words`), and labels keep a few pixels off the left panel. Replays of
+  real recordings catch regressions in a placement change, with zero faults. A placement fix counts once it's seen on a
+  live analyzer under heavy traffic. The labels' edges and arrows are in the theme colour (`ThemeColor`), a little
+  translucent, unless Settings › Peaks › Label color says another (`PeakColor.accent`), and the circles for the side
+  list's rows are always in it, around a peak's top or, with tinySA Markers, around the marker's point as the tinySA
+  draws it (`MarkerSpots`). A recording keeps the colour of when it was made.
 - **Every window is a `ThemedWindow`.** It gives the text being typed in it the theme colour's selection shade as a
   field takes the keyboard (`ThemeColor.themeSelection`). A window's field editor is never replaced: SwiftUI's text
   fields bring their own and crash on another. A text field in an alert is a `ThemedTextField`. The keyboard's
