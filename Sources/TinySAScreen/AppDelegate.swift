@@ -2671,8 +2671,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         priority: .low)
     case .traces:
       return ToolbarEntry(
-        label: "Traces", view: { [traces] in traces.makeView() },
-        menuForm: menu("Traces") { [traces] in traces.overflowMenu }, priority: .low)
+        label: "Traces", view: { [traces] in traces!.makeView() },
+        menuForm: menu("Traces") { [traces] in traces!.overflowMenu }, priority: .low)
     case .peaks:
       return ToolbarEntry(label: "Peaks", button: peaksButton, menuForm: menu("Peaks") { Self.peaksMenu() })
     case .clearPeaks:
@@ -2683,7 +2683,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         label: "Peak Sounds", button: peakSoundsButton,
         menuForm: item("Peak Sounds", #selector(togglePeakSounds(_:))))
     case .band:
-      return ToolbarEntry(label: "Band", button: bandButton, menuForm: menu("Band") { [bands] in bands.overflowMenu })
+      return ToolbarEntry(label: "Band", button: bandButton, menuForm: menu("Band") { [bands] in bands!.overflowMenu })
     case .replay:
       return ToolbarEntry(label: "Replay", button: replayButton, menuForm: item("Replay", #selector(toggleReplay(_:))))
     case .record:
