@@ -308,7 +308,7 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 - **Peaks.** Peaks that read the same MHz and dBm, as the screen shows them, get one label, timed from when the signal
   began (`PeakHold.together`). A label goes right above its peak, or else higher with an arrow, shifted, beside or
   below. Arrows start at the middle of a side and never cross or run behind a label, and labels stay put unless they
-  must move (`PeakLabels`). No label covers the tinySA's own words on the graph (a measurement's readouts, the levels
+  must move (`LabelSolver` places them by `PeakLabels`' rules). No label covers the tinySA's own words on the graph (a measurement's readouts, the levels
   at its right edge: `PeakHold.words`), and labels keep a few pixels off the left panel. Test a placement change by replaying real recordings, and require zero faults. The
   labels' edges and arrows are in the theme colour (`ThemeColor`), a little translucent, unless Settings › Peaks ›
   Label color says another (`PeakColor.accent`), and the circles for the side list's rows are always in it, around a peak's top or, with tinySA Markers, around the

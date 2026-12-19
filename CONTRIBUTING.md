@@ -145,7 +145,8 @@ line and its MCP server. The files, by part (`.swift` left out):
   compression warnings), `InputWatch` (the input read off each sweep), `SpurCheck` (Peaks › Check for tinySA
   Spurs), `AttenuationHold` (Attenuation hold).
 - **Peaks** (TinySAKit): `Graph` (the graph, its trace and its labels, read with Vision), `LabelCache`, `PeakHold`,
-  `PeakRule` (which tops get labels), `PeakLabels`, `MarkersWait`, `PeakLog` (the list beside the screen), `PeakTally`
+  `PeakRule` (which tops get labels), `PeakLabels` (the rules labels keep), `LabelSolver` (where they go), `LabelRoom`
+  (their room above the picture), `MarkersWait`, `PeakLog` (the list beside the screen), `PeakTally`
   (a recording's peaks), `LevelHold` and `LevelPeaks` (peaks from levels read with `data 2`), and
   `CustomLabelExample` (the scene Peaks › Custom Labels… pictures). The tinySA's own markers: `RollingHold` (the
   held trace they sit on, let go point by point), `MarkerPlacement` (where the app puts them), `KnownMarkers` (where
