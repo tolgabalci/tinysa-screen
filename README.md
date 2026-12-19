@@ -9,7 +9,7 @@
 
 tinySA Screen lets you view and control your [tinySA](https://tinysa.org) from your Mac.
 
-![tinySA Screen showing six minutes of RFID readers on the 902–928 MHz band at 20 times speed, the peak hold labeling each signal with its time, frequency and level as it comes in](docs/images/hero.gif)
+![tinySA Screen showing ten minutes of RFID readers on the 902–928 MHz band at 20 times speed, the peak hold labeling each signal with its time, frequency and level as it comes in, the labels taking the room above the screen where they crowd](docs/images/hero.gif)
 
 It holds the peaks and labels each one with its frequency, level and time. It replays the last 5 minutes with one
 click, and it makes animated GIFs of the screen.
@@ -117,7 +117,7 @@ ready to save for a spreadsheet.
 | --- | --- |
 | ![Peaks as labels: the time, frequency and level above each burst, with arrows down to the peaks where they crowd](docs/images/peaks-labels.png) | ![Peaks as a box: each peak numbered on the screen, and their times, frequencies and levels in a box over the graph](docs/images/peaks-box.png) |
 
-![The window with its peaks in a box and the side list beside the screen, every peak with its time, frequency and level](docs/images/window-list.jpg)
+![The window with its peaks labeled and the side list beside the screen, every peak with its time, frequency and level](docs/images/window-list.jpg)
 
 Peaks stay for a minute. **View › Hold Peaks For** sets anything from 10 seconds to 24 hours, or until you click
 **Clear Peaks**.
@@ -151,7 +151,7 @@ Hold ⌥ and **Stop** becomes **Stop & Save**, which saves the GIF without the e
 without the editor, and with no recording running it copies the last one. In the editor, ⌘C copies the frame at
 the playhead and ⌥⌘C the GIF.
 
-![A GIF made by tinySA Screen: 11 seconds of an RFID reader at 902–928 MHz, the peaks labeled as they came in, the date and time under the screen](docs/images/gif-915mhz-inventory.gif)
+![A GIF made by tinySA Screen: 11 seconds of RFID readers at 902–928 MHz, the peaks labeled as they came in, the date and time under the screen](docs/images/gif-915mhz-inventory.gif)
 
 Every frame is the tinySA's screen exactly, with the date and time underneath. These 11 seconds take under 1 MB.
 

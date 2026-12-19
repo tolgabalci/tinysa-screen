@@ -340,7 +340,7 @@ Labels… ⌥C, tinySA Markers ⌥M and Side List ⌘B. They're in View › Peak
   failed to lend, this choice is grayed out until it lends the analyzer for a span (asked again a minute later), and
   Peak hold pauses while its markers show.
 
-![tinySA Screen with its peaks in a box and the side list beside the screen, every peak with its time, frequency and level](images/window-list.jpg)
+![tinySA Screen with its peaks labeled and the side list beside the screen, every peak with its time, frequency and level](images/window-list.jpg)
 
 **Clear Peaks**, next to Peaks while the hold is on (⌘⌫), starts it over. It's also the last item in the Peaks menu.
 
