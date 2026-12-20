@@ -13,6 +13,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   the traces show through a little, and the side list has dark words too. With Reduce transparency on, the grey is
   plain. The analyzer's own menus and keypads keep their colours, and so do recordings, GIFs, screenshots and the
   pictures programs get. Dark and Liquid Glass are as they were.
+- The analyzer's picture keeps a margin at its left and right in every look, at least 20 points and the same at both
+  sides. While the side list shows, the one at the right goes up to the list's words. The tinySA's settings at the left
+  were drawn at the window's very edge. Your window stays the size it is. Actual, Double and Triple Size give the
+  picture the size they did, in a window wider by the margins. Recordings, GIFs and screenshots have no margin.
+- The first time the app opens, the picture is at exactly twice the tinySA's size. The title bar took a little of it.
 
 ### Fixed
 

@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   static let repository = URL(string: "https://github.com/tolgabalci/tinysa-screen")!
 
   private let window = MainWindow(
-    contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
+    contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),  // sized as it opens
     styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered,
     defer: false)
   private let view = ScreenView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
@@ -417,6 +417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // showing it doesn't widen the window again.
     listShown = Preferences.sideList
     screenAndList.listShown = listShown
+    view.sides = .window(list: listShown ? peakList.sideRoom : 0)
     updateWindowShape()
     window.collectionBehavior.insert(.fullScreenPrimary)
     window.isReleasedWhenClosed = false
@@ -447,7 +448,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       TitleBarDoubleClick.handledByTitleBar(of: window)
     }
     updateWindowShape()  // the title bar as tall as it is with the toolbar in it
-    if !window.setFrameUsingName("tinySA Screen") { window.center() }
+    if !window.setFrameUsingName("tinySA Screen") {
+      // The first time: the picture at twice the analyzer's size, beside its margins and below the title bar.
+      window.setSizeBelowBar(NSSize(width: 960 + besidePicture, height: 640))
+      window.center()
+    }
     window.setFrameAutosaveName("tinySA Screen")
     // On the screen it was on, which AppKit's own saved frame doesn't always find (`WindowPlace`).
     if !Self.neverShown { WindowPlace.restore(window) }
@@ -1192,8 +1197,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The width the list takes beside the screen: none while it's hidden.
   private var listSpace: CGFloat { listShown ? screenAndList.listWidth : 0 }
 
-  /// The window's smallest: the picture at least 480 points wide and as tall as its shape needs (whatever size a
-  /// feeding program's pictures are), the list beside it while it's shown. Above that, any size (`windowWillResize`).
+  /// The width that isn't the picture's: the room at its sides (`PictureSides`), and the list while it's shown.
+  private var besidePicture: CGFloat { listSpace + view.sides.width }
+
+  /// The window's smallest: at least 480 points for the picture and the room at its sides, and as tall as a picture
+  /// that wide would be (whatever size a feeding program's pictures are), the list beside it while it's shown. Above
+  /// that, any size (`windowWillResize`).
   private func updateWindowShape() {
     let picture = pictureSize
     // Never narrower than the title bar's buttons fit at their narrowest (`toolbarNarrowest`): once they've given all
@@ -1231,9 +1240,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// A frame size dragged to, as it stands.
   static func resized(_ proposed: NSSize) -> NSSize { proposed }
 
-  /// The largest window of the picture's shape (the list's width and the title bar aside) that fits in `visible`.
-  static func exactFit(in visible: NSSize, chrome: NSSize, list: CGFloat, picture: CGSize) -> NSSize {
-    let room = NSSize(width: chrome.width + list, height: chrome.height)
+  /// The largest window of the picture's shape (what's `beside` it and the title bar aside) that fits in `visible`.
+  static func exactFit(in visible: NSSize, chrome: NSSize, beside: CGFloat, picture: CGSize) -> NSSize {
+    let room = NSSize(width: chrome.width + beside, height: chrome.height)
     let fit = min(
       (visible.width - room.width) / max(picture.width, 1), (visible.height - room.height) / max(picture.height, 1))
     return NSSize(width: (picture.width * fit + room.width).rounded(.down), height: (picture.height * fit + room.height).rounded(.down))
@@ -1243,7 +1252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// for, the list beside it while it's shown, its top left kept where it can be; again, the window back as it was.
   func windowWillUseStandardFrame(_ sender: NSWindow, defaultFrame newFrame: NSRect) -> NSRect {
     guard sender === window, let visible = sender.screen?.visibleFrame else { return newFrame }
-    let size = Self.exactFit(in: visible.size, chrome: sender.chrome, list: listSpace, picture: pictureSize)
+    let size = Self.exactFit(in: visible.size, chrome: sender.chrome, beside: besidePicture, picture: pictureSize)
     var frame = NSRect(x: sender.frame.minX, y: sender.frame.maxY - size.height, width: size.width, height: size.height)
     frame.origin.x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
     frame.origin.y = min(max(frame.minY, visible.minY), visible.maxY - frame.height)
@@ -1264,6 +1273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func showList(_ shown: Bool) {
     // Its width follows its text size and its columns' widest values.
     let width = peakList.width
+    view.sides = .window(list: shown ? peakList.sideRoom : 0)
     guard shown != listShown || (shown && width != screenAndList.listWidth) else {
       if screenAndList.listWidth != width { screenAndList.listWidth = width }  // hidden, for when it shows
       return
@@ -2041,7 +2051,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
       startControl(listening: false)
       session(session, show: image)
-      window.setSizeBelowBar(NSSize(width: 960, height: 640))
+      window.setSizeBelowBar(NSSize(width: 960 + besidePicture, height: 640))
       func say(_ text: String) { print("CHECK \(text)") }
       func save(_ name: String) {
         // The window, and any other of the app's showing (a sheet, the span picker), each a picture of its own.
@@ -3172,8 +3182,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case picturePeaks
     /// The gaps between the buttons narrower, all alike (the toolbar would leave some out, and those buttons touch).
     case narrowGaps
-    /// Each button's outline snug around its picture, the pointer's and pen's too: the narrowest windows (Actual
-    /// Size), with the Last recording link too.
+    /// Each button's outline snug around its picture, the pointer's and pen's too: the narrowest windows,
+    /// with the Last recording link too.
     case snugPictures
 
     /// The buttons with words, in the order they show their pictures alone as the room runs out.
@@ -5741,15 +5751,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let bar = window.barOverContent
     var frame = window.frameRect(
       forContentRect: NSRect(
-        origin: .zero, size: CGSize(width: max(picture.width + listSpace, least), height: picture.height + bar)))
+        origin: .zero, size: CGSize(width: max(picture.width + besidePicture, least), height: picture.height + bar)))
     if let visible = window.screen?.visibleFrame, frame.width > visible.width || frame.height > visible.height {
       let chrome = window.chrome
       let fit = min(
-        (visible.width - chrome.width - listSpace) / picture.width, (visible.height - chrome.height) / picture.height)
+        (visible.width - chrome.width - besidePicture) / picture.width, (visible.height - chrome.height) / picture.height)
       picture = CGSize(width: picture.width * fit, height: picture.height * fit)
       frame = window.frameRect(
         forContentRect: NSRect(
-          origin: .zero, size: CGSize(width: picture.width + listSpace, height: picture.height + bar)))
+          origin: .zero, size: CGSize(width: picture.width + besidePicture, height: picture.height + bar)))
     }
     frame.origin = CGPoint(x: window.frame.midX - frame.width / 2, y: window.frame.maxY - frame.height)
     window.setFrame(window.constrainFrameRect(frame, to: window.screen), display: true, animate: true)
@@ -7137,6 +7147,10 @@ final class LastRecordingOpener {
           "\(name) left \(Int(area.minX.rounded())) right \(Int((frame.bounds.maxX - area.maxX).rounded())) "
             + "bottom \(Int(area.minY.rounded()))")
       }
+      // The gap seen at the picture's left and at its right, up to the side list's words while it shows
+      // (`PictureSides`).
+      let right = listShown ? listView.convert(listView.bounds, to: nil).minX + peakList.sideRoom : frame.bounds.maxX
+      lines.append("gap left \(Int(picture.minX.rounded())) right \(Int((right - picture.maxX).rounded()))")
       return lines.joined(separator: "\n") + "\n"
     }
 
@@ -7437,7 +7451,7 @@ final class LastRecordingOpener {
         if let last { close(last, to: widths.last!) }
       }
 
-      say("The title bar from \(widest) points to the narrowest (Actual Size), the window drawn, never shown")
+      say("The title bar from \(widest) points to the narrowest, the window drawn, never shown")
       size(widest)  // laid out once first: until then the pointer's, pen's and Waterfall's buttons measure wider
       fitToolbar()
       _ = laidOut()

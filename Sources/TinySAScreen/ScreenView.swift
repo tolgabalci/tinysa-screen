@@ -63,6 +63,17 @@ final class ScreenView: NSView {
   /// screen's size, clear but for that line, laid over the picture the same way, pixel for pixel.
   private let typed = CALayer()
   private var pictureSize = CGSize(width: 480, height: 320)
+  /// The room kept at the picture's left and right (`PictureSides`): none but in the window.
+  var sides = PictureSides.none {
+    didSet {
+      guard sides != oldValue else { return }
+      for centre in centres { centre.constant = sides.beyond / 2 }
+      needsLayout = true
+      window?.invalidateCursorRects(for: self)
+    }
+  }
+  /// The notes, the replay's title and its badge, over the picture's middle.
+  private var centres: [NSLayoutConstraint] = []
   private let pointer = CALayer()
   private let ink = CALayer()
   private lazy var peaks: PeakOverlay = {
@@ -168,6 +179,7 @@ final class ScreenView: NSView {
     addSubview(noteBox)
     labelToEdge = noteLabel.trailingAnchor.constraint(equalTo: noteBox.trailingAnchor, constant: -14)
     labelToButton = noteLabel.trailingAnchor.constraint(equalTo: adviceButton.leadingAnchor, constant: -12)
+    centres.append(noteBox.centerXAnchor.constraint(equalTo: centerXAnchor))
     NSLayoutConstraint.activate([
       noteLabel.leadingAnchor.constraint(equalTo: noteBox.leadingAnchor, constant: 14),
       labelToEdge,
@@ -177,7 +189,6 @@ final class ScreenView: NSView {
       adviceButton.centerYAnchor.constraint(equalTo: noteBox.centerYAnchor),
       adviceButton.topAnchor.constraint(greaterThanOrEqualTo: noteBox.topAnchor, constant: 5),
       adviceButton.bottomAnchor.constraint(lessThanOrEqualTo: noteBox.bottomAnchor, constant: -5),
-      noteBox.centerXAnchor.constraint(equalTo: centerXAnchor),
       noteBox.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -18),
       noteBox.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -36),
     ])
@@ -197,13 +208,13 @@ final class ScreenView: NSView {
       label.translatesAutoresizingMaskIntoConstraints = false
       box.addSubview(label)
       addSubview(box)
+      centres.append(box.centerXAnchor.constraint(equalTo: centerXAnchor))
       let (across, down) = size > 20 ? (CGFloat(28), CGFloat(14)) : (12, 5)
       NSLayoutConstraint.activate([
         label.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: across),
         label.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -across),
         label.topAnchor.constraint(equalTo: box.topAnchor, constant: down),
         label.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -down),
-        box.centerXAnchor.constraint(equalTo: centerXAnchor),
         box.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -36),
       ])
     }
@@ -212,6 +223,7 @@ final class ScreenView: NSView {
       // Where "Live" comes as it ends, over the waterfall and the frequencies, not the top of the graph and its labels.
       badgeAtTheBottom,
     ])
+    NSLayoutConstraint.activate(centres)
 
     setAccessibilityElement(true)
     setAccessibilityRole(.image)
@@ -902,7 +914,9 @@ final class ScreenView: NSView {
       // The showcase's pictures of each step (TINYSA_SCREEN_SHOWCASE_LABEL_ROOM=2): the room held at that step.
       if let step = Self.roomStepShown { wanted = CGFloat(step) * LabelRoom.step }
     #endif
-    return LabelRoom.place(pictureSize, in: bounds.size, wanted: wanted)
+    let area = sides.area(in: bounds.size)
+    let (rect, scale) = LabelRoom.place(pictureSize, in: area.size, wanted: wanted)
+    return (rect.offsetBy(dx: area.minX, dy: 0), scale)
   }
   #if DEBUG
     static let roomStepShown = ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE_LABEL_ROOM"].flatMap(Int.init)
@@ -920,7 +934,8 @@ final class ScreenView: NSView {
 
   /// The room above the picture at each level of the labels' room, from none, in the screen's pixels.
   private var rooms: [CGFloat] {
-    (0...LabelRoom.steps).map { LabelRoom.above(pictureSize, in: bounds.size, wanted: CGFloat($0) * LabelRoom.step) }
+    let area = sides.area(in: bounds.size).size
+    return (0...LabelRoom.steps).map { LabelRoom.above(pictureSize, in: area, wanted: CGFloat($0) * LabelRoom.step) }
   }
 
   /// The room above the picture each further step of the labels' room would give, the next first, in the screen's
@@ -936,8 +951,9 @@ final class ScreenView: NSView {
   /// where the picture must be scaled down for its room (`LabelRoom.lastResort`). Its room free, the picture centred or
   /// slid down unscaled, it's as any other step.
   private var lastResort: Int? {
-    let scaled = LabelRoom.place(pictureSize, in: bounds.size, wanted: CGFloat(LabelRoom.steps) * LabelRoom.step).scale
-    let fit = LabelRoom.place(pictureSize, in: bounds.size, wanted: 0).scale
+    let area = sides.area(in: bounds.size).size
+    let scaled = LabelRoom.place(pictureSize, in: area, wanted: CGFloat(LabelRoom.steps) * LabelRoom.step).scale
+    let fit = LabelRoom.place(pictureSize, in: area, wanted: 0).scale
     return LabelRoom.lastResort(level: labelRoom.level, scales: Double(scaled) < Double(fit) - 1e-9)
   }
 

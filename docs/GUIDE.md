@@ -43,7 +43,7 @@ graph, a press waits until you let go or move: a click taps the tinySA as you le
 would, and a press held still for half a second is a touch held, as before. On the tinySA's menus, keypads and other
 screens, a drag goes to the tinySA as before (it slides a value in a form, say). With Send Clicks to the tinySA off, a
 drag anywhere on the picture moves the window, and the pointer and the pen keep their own drags. The empty space
-around the picture, above and below it or beside it when the window's shape differs from the picture's, moves the
+around the picture, in the margins beside it and above and below it where the window is taller, moves the
 window with any tool and from the first click too. A click there does nothing. The side list's empty space moves the
 window the same way: below its last row, and in its header around the controls. A click below the rows takes the
 highlight away.
@@ -594,13 +594,14 @@ Waterfall it works over USB with a tinySA Ultra, and not while a program holds t
 › Max Decay does the same.
 
 Dragging an edge or a corner resizes the window as any Mac window: only what you drag changes, so a window docked to a
-side of the screen stays there. The picture fits inside at the largest size that keeps its shape, centred, and the space
-beside it or above and below it moves the window. A double-click on the title bar (or Window › Zoom) makes the window
-the largest of the picture's shape the screen has room for, the side list beside it while it's shown; another puts the
-window back as it was. View › Actual Size, Double Size and Triple Size give the picture that size, the window no
-narrower than its title bar's buttons need. Showing or hiding the side list, or changing its text size, keeps the window where and as
-large as it is: the picture gives the list its room. Only a window too narrow for both grows, from its edge nearer a
-side of the screen.
+side of the screen stays there. The picture fits inside at the largest size that keeps its shape, with a margin of 20
+points or more at its left and right, the same at both sides. While the side list shows, the margin at the right goes up
+to the list's words. The space beside the picture or above and below it moves the window. A double-click on the title
+bar (or Window › Zoom) makes the window the largest of the picture's shape the screen has room for, the side list beside
+it while it's shown; another puts the window back as it was. View › Actual Size, Double Size and Triple Size give the
+picture that size beside its margins, the window no narrower than its title bar's buttons need. Showing or hiding the
+side list, or changing its text size, keeps the window where and as large as it is: the picture gives the list its room.
+Only a window too narrow for both grows, from its edge nearer a side of the screen.
 
 In a narrower window the title bar's buttons give way in steps, as far as each window needs and back as it widens,
 never into a » menu: **Clear Peaks** says **Clear**, **Max Decay** says **Decay**, and the Trace buttons say **T1** to
@@ -610,7 +611,7 @@ trace's menu in it, a dot in the theme colour beside each trace that's shown), a
 narrows from three times as wide as tall to a small one.
 Then buttons show their pictures alone: Decay and Waterfall, then Band, then Replay. The title goes, and the rest show
 their pictures alone one at a time: Reset, Clear, Record, Traces, and Peaks. A button with its picture alone keeps its
-tooltip, and its hover and press. At the narrowest (Actual Size) the gaps between them narrow and every button sits
+tooltip, and its hover and press. At the narrowest the gaps between them narrow and every button sits
 snug around its picture.
 Each button's tooltip starts with its keys and then says what it does, and the menus in the title bar show their keys
 at the right, as the menu bar does.

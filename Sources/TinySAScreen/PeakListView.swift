@@ -837,6 +837,9 @@ final class PeakList: ObservableObject {
     max(columns.width + Self.scrollerRoom, PeakListView.headerWidth(textSize, markers: source == .markers))
   }
 
+  /// The list's room before its words, part of the gap between the picture and them (`PictureSides`).
+  var sideRoom: CGFloat { columns.padding }
+
   /// The room a scroll bar takes beside the rows: none where scroll bars show over what they scroll (a trackpad's),
   /// its width where they're always shown (a mouse's, or System Settings › Appearance).
   static var scrollerRoom: CGFloat {

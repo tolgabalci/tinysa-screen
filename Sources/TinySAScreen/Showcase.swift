@@ -12,8 +12,8 @@
   /// and nothing touches the analyzer or the control socket. TINYSA_SCREEN_SHOWCASE_PEAKS sets how many peaks (9);
   /// for the window, _DISPLAY how they show (labels, box, list or none: the hold off), _TITLE the window's title (as a
   /// release names itself), _NOTE a note over the picture, the window then as while the analyzer is lent ("The tinySA
-  /// is lent to …"; without it, as with a tinySA Ultra on USB), _WIDTH its width in points (960), and _NOGIF leaves the
-  /// app's GIF out; _STILL adds `still.png`, the app's screenshot (⌘S) of the last frame. TINYSA_SCREEN_SHOWCASE_SPAN
+  /// is lent to …"; without it, as with a tinySA Ultra on USB), _WIDTH the picture's width in points (960), and
+  /// _NOGIF leaves the app's GIF out; _STILL adds `still.png`, the app's screenshot (⌘S) of the last frame. TINYSA_SCREEN_SHOWCASE_SPAN
   /// pictures Custom Span (`spanIfAsked`), and TINYSA_SCREEN_SHOWCASE_TOOLBAR checks the title bar at every width
   /// (`AppDelegate.toolbarSweep`). TINYSA_SCREEN_SHOWCASE_EDITOR_SIZE plays the editor at that content size
   /// ("1030x870") instead of its first size on this Mac's screen, TINYSA_SCREEN_SHOWCASE_EDITOR_SIZES pictures the
@@ -268,7 +268,8 @@
       show(first.image)
       let width = Double(environment["TINYSA_SCREEN_SHOWCASE_WIDTH"] ?? "") ?? 960
       let list = sideList ? PeakListView.headerWidth(.small, markers: false) : 0  // the window wider for the list, as the app makes it
-      window.setContentSize(NSSize(width: width + list, height: width * 2 / 3 + window.barOverContent))
+      let sides = PictureSides.window(list: sideList ? PeakList().sideRoom : 0).width  // the picture `width` wide
+      window.setContentSize(NSSize(width: width + list + sides, height: width * 2 / 3 + window.barOverContent))
       // The whole window at one size (TINYSA_SCREEN_SHOWCASE_SIZE=1280x800, the list within it), for pictures that are
       // to match others.
       let size = (environment["TINYSA_SCREEN_SHOWCASE_SIZE"] ?? "").split(separator: "x").compactMap { Double($0) }

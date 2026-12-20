@@ -307,6 +307,13 @@
         XCTAssertEqual(at.taker, "band", "\(name): \(place)")
         XCTAssertTrue(at.moves, "\(name): a drag \(place) doesn't move the window")
       }
+      // The same gap at the picture's left and right, the side list's room before its words counted.
+      let gap = (lines.first { $0.hasPrefix("gap ") } ?? "").split(separator: " ").compactMap { Int($0) }
+      XCTAssertEqual(gap.count, 2, "\(name): no gaps")
+      if gap.count == 2 {
+        XCTAssertEqual(gap[0], gap[1], accuracy: 1, "\(name): the gaps at the picture's sides")
+        XCTAssertGreaterThanOrEqual(gap[0], Int(PictureSides.least), name)
+      }
       // The window's edges: its frame's (or the picture's view, which leaves its band alone), never a drag.
       for place in ["left edge", "bottom edge", "right edge"] {
         let at = try press(place)

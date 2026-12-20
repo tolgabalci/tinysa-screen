@@ -102,9 +102,9 @@ final class ReplayPeaksTests: XCTestCase {
   func testZoomIsTheLargestExactFit() {
     let chrome = NSSize(width: 0, height: 52)
     let picture = CGSize(width: 480, height: 320)
-    let wide = AppDelegate.exactFit(in: NSSize(width: 3440, height: 1410), chrome: chrome, list: 0, picture: picture)
+    let wide = AppDelegate.exactFit(in: NSSize(width: 3440, height: 1410), chrome: chrome, beside: 0, picture: picture)
     XCTAssertEqual(wide, NSSize(width: 2037, height: 1410), "as tall as the screen")
-    let narrow = AppDelegate.exactFit(in: NSSize(width: 1512, height: 944), chrome: chrome, list: 345, picture: picture)
+    let narrow = AppDelegate.exactFit(in: NSSize(width: 1512, height: 944), chrome: chrome, beside: 345, picture: picture)
     XCTAssertEqual(narrow.width, 1512, accuracy: 1, "as wide as the screen, the list beside")
     XCTAssertEqual(narrow.height, ((1512.0 - 345) * 320 / 480 + 52).rounded(.down), accuracy: 1)
   }

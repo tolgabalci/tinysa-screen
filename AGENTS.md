@@ -302,6 +302,13 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   step before any button loses its words (`ToolbarFit.linkWide`), and in Liquid Glass smaller again from the step
   where its words GIF used to come (`ToolbarFit.linkShort`), since a segment is wider than those words were. Check a change
   with the width sweep (`TINYSA_SCREEN_SHOWCASE_TOOLBAR`) in both looks: it must say "All passed."
+- **The same margin at the picture's left and right.** In the window, in every look, the picture has the same gap at both
+  sides, 20 points at least (`PictureSides`, `ScreenView.sides`). With the side list shown, the right one goes up to the
+  list's words, its own room before them counted (`PeakList.sideRoom`), and room to spare goes half to each side. What
+  needs the picture's place takes it from `ScreenView.pictureRect`, and a window size worked out from the picture's adds
+  `AppDelegate.besidePicture`. The window's narrowest counts the margins, so in the app's own look the picture is 440
+  points wide in its 480, 450 to 453 beside the side list. Recordings, GIFs, screenshots and programs' pictures have no
+  margin. `PictureSidesTests` checks it, and `BothLooksTests` in both looks.
 - **Room for buttons.** The app's own look keeps every step to a narrower window than the look up to 1.7 did, and
   goes down to 480 points. Liquid Glass needs more room for the same step, since the system's segments are wider: its
   narrowest window is 676 points, 711 with Last recording, as thirteen of the system's 36-point segments don't fit in
