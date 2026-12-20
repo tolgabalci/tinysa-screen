@@ -911,7 +911,9 @@ seconds a band takes, as any program can, and the program carries on at the new 
     fill under the pointer.
   - **Auto** is that look following the Mac's appearance (System Settings › Appearance) as it changes.
 
-  While the window is light, the peak labels and the Box are black words on white.
+  While the window is light, the analyzer's picture has dark words and traces on a very light grey, with a light blue
+  waterfall. Trace 1 is gold there instead of yellow, and the peak labels and the Box are black words on white. The
+  analyzer's menus and keypads keep their own colours, and so do recordings, GIFs and screenshots.
 
   Dark, Light and Auto change at once. A change to or from Liquid Glass takes a restart, which tinySA Screen offers
   then. It says so first if a recording is running, since the restart stops and saves it. On macOS 13 to 15 there's
@@ -925,10 +927,10 @@ seconds a band takes, as any program can, and the program carries on at the new 
   › Peaks, shown here too.
 
 In either look, what's behind the window shows through it, blurred, while the window is in front: through the title
-bar, the side list and the black of the analyzer's picture. The traces, the grid, the words and the waterfall stay
-opaque and sharp. With **Reduce transparency** on in the Mac's Accessibility settings, the window is a plain grey
-instead. Recordings, GIFs and screenshots never change with the look: they keep the analyzer's own picture, black
-and all.
+bar, the side list and the background of the analyzer's picture, less of it while the window is light. The traces, the
+grid, the words and the waterfall stay opaque and sharp. With **Reduce transparency** on in the Mac's Accessibility
+settings, the window is a plain grey instead. Recordings, GIFs and screenshots never change with the look: they keep
+the analyzer's own picture, black and all.
 
 ## Presenting
 

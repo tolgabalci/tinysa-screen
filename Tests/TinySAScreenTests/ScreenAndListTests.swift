@@ -71,7 +71,9 @@ final class ScreenAndListTests: XCTestCase {
     let below = NSRect(x: 0, y: 0, width: 900, height: 600)
     XCTAssertEqual(content.sheet.frame, below)
     XCTAssertEqual(content.wash.frame, below)
-    XCTAssertEqual(content.wash.layer?.backgroundColor?.alpha ?? 0, Frost.wash(lighter: content.lighter), accuracy: 0.001)
+    let washed = Frost.wash(
+      light: !Look.isDark(content.effectiveAppearance), reducesTransparency: Frost.reducesTransparency())
+    XCTAssertEqual(content.wash.layer?.backgroundColor, washed.cgColor)
     func place(_ view: NSView) throws -> Int { try XCTUnwrap(content.subviews.firstIndex { $0 === view }) }
     XCTAssertLessThan(try place(content.sheet), try place(content.wash), "the wash over the sheet")
     XCTAssertLessThan(try place(content.wash), try place(screen), "the picture over both")
@@ -84,7 +86,7 @@ final class ScreenAndListTests: XCTestCase {
     XCTAssertEqual(frosts().count, 2, "no sheet of the list's own: it's on the picture's")
     XCTAssertEqual(content.sheet.frame, below)
     XCTAssertLessThan(try place(content.wash), try place(list))
-    XCTAssertEqual(list.appearance?.name, .darkAqua, "dark whatever the window's look, as the picture is")
+    XCTAssertNil(list.appearance, "dark or light as the window is")
     XCTAssertEqual(window.frame, frame, "the list shown, the window's frame as it was")
     content.listShown = false
     content.layoutSubtreeIfNeeded()

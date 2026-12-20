@@ -38,7 +38,7 @@ AREAS=(
   "leaving-replay;TinySAScreenTests.LeavingLinesReplayTests;Sources/TinySAScreen/(PeakOverlay|PeakSounds)\.swift;Sources/TinySAKit/(PeakSoundQueue|LabelWash)\.swift;Tests/TinySAScreenTests/LeavingLinesReplayTests\.swift"
   "label-churn;TinySAScreenTests.LabelChurnReplayTests;Sources/TinySAKit/(PeakLabels|LabelSolver|LabelRoom)\.swift;Sources/TinySAScreen/(PeakOverlay|LabelFlight)\.swift;Tests/TinySAScreenTests/LabelChurnReplayTests\.swift"
   "gif-room;TinySAScreenTests.GIFRoomReplayTests;Sources/TinySAKit/(GIF/GIF|GIF/PeakPicture|LabelRoom)\.swift;Tests/TinySAScreenTests/GIFRoomReplayTests\.swift"
-  "label-states;TinySAScreenTests.LabelStatesPictureTests;TinySAScreenTests.LabelsComeLateTests;Sources/TinySAScreen/(PeakOverlay|ScreenView|LabelFlight)\.swift;Tests/TinySAScreenTests/(LabelStatesPictureTests|LabelsComeLateTests)\.swift"
+  "label-states;TinySAScreenTests.LabelStatesPictureTests;TinySAScreenTests.LabelsComeLateTests;Sources/TinySAScreen/(PeakOverlay|ScreenView|LabelFlight|LabelLook|LightPicture)\.swift;Tests/TinySAScreenTests/(LabelStatesPictureTests|LabelsComeLateTests)\.swift"
   "settings;TinySAScreenTests.SettingsThemeColorTests;Sources/TinySAScreen/(SettingsView|ThemeColor|Look)\.swift;Tests/TinySAScreenTests/SettingsThemeColorTests\.swift"
   "bands;TinySAKitTests.BandsTests;Tests/TinySAKitTests/BandsTests\.swift"
   "input;TinySAKitTests.InputStandInTests;Sources/TinySAKit/(InputLevel|InputWatch|SpurCheck|AttenuationHold)\.swift;scripts/standin-analyzer\.py;Tests/TinySAKitTests/InputStandInTests\.swift"

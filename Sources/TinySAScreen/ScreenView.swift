@@ -505,8 +505,7 @@ final class ScreenView: NSView {
     // In the view's own appearance, so the Mac's accent colour (the rings', and the labels' unless another is chosen)
     // is the one the window shows.
     effectiveAppearance.performAsCurrentDrawingAppearance {
-      // Black words on white in the app's own look while the window is light.
-      peaks.look = LabelLook.of(effectiveAppearance, blackIsClear: blackIsClear, glass: ToolbarLook.glass)
+      peaks.look = look  // black words on white in the app's own look while the window is light
       peaks.show(
         peakState, in: rect, scale: scale, contentsScale: window?.backingScaleFactor ?? 2,
         across: across < width ? across : nil)
@@ -543,8 +542,14 @@ final class ScreenView: NSView {
     }
   }
 
+  /// How the picture and what's drawn on it look: dark, or light in the app's own look while the window is light.
+  private var look: LabelLook { .of(effectiveAppearance, blackIsClear: blackIsClear, glass: ToolbarLook.glass) }
+  /// Whether the picture shown was drawn in light colours (`LightPicture`).
+  private var shownLight = false
+
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
+    if let shown, look.light != shownLight { show(shown) }  // a paused picture too
     drawPeaks()
   }
 
@@ -573,7 +578,8 @@ final class ScreenView: NSView {
 
   /// The picture's black is clear, and so are the bands beside the picture, so the frost the view lies on shows
   /// through (`ScreenAndInspector`, `ScreenAndList`). The traces, the grid, the text and the waterfall stay as they
-  /// are. Off, the picture is opaque on black. Recordings, GIFs and screenshots take the analyzer's own pictures.
+  /// are, or take light colours while the window is light (`LightPicture`). Off, the picture is opaque on black.
+  /// Recordings, GIFs and screenshots take the analyzer's own pictures.
   var blackIsClear = false {
     didSet {
       guard blackIsClear != oldValue else { return }
@@ -675,10 +681,14 @@ final class ScreenView: NSView {
     guard !drawingPaused else { return }  // the latest kept, shown as the window is seen again
     let clear = blackIsClear
     let floor = blackFloor
+    let light = look.light
+    shownLight = light
     shownCount += 1
     let count = shownCount
     // The window's colour space, which Core Animation matches the picture to as it shows it.
-    let space = window?.colorSpace?.cgColorSpace ?? window?.screen?.colorSpace?.cgColorSpace
+    let space =
+      window?.colorSpace?.cgColorSpace ?? window?.screen?.colorSpace?.cgColorSpace
+      ?? (light ? CGColorSpace(name: CGColorSpace.sRGB) : nil)
     func set(_ contents: CGImage?) {
       onScreenCount = count
       CATransaction.begin()
@@ -695,11 +705,13 @@ final class ScreenView: NSView {
     // already. Up to 1.7 one was dropped when a newer one had been asked for, so a steady stream of pictures could hold
     // the window on an old one. One that isn't (the showcase's, the tests'): at once, so it's there when it's pictured.
     guard window?.isVisible == true else {
-      set(Self.converting.sync { converter.picture(image, in: space, clear: clear, floor: floor) } ?? fallback(image))
+      set(
+        Self.converting.sync { converter.picture(image, in: space, clear: clear, floor: floor, light: light) }
+          ?? fallback(image))
       return
     }
     Self.converting.async { [weak self] in
-      let ready = converter.picture(image, in: space, clear: clear, floor: floor)
+      let ready = converter.picture(image, in: space, clear: clear, floor: floor, light: light)
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
           guard let self, count > self.onScreenCount else { return }
@@ -709,8 +721,11 @@ final class ScreenView: NSView {
     }
   }
 
-  /// The picture as before, for one `WindowPicture` can't make ready: Core Animation matches its colours.
-  private func fallback(_ image: CGImage) -> CGImage { blackIsClear ? clearingBlack(image) ?? image : image }
+  /// The picture as before, for one `WindowPicture` can't make ready: Core Animation matches its colours. In the light
+  /// look on its own black, since its colours are made for that.
+  private func fallback(_ image: CGImage) -> CGImage {
+    blackIsClear && !look.light ? clearingBlack(image) ?? image : image
+  }
 
   /// The pictures made ready for the window (`WindowPicture`), one after another, off the main thread.
   private static let converting = DispatchQueue(label: "io.github.tolgabalci.tinysa-screen.window-picture", qos: .userInteractive)
@@ -1158,7 +1173,7 @@ final class ScreenView: NSView {
     stroke.lineWidth = 3.5
     stroke.lineCap = .round
     stroke.lineJoin = .round
-    stroke.shadowColor = NSColor.black.cgColor
+    stroke.shadowColor = look.halo.cgColor
     stroke.shadowOpacity = 0.7
     stroke.shadowRadius = 1.5
     stroke.shadowOffset = .zero
@@ -1488,7 +1503,7 @@ final class ScreenView: NSView {
     touching = p
     longPressing = long
     pressedAt = Date()
-    if tapEcho { ripple(at: point, radius: 14, color: .white, width: 2) }
+    if tapEcho { ripple(at: point, radius: 14, color: look.words, width: 2) }
     onTap?(p.x, p.y, false)
   }
 

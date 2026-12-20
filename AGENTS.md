@@ -133,7 +133,7 @@ put a window on the screen and never open a USB port. A feature or a bug is chec
   `TINYSA_SCREEN_SHOWCASE_PAUSED` shows the
   peaks as paused, `TINYSA_SCREEN_SHOWCASE_WASH=0.8` draws every label as new that many seconds ago, its wash then, `TINYSA_SCREEN_SHOWCASE_LABEL_ROOM=2` holds the labels' room above the picture at that step (`LabelRoom`), `TINYSA_SCREEN_SHOWCASE_MARKERS=3` rings the first three of the tinySA's markers a picture shows, `TINYSA_SCREEN_SHOWCASE_HIGHLIGHT=3,4` highlights the side list's first three rows with the pointer
   over the fifth, their peaks circled, and `TINYSA_SCREEN_SHOWCASE_LOOK=light` draws the window in the light
-  appearance.
+  appearance, with `TINYSA_SCREEN_SHOWCASE_REDUCE_TRANSPARENCY=1` as with the Mac's Reduce transparency on.
 - To look at the frost or the glass, `TINYSA_SCREEN_SHOWCASE_ON_SCREEN=<seconds>` puts the showcase's window on the
   screen for that long after its frames (closing it ends the run), at `TINYSA_SCREEN_SHOWCASE_ORIGIN=x,y` if given.
   A theme colour or glass level for that run alone goes in the binary's own
@@ -257,11 +257,12 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   points wider and adds a second chevron to a submenu's row. The menu bar's menus stay the Mac's. Stay away from glass styles there.
 - **Its frost.** In the app's own look the whole window is on the Mac's sidebar material (`Frost`, in
   `ScreenAndList`), which shows what's behind the window while the window is in front: one sheet behind the toolbar,
-  and one under the picture and the side list with a wash of black over it, the two on one surface with no line
-  between them. The wash is 45%. In the light appearance it's 55% and the list's ink is stronger, its rows at medium
-  weight, white for a held peak and white at 65% for one that's gone (`Frost.lighter`, `SideListLook.ownLighter`), unless the Mac reduces transparency. The picture's black, and what's nearly black, is drawn clear (`ScreenView.blackIsClear`), and its
-  traces, grid, words and waterfall stay opaque. The list wears the dark look whatever the window's. The window's
-  content runs under its title bar (`.fullSizeContentView`), so the window's sizes count the bar: use
+  and one under the picture and the side list with a wash over it (`Frost.wash`), the two on one surface with no line
+  between them. The wash is black at 45%. In the light appearance it's a very light grey at 85%, so the sheet is 237 of
+  255 as pictured and never over 241, whatever is behind the window: the light material can come out near white, and the
+  white labels need the sheet darker than they are. With Reduce transparency on, the light sheet is that 237, plain
+  (`Frost.lightSheet`). The picture's black, and what's nearly black, is drawn clear (`ScreenView.blackIsClear`), and its
+  traces, grid, words and waterfall stay opaque. The list is dark or light as the window is. The window's content runs under its title bar (`.fullSizeContentView`), so the window's sizes count the bar: use
   `NSWindow.barOverContent`, `chrome` or `setSizeBelowBar`, and pin a view below the bar with the content view's
   `safeAreaLayoutGuide`. Showing or hiding the side list leaves the window's frame alone.
 - **In Liquid Glass the system draws the glass.** The toolbar's buttons are segments of the system's segmented
@@ -353,12 +354,20 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   translucent, unless Settings › Peaks › Label color says another (`PeakColor.accent`), and the circles for the side
   list's rows are always in it, around a peak's top or, with tinySA Markers, around the marker's point as the tinySA
   draws it (`MarkerSpots`). A recording keeps the colour of when it was made.
+- **A light picture in the light look.** In the app's own look, while the window is light, the window shows the
+  analyzer's picture in light colours: every colour, and the waterfall's own scale, is in `LightPicture`, and
+  `ScreenParts` tells the waterfall, a menu's buttons, a keypad and a form from the graph. `WindowPicture` draws it off
+  the main thread from its table, each colour worked out once. Menus, keypads and forms keep the analyzer's colours,
+  their black words opaque. Words and traces stand at least 3 to 1 against the sheet (`LightPictureTests`). The dots on
+  the Trace buttons and the held line take the same colours (`LightPicture.traces`, `LabelLook.line`). It's the window's
+  drawing alone: peaks, labels, recordings and what programs get come from the analyzer's own picture, never from this
+  one. Dark and Liquid Glass don't change with it, pixel for pixel.
 - **Light labels in the light look.** In the app's own look, while the window is light, the labels and the Box are black
   words on white (`LabelLook`). Every colour that differs is a value there, the sheet their edges are judged against
   too, and the view gives the overlay the look before each drawing, so the next one after a change of theme has it, a
   wash or a fade going on from where it was. Only their colours differ: never a label's size, place or state. Words
   stand at least 4.5 to 1 on the background at every step of the wash and in every theme colour, and an edge or an
-  arrow 3 to 1 against the light sheet, white or a very light grey, where the edge alone gives a white label its shape
+  arrow 3 to 1 against the light sheet, a very light grey, where the edge alone gives a white label its shape
   (`LabelLookTests`). Dark and Liquid Glass have the dark labels, and so do recordings, GIFs and screenshots, which lie
   on the analyzer's black.
   `scripts/scenarios.sh label-states` pictures every state in three theme colours.

@@ -67,7 +67,8 @@ final class TraceController: NSObject, NSMenuDelegate {
     didSet { if decayAsked != oldValue { updateDecay() } }
   }
 
-  /// The traces' colours, as the analyzer draws them: yellow, green, magenta, red.
+  /// The traces' colours, as the analyzer draws them: yellow, green, magenta, red. Their dots in a light window have
+  /// the colours its picture has them in (`LightPicture.traces`).
   static let colours: [NSColor] = [(255, 255, 0), (64, 255, 64), (255, 0, 255), (255, 64, 64)].map {
     NSColor(srgbRed: CGFloat($0.0) / 255, green: CGFloat($0.1) / 255, blue: CGFloat($0.2) / 255, alpha: 1)
   }
@@ -654,20 +655,22 @@ final class TraceController: NSObject, NSMenuDelegate {
     return symbol
   }()
 
-  /// A dot in the trace's colour, a thin rim around it so the yellow shows on a light title bar; fainter while the
-  /// trace is off.
-  private static func glyph(_ n: Int, on: Bool) -> NSImage {
+  /// A dot in the trace's colour as the window's picture has it, light or dark, with a thin rim around
+  /// it, a white one in a light window, so it shows on a button that's on; fainter while the trace is off. AppKit draws
+  /// it again as the window's appearance changes.
+  static func glyph(_ n: Int, on: Bool) -> NSImage {
     if ToolbarLook.glass { return glassGlyph(n, on: on) }
     let key = n * 2 + (on ? 1 : 0)
     if let image = glyphs[key] { return image }
-    let colour = colours[n - 1]
     let image = NSImage(size: NSSize(width: 12, height: 20), flipped: false) { _ in
+      let light = !Look.isDark(NSAppearance.currentDrawing())
+      let colour = light ? LightPicture.nsColor(LightPicture.traces[n - 1]) : colours[n - 1]
       let alpha: CGFloat = on ? 1 : 0.3
       let dot = NSBezierPath(ovalIn: NSRect(x: 1.25, y: 5.25, width: 9.5, height: 9.5))
       colour.withAlphaComponent(alpha).setFill()
       dot.fill()
-      NSColor(white: 0, alpha: 0.3 * alpha).setStroke()
-      dot.lineWidth = 0.5
+      NSColor(white: light ? 1 : 0, alpha: (light ? 0.9 : 0.3) * alpha).setStroke()
+      dot.lineWidth = light ? 1 : 0.5
       dot.stroke()
       return true
     }

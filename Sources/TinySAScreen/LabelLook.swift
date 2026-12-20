@@ -31,10 +31,18 @@ struct LabelLook: Equatable {
   /// Their wash is stronger, since a tint over white is paler than over black: at 85% a new label stands as far from the
   /// rest as it does in the dark look in most of the theme colours, and black words still have 4.5 to 1 on each of them
   /// (4.6 on Purple, the least).
-  /// The sheet is the darkest a light sheet is, a very light grey: what stands against it stands against white too.
+  /// What stands against the sheet, a very light grey (`Frost.lightSheet`), stands against white too.
   static let light = LabelLook(
     light: true, words: .black, fill: .white, fillOpacity: 0.9, washStrength: 0.85,
-    sheet: NSColor(srgbRed: 237 / 255, green: 237 / 255, blue: 237 / 255, alpha: 1), halo: .white)
+    sheet: Frost.lightSheet, halo: .white)
+
+  /// The held line and its tags in `color`: as chosen on black, and in the light look as a trace of that colour is
+  /// there (`LightPicture`).
+  func line(_ color: NSColor) -> NSColor { light ? LightPicture.ink(color) : color }
+
+  /// The circle around a side list row's peak in `color`: as it is, or where it would be too pale on the light sheet,
+  /// darker, as a label's edge is.
+  func ring(_ color: NSColor) -> NSColor { light ? mark(color).color : color }
 
   /// The window's: light only where the picture's black is clear over the app's own frosted sheet and the window is
   /// light. Liquid Glass's window is always dark, and a picture that keeps its black has the dark labels.

@@ -7,10 +7,7 @@ import SwiftUI
 @MainActor
 struct SideListLook {
   /// The look the app has.
-  static var current: SideListLook { ToolbarLook.glass ? glass : lighterWindow ? ownLighter : own }
-
-  /// The app's own look in its lighter form (`Frost.lighter`), as the list's model has it (`PeakList.lighterWindow`).
-  static var lighterWindow = false
+  static var current: SideListLook { ToolbarLook.glass ? glass : own }
 
   // MARK: Words
 
@@ -21,8 +18,6 @@ struct SideListLook {
   /// The column heads' weight, and the ink of one the list isn't sorted by.
   var headWeight: Font.Weight
   var headInk: Color
-  /// The rows' words at medium weight, or regular.
-  var rowsMedium = false
   /// A row's words: highlighted by a drag, lit for the moment after a copy, or showing a peak still held.
   var rowInk: (_ highlighted: Bool, _ flashing: Bool, _ held: Bool) -> Color
 
@@ -71,8 +66,8 @@ struct SideListLook {
   /// The system's symbols, or the app's own line icons (`LineIcon`).
   var systemSymbols: Bool
 
-  /// The app's own look (`Look`): its greys and inks, no fill on a control at rest, line icons, the accent for a
-  /// highlighted row.
+  /// The app's own look (`Look`), dark or light as the window is: its greys and inks, no fill on a control at rest, line
+  /// icons, the accent for a highlighted row.
   static let own = SideListLook(
     text: Color(nsColor: Look.text), secondary: Color(nsColor: Look.secondary), titleWeight: .semibold,
     headWeight: .medium, headInk: Color(nsColor: Look.secondary),
@@ -94,24 +89,6 @@ struct SideListLook {
     },
     rowInset: 4, rowCorner: 6, systemSymbols: false)
 
-  /// The app's own look in the light appearance, where the sheet under the list is lighter and shows more of what's
-  /// behind the window: the same list with stronger ink. A row's words are at medium weight, white for a peak still
-  /// held and white at 65% for one that's gone (`goneRowInk`), and the column heads white at 85%. The rest is `own`.
-  static let ownLighter: SideListLook = {
-    var look = own
-    look.rowInk = { highlighted, flashing, held in
-      highlighted && !flashing
-        ? (held ? Color(nsColor: Look.onSelection) : Color(nsColor: Look.onSelection).opacity(goneOnAccent))
-        : held ? .white : Color.white.opacity(goneRowInk)
-    }
-    look.rowsMedium = true
-    look.headInk = Color.white.opacity(0.85)
-    return look
-  }()
-
-  /// How much of white the words of a row whose peak is gone are in `ownLighter`: plainly dimmer than a held row's,
-  /// and still 3 to 1 against the sheet's 55% wash over the lightest material (3.0 over white itself).
-  nonisolated static let goneRowInk = 0.65
   /// How much of its ink a highlighted row whose peak is gone keeps: dimmer than a held one's on the highlight too,
   /// so a gone row looks gone whether it's highlighted or not (1.8.0: highlighted, it looked held).
   nonisolated static let goneOnAccent = 0.6

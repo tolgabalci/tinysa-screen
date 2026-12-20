@@ -150,13 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if ToolbarLook.glass {
       return ScreenAndInspector(screen: view, list: listView, listWidth: peakList.width, forPictures: Self.pictured)
     }
-    let content = ScreenAndList(screen: view, list: listView, listWidth: peakList.width)
-    // The lighter form of the look, as the window's appearance changes: the list's ink follows, and its width.
-    content.onLighter = { [weak self] lighter in self?.peakList.lighterWindow = lighter }
-    DispatchQueue.main.async { [weak self, weak content] in
-      if let content { self?.peakList.lighterWindow = content.lighter }
-    }
-    return content
+    return ScreenAndList(screen: view, list: listView, listWidth: peakList.width)
   }()
   private var listShown = false
   /// The side list's columns as they widen for a wider value, for the list to take the room from the picture.

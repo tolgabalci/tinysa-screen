@@ -241,6 +241,11 @@
       try? FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
       // Dark as the README's pictures have it, whatever the Mac's is, unless told.
       if let look = lookAsked { NSApp.appearance = NSAppearance(named: look) }
+      // As with the Mac's Reduce transparency on, whatever the Mac has (TINYSA_SCREEN_SHOWCASE_REDUCE_TRANSPARENCY=1).
+      if environment["TINYSA_SCREEN_SHOWCASE_REDUCE_TRANSPARENCY"] != nil {
+        Frost.reducesTransparency = { true }
+        (window.contentView as? ScreenAndList)?.updateWash()
+      }
       let defaults = Preferences.defaults
       // "list": Labels with the Side List, as Peaks › List was up to 1.7.
       let asked = environment["TINYSA_SCREEN_SHOWCASE_DISPLAY"] ?? "labels"

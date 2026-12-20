@@ -347,15 +347,6 @@ final class PeakList: ObservableObject {
   @Published var textSize = Preferences.sideListTextSize {
     didSet { if textSize != oldValue { fitColumns(afresh: true) } }
   }
-  /// The app's own look in its lighter form (`Frost.lighter`), as the window's content says: the list's ink is
-  /// stronger and its rows heavier (`SideListLook.ownLighter`), so its columns are measured again.
-  @Published var lighterWindow = false {
-    didSet {
-      guard lighterWindow != oldValue else { return }
-      SideListLook.lighterWindow = lighterWindow
-      fitColumns(afresh: true)
-    }
-  }
   /// The row the pointer is over, for its peak to be ringed on the screen; nil when it's over none.
   var onHover: (PeakLog.Entry?) -> Void = { _ in }
   /// Save: the list as a CSV file.
@@ -830,7 +821,7 @@ final class PeakList: ObservableObject {
     guard all || !numbers.isEmpty else { return }
     let needed = SideListColumns.measure(
       scale: textSize.scale, numbered: numbered, hours24: hours24, unit: shown.unit,
-      medium: SideListLook.current.rowsMedium, numbers: numbers, lasted: lasted, frequencies: frequencies,
+      numbers: numbers, lasted: lasted, frequencies: frequencies,
       levels: levels)
     let next = afresh || !columns.sameKind(as: needed) ? needed : columns.widened(to: needed)
     if next != columns { columns = next }
@@ -1231,7 +1222,7 @@ struct PeakListView: View {
     RowKey.Context(
       hours24: list.hours24, numbered: list.numbered, columns: list.columns, width: list.width, unit: list.shown.unit,
       sweepTime: list.shown.sweepTime, inputEstimated: list.inputEstimated, inputGainUnknown: list.inputGainUnknown,
-      markers: list.source == .markers, glass: ToolbarLook.glass, lighter: list.lighterWindow,
+      markers: list.source == .markers, glass: ToolbarLook.glass,
       theme: ThemeColor.color, labelColor: Preferences.peakLabelColor.color,
       contrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
   }
@@ -1446,7 +1437,7 @@ struct PeakListView: View {
     var afterFits = false
     var lighter = lighter
     func measured(_ text: String) -> CGFloat {
-      SideListColumns.rowWidth(text, scale: s, medium: look.rowsMedium).rounded(.up)
+      SideListColumns.rowWidth(text, scale: s).rounded(.up)
     }
     if units, let after = lighter[2], !heads {
       let spareTime = max(0, columns.widths[1] - measured(texts[1] + (lighter[1] ?? "")))
@@ -1594,7 +1585,7 @@ struct PeakListView: View {
       ["\(entry.number)", time, PeakList.frequencyText(entry), list.levelText(entry)],
       byHand: entry.byHand, lighter: lighter, units: true,
       helps: helps, inks: warning.map { [3: Self.warningInk($0)] } ?? [:], struck: made)
-      .font(.system(size: 14 * s, weight: look.rowsMedium ? .medium : .regular).monospacedDigit())
+      .font(.system(size: 14 * s).monospacedDigit())
       .foregroundStyle(quiet ? ink.opacity(look.unlabelledInk) : ink)
       .padding(.vertical, 3 * s)
       .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: rowHeight, alignment: .leading)
@@ -1620,9 +1611,11 @@ struct PeakListView: View {
       .accessibilityAction(named: "Save Rows as CSV") { [id = entry.id] in saveRows(from: id) }
   }
 
-  /// A warning's colour in the level column: orange near compression, red compressing or over the limit.
+  /// A warning's colour in the level column: orange near compression, red compressing or over the limit. Darker on the
+  /// light look's sheet, until its words read there.
   static func warningInk(_ warning: InputWarning) -> Color {
-    Color(nsColor: warning == .near ? .systemOrange : .systemRed)
+    let color = warning == .near ? NSColor.systemOrange : .systemRed
+    return Color(nsColor: Look.color(light: Look.legible(color, on: Frost.lightSheet, ratio: 4.5), dark: color))
   }
 
   /// Highlighted by a drag, or just copied: filled, its words in the full ink.
@@ -2148,7 +2141,6 @@ struct RowKey: Equatable {
     var inputGainUnknown: Bool
     var markers: Bool
     var glass: Bool
-    var lighter: Bool
     var theme: NSColor
     var labelColor: NSColor
     var contrast: Bool
@@ -2504,8 +2496,6 @@ struct SideListColumns: Equatable {
   var numbered: Bool
   var hours24: Bool
   var unit: String
-  /// The rows' words at medium weight (`SideListLook.rowsMedium`): a little wider.
-  var medium = false
   /// The typical widths, and the widths now (as wide at least): the number's, the time's, the frequency's and the
   /// level's.
   var typical: [CGFloat]
@@ -2532,7 +2522,6 @@ struct SideListColumns: Equatable {
   /// The same text size, numbers, clock and unit: one can widen the other.
   func sameKind(as other: Self) -> Bool {
     scale == other.scale && numbered == other.numbered && hours24 == other.hours24 && unit == other.unit
-      && medium == other.medium
   }
 
   /// Each column as wide as the wider of the two.
@@ -2543,9 +2532,9 @@ struct SideListColumns: Equatable {
   }
 
   /// The rows' font and the column names', as the list draws them. Kept, as every row's redraw asks for them.
-  static func rowFont(_ scale: CGFloat, medium: Bool = false) -> NSFont {
-    Measures.shared.font("row \(scale) \(medium)") {
-      .monospacedDigitSystemFont(ofSize: 14 * scale, weight: medium ? .medium : .regular)
+  static func rowFont(_ scale: CGFloat) -> NSFont {
+    Measures.shared.font("row \(scale)") {
+      .monospacedDigitSystemFont(ofSize: 14 * scale, weight: .regular)
     }
   }
   static func headFont(_ scale: CGFloat) -> NSFont {
@@ -2554,9 +2543,9 @@ struct SideListColumns: Equatable {
 
   /// How wide `text` is in the rows' font: kept for each shape of text, its digits all as wide (`rowFont`'s are),
   /// so "12:05:31 PM" is measured once for every time of day of its shape.
-  static func rowWidth(_ text: String, scale: CGFloat, medium: Bool = false) -> CGFloat {
+  static func rowWidth(_ text: String, scale: CGFloat) -> CGFloat {
     let shape = String(text.map { $0.isNumber ? "0" : $0 })
-    return Measures.shared.width("row \(scale) \(medium) " + shape) { Self.text(rowFont(scale, medium: medium), shape) }
+    return Measures.shared.width("row \(scale) " + shape) { Self.text(rowFont(scale), shape) }
   }
 
   /// The fonts and widths kept, from any thread.
@@ -2596,14 +2585,14 @@ struct SideListColumns: Equatable {
 
   /// `lasted`: how long the rows' signals lasted, where they did ("+ 2 secs"), after their times.
   static func measure(
-    scale: CGFloat, numbered: Bool, hours24: Bool, unit: String, medium: Bool = false, numbers: [String],
-    lasted: [String], frequencies: [String], levels: [String]
+    scale: CGFloat, numbered: Bool, hours24: Bool, unit: String, numbers: [String], lasted: [String],
+    frequencies: [String], levels: [String]
   ) -> Self {
     let head = headFont(scale)
     func widest(_ texts: [String]) -> CGFloat {
       // Digits are all as wide, so a text's shape (its digits as 0s) stands for every text of that shape.
       let shapes = Set(texts.map { String($0.map { $0.isNumber ? "0" : $0 }) })
-      return shapes.map { rowWidth($0, scale: scale, medium: medium) }.max() ?? 0
+      return shapes.map { rowWidth($0, scale: scale) }.max() ?? 0
     }
     let names = names(unit: unit)
     let typicalTexts = [
@@ -2617,7 +2606,7 @@ struct SideListColumns: Equatable {
     // A time and how long it lasted never widen it: it's sized for the longest, "+ 299 secs".
     let values = [numbers, [], frequencies, levels]
     return Self(
-      scale: scale, numbered: numbered, hours24: hours24, unit: unit, medium: medium, typical: typical,
+      scale: scale, numbered: numbered, hours24: hours24, unit: unit, typical: typical,
       widths: typical.indices.map { max(typical[$0], (widest(values[$0]) + 1).rounded(.up)) })
   }
 

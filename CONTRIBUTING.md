@@ -137,7 +137,7 @@ line and its MCP server. The files, by part (`.swift` left out):
   thread that keeps the connection: the live screen, taps, programs' jobs), `ScreenStream` (the live screen's regions),
   `LiveConsole` (the sweeps the live screen shows), `Capture` (whole-screen captures), `LiveCaptures` (captures sent
   with a drawing, and the one a picture waits for), `Framebuffer` and `Snapshot` (the copy of the screen), `ScreenState`
-  (what covers the graph), `DragPickup` (where a press on the graph picks up a marker or the trigger line),
+  (what covers the graph), `ScreenParts` (where the waterfall and a menu's buttons are), `DragPickup` (where a press on the graph picks up a marker or the trigger line),
   `AnalyzerConsole` (what programs may send, and how the analyzer refuses a command), `NumberKeypad` (the tinySA's
   number keypad, read from its picture) `KeypadInput` (what a key typed on the Mac does to it) and `HeldKeys` (keys
   typed for a keypad that isn't showing yet, kept in order).
@@ -169,7 +169,8 @@ line and its MCP server. The files, by part (`.swift` left out):
   sessions).
 - **The app** (TinySAScreen, and `TitleBar` in TinySAKit): `main` (the menu bar), `AppDelegate` (the window, its toolbar
   and the menus' actions), `MainWindow` and `SystemDrag` (a drag by the title bar, and one the app asks for),
-  `ScreenView` (the picture, its clicks sent as taps), `WindowPicture` (the picture in the window's colours),
+  `ScreenView` (the picture, its clicks sent as taps), `WindowPicture` (the picture in the window's colours) and `LightPicture` (its colours
+  while the window is light),
   `WindowTitle` (the title, the toolbar's first item), `ClickGate` (clicks kept from the tinySA), `QuitQuestions` (the
   questions a quit settles), `QuitWait` (a quit that waits for recordings to be saved), `StartGate` (what waits for the
   set-up made as the tinySA is found), `EscapeRun`, `KeypadTyping` (a value typed on the Mac for the tinySA's keypad),

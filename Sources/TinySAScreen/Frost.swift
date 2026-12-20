@@ -18,15 +18,18 @@ final class Frost: NSVisualEffectView {
 
   required init?(coder: NSCoder) { fatalError("not from a nib") }
 
-  /// How dark the wash of black is over the sheet under the picture and the list: 45%, and 55% in the lighter look
-  /// (`lighter`), where more of what's behind the window would otherwise show through the traces and the list.
-  static func wash(lighter: Bool) -> CGFloat { lighter ? 0.55 : 0.45 }
-
-  /// Whether the app's own look is in its lighter form: the window in the light appearance, the frost showing what's
-  /// behind it. With Reduce Transparency on the material is a plain grey, and the look stays as it was.
-  static func lighter(_ appearance: NSAppearance, reducesTransparency: Bool) -> Bool {
-    !reducesTransparency && appearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua
+  /// The wash over the sheet under the picture and the list: black at 45%, or in the light look a very light grey at
+  /// 85%. The light material can come out near white over a white page, and the white labels would be lost on it: this
+  /// wash keeps the sheet at 241 of 255 at the most, 237 over the material as the pictures have it, and 203 at the
+  /// least. With Reduce Transparency on the light sheet is that 237, plain.
+  static func wash(light: Bool, reducesTransparency: Bool) -> NSColor {
+    guard light else { return NSColor.black.withAlphaComponent(0.45) }
+    let grey: CGFloat = 238.6 / 255
+    return reducesTransparency ? lightSheet : NSColor(srgbRed: grey, green: grey, blue: grey, alpha: 0.85)
   }
+
+  /// The light look's sheet, as the pictures have it: what words, traces and the labels' edges are judged against.
+  static let lightSheet = NSColor(srgbRed: 237 / 255, green: 237 / 255, blue: 237 / 255, alpha: 1)
 
   /// Whether the Mac reduces transparency (System Settings › Accessibility › Display). Tests say.
   static var reducesTransparency: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency }

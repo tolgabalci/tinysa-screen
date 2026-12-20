@@ -546,6 +546,7 @@ final class PeakOverlay {
     // each segment that rises above the flat part (`PeakHold.risen`). Drawn again after the labels where a label
     // leaving gives way to them.
     func drawLine() {
+      let color = look.line(self.color)
       line.strokeColor = color.cgColor
       line.shadowColor = look.halo.cgColor
       let keeping = ghosts.sorted { $0.key < $1.key }.filter { !$0.value.over(at: now) && !gaveWay.contains($0.key) }
@@ -1241,7 +1242,7 @@ final class PeakOverlay {
     layer.path = CGPath(
       ellipseIn: CGRect(x: top.x - radius, y: top.y - radius, width: 2 * radius, height: 2 * radius), transform: nil)
     layer.fillColor = nil
-    layer.strokeColor = ringColor.cgColor
+    layer.strokeColor = look.ring(ringColor).cgColor
     layer.lineWidth = max(2, scale)
     layer.shadowColor = look.halo.cgColor
     layer.shadowOpacity = 0.9
