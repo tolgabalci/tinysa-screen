@@ -911,6 +911,8 @@ seconds a band takes, as any program can, and the program carries on at the new 
     fill under the pointer.
   - **Auto** is that look following the Mac's appearance (System Settings › Appearance) as it changes.
 
+  While the window is light, the peak labels and the Box are black words on white.
+
   Dark, Light and Auto change at once. A change to or from Liquid Glass takes a restart, which tinySA Screen offers
   then. It says so first if a recording is running, since the restart stops and saves it. On macOS 13 to 15 there's
   no Liquid Glass, and the choices are Dark, Light and Auto.

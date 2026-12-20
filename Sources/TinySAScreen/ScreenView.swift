@@ -505,6 +505,8 @@ final class ScreenView: NSView {
     // In the view's own appearance, so the Mac's accent colour (the rings', and the labels' unless another is chosen)
     // is the one the window shows.
     effectiveAppearance.performAsCurrentDrawingAppearance {
+      // Black words on white in the app's own look while the window is light.
+      peaks.look = LabelLook.of(effectiveAppearance, blackIsClear: blackIsClear, glass: ToolbarLook.glass)
       peaks.show(
         peakState, in: rect, scale: scale, contentsScale: window?.backingScaleFactor ?? 2,
         across: across < width ? across : nil)
@@ -577,6 +579,7 @@ final class ScreenView: NSView {
       guard blackIsClear != oldValue else { return }
       layer?.backgroundColor = (blackIsClear ? NSColor.clear : NSColor.black).cgColor
       if let shown { show(shown) }
+      drawPeaks()  // the labels' look goes by it (`LabelLook`)
     }
   }
   /// What counts as black while it's clear: pure black alone (0), or every pixel darker than this in red, green and

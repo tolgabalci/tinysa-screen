@@ -59,6 +59,10 @@ final class PeakOverlay {
   var labelColor = PeakColor.accent.color
   /// A label's edge, in points: one more than the box of readouts has (`readoutBox`).
   static let labelEdge: CGFloat = 2
+  /// White words on black, or black on white in the app's own look while the window is light: set by the view before
+  /// each drawing (`ScreenView`), so a change of theme shows at the next, a wash or a fade under way going on from
+  /// where it is.
+  var look = LabelLook.dark
   /// The peaks' times on a 24-hour clock, "17:05:32".
   var hours24 = false
   /// Where the labels went last frame: a label stays where it was, where it can.
@@ -71,7 +75,7 @@ final class PeakOverlay {
   /// and the wash (shorter in a replay that plays faster). `newLabels` follows each wash on its own label.
   private var washStarts: [Int: (start: CFTimeInterval, wash: LabelWash)] = [:]
   /// How strong the theme colour is over a label's black at the wash's fullest: as plain as the side list's wash over
-  /// its rows, and the white words still read on it.
+  /// its rows, and the white words still read on it. In the window's light labels, `LabelLook.washStrength`.
   nonisolated static let washStrength: CGFloat = 0.55
   /// A new label's wash, in the window and a GIF: the side list's timing (`NewMark`), in the theme colour as it is now.
   nonisolated static var gifWash: LabelWash {
@@ -84,8 +88,8 @@ final class PeakOverlay {
   }
 
   /// The window's peaks for a new picture, live or replayed: the labels new on it begin their wash, a fill of the
-  /// theme colour that holds and fades to black as a new row of the side list does (`NewMark`). Not a label added by
-  /// hand, already filled, nor one that moved, joined another or changed its readouts. `continuing` false (a replay
+  /// theme colour that holds and fades to the label's background as a new row of the side list does (`NewMark`). Not a
+  /// label added by hand, already filled, nor one that moved, joined another or changed its readouts. `continuing` false (a replay
   /// begins or ends) takes what shows as seen, none new. `speed`: how many times faster than it happened the picture
   /// plays (a replay), the wash shorter for it as in a GIF (`LabelWash.at(speed:)`). A screenshot draws none, and a
   /// GIF washes its own by its playing (`gifWash`).
@@ -237,7 +241,7 @@ final class PeakOverlay {
     }
   }
 
-  /// How much of a waiting label's edge, arrow and words shows: translucent, over its box's black as ever.
+  /// How much of a waiting label's edge, arrow and words shows: translucent, over its box's background as ever.
   nonisolated static let waitingOpacity: CGFloat = 0.3
 
   /// A label waiting for its sound: its edge and words faint, its box as it is.
@@ -376,7 +380,7 @@ final class PeakOverlay {
       } else {
         box = ghost.look.byHand ? filledBox(scale: scale) : labelBox(ghost.look.frame.size, scale: scale)
         words = text(
-          ghost.look.words, font: font, color: ghost.look.byHand ? onFill : .white, contentsScale: contentsScale,
+          ghost.look.words, font: font, color: ghost.look.byHand ? onFill : look.words, contentsScale: contentsScale,
           centred: true)
         words.frame = CGRect(
           x: padding, y: padding, width: ghost.look.frame.width - 2 * padding,
@@ -605,7 +609,7 @@ final class PeakOverlay {
         forms.map { form in
           text(
             PeakLabels.lines(wholes[k], in: form).joined(separator: "\n"), font: font,
-            color: state.peaks[k].byHand ? onFill : .white, contentsScale: contentsScale, centred: true)
+            color: state.peaks[k].byHand ? onFill : look.words, contentsScale: contentsScale, centred: true)
         }
       }
       let sizes = formTexts.indices.map { k in
@@ -761,10 +765,10 @@ final class PeakOverlay {
     let peaks = Array(lines.dropFirst())
     let split = peaks.count > 10 ? (peaks.count + 1) / 2 : peaks.count
     let readout = text(
-      ([title] + peaks.prefix(split)).joined(separator: "\n"), font: font, color: .white, contentsScale: contentsScale)
+      ([title] + peaks.prefix(split)).joined(separator: "\n"), font: font, color: look.words, contentsScale: contentsScale)
     let rest = Array(peaks.dropFirst(split))
     let more = rest.isEmpty
-      ? nil : text(([""] + rest).joined(separator: "\n"), font: font, color: .white, contentsScale: contentsScale)
+      ? nil : text(([""] + rest).joined(separator: "\n"), font: font, color: look.words, contentsScale: contentsScale)
     let first = readout.preferredFrameSize()
     let second = more?.preferredFrameSize() ?? .zero
     let gap = more == nil ? 0 : 8 * scale
@@ -1246,9 +1250,10 @@ final class PeakOverlay {
     return layer
   }
 
-  /// A line in the labels' colour from a label to its peak's top, its head there.
+  /// A line in the labels' colour from a label to its peak's top, its head there (`LabelLook.mark`).
   private func arrow(from: CGPoint, to: CGPoint, scale: CGFloat) -> CAShapeLayer {
     let layer = CAShapeLayer()
+    let mark = look.mark(labelColor)
     let length = hypot(to.x - from.x, to.y - from.y)
     guard length > 1 else { return layer }
     let (ux, uy) = ((to.x - from.x) / length, (to.y - from.y) / length)
@@ -1265,38 +1270,37 @@ final class PeakOverlay {
     tip.closeSubpath()
     let shaft = CAShapeLayer()
     shaft.path = line
-    shaft.strokeColor = labelColor.cgColor
+    shaft.strokeColor = mark.arrow.color.cgColor
     shaft.lineWidth = max(1, scale)
     shaft.fillColor = nil
     layer.path = tip
-    layer.fillColor = labelColor.cgColor
+    layer.fillColor = mark.arrow.color.cgColor
     layer.addSublayer(shaft)
     // A little translucent, shaft, head and shadow as one, so what's under an arrow shows through it and two that
-    // cross both stay in sight.
+    // cross both stay in sight. Solid in the light look where its glow is white (`LabelLook.Mark`).
     layer.name = "arrow"
     layer.allowsGroupOpacity = true
-    layer.opacity = Float(markAlpha)
-    layer.shadowColor = NSColor.black.cgColor
+    layer.opacity = Float(mark.arrow.opacity)
+    layer.shadowColor = mark.halo.cgColor
     layer.shadowOpacity = 0.8
     layer.shadowRadius = 1
     layer.shadowOffset = .zero
     return layer
   }
 
-  /// A box for words over the graph: black, mostly opaque, edged in `edge` (the hold's colour for its box, the labels'
-  /// for a label).
+  /// The box of readouts: black and mostly opaque, or white in the light look, edged in `edge`, the hold's colour.
   private func readoutBox(scale: CGFloat, edge: NSColor, width: CGFloat = 1) -> CALayer {
     let box = CALayer()
-    box.backgroundColor = NSColor(white: 0, alpha: 0.72).cgColor
-    box.borderColor = edge.withAlphaComponent(0.8).cgColor
+    box.backgroundColor = look.background.cgColor
+    box.borderColor = (look.light ? look.mark(edge).color : edge).withAlphaComponent(0.8).cgColor
     box.borderWidth = width
     box.cornerRadius = 3 * scale
     return box
   }
 
-  /// A label's box: its background black and mostly opaque, its edge in the labels' colour and a little translucent
-  /// too (`markAlpha`), so the traces and the grid show through it where labels crowd. The background stops at the
-  /// edge's inside, or the black under the edge would hide what the edge lets through.
+  /// A label's box: its background black, or white in the light look, and mostly opaque, its edge in the labels' colour
+  /// and a little translucent too (`LabelLook.mark`), so the traces and the grid show through it where labels crowd. The
+  /// background stops at the edge's inside, or what's under the edge would hide what the edge lets through.
   /// A new label's background washes (`washFrom`: when its wash began, and the wash): the theme colour, held and eased
   /// out as the side list's wash is, run by Core Animation from that time. A label drawn again meanwhile takes it up
   /// where it is.
@@ -1304,7 +1308,8 @@ final class PeakOverlay {
     _ size: CGSize, scale: CGFloat, washFrom: (start: CFTimeInterval, wash: LabelWash)? = nil
   ) -> CALayer {
     let box = CALayer()
-    box.borderColor = labelColor.withAlphaComponent(markAlpha).cgColor
+    let mark = look.mark(labelColor)
+    box.borderColor = mark.color.withAlphaComponent(mark.opacity).cgColor
     box.borderWidth = Self.labelEdge
     box.cornerRadius = 3 * scale
     let inside = CALayer()
@@ -1335,24 +1340,12 @@ final class PeakOverlay {
     return box
   }
 
-  /// A label's background with the wash at `strength` (0 none, 1 its fullest): over the picture's black, the theme
-  /// colour at `washStrength` times it; at none, black at 72%.
-  private func washColor(_ strength: Double) -> CGColor {
-    let a = Self.washStrength * CGFloat(min(max(strength, 0), 1))
-    guard a > 0, let theme = ThemeColor.color.usingColorSpace(.sRGB) else {
-      return NSColor(white: 0, alpha: 0.72).cgColor
-    }
-    // Drawn over black, a colour shows as its components times its alpha: the theme colour times `a` there.
-    let alpha = 0.72 + 0.28 * a
-    return NSColor(
-      srgbRed: theme.redComponent * a / alpha, green: theme.greenComponent * a / alpha,
-      blue: theme.blueComponent * a / alpha, alpha: alpha
-    ).cgColor
-  }
+  /// A label's background with the wash at `strength` (0 none, 1 its fullest), in the theme colour as it is now.
+  private func washColor(_ strength: Double) -> CGColor { look.background(washed: strength, in: ThemeColor.color) }
 
   /// How opaque the labels' edges and arrows are: 0.8 for a bright colour, more for one that would be too dim
-  /// over the graph's black (`PeakLook.Color.markAlpha`).
-  var markAlpha: CGFloat { CGFloat(PeakColor.look(labelColor).markAlpha) }
+  /// over the graph's black (`LabelLook.mark`).
+  var markAlpha: CGFloat { look.mark(labelColor).opacity }
 
   /// A label added by hand: a solid box in the labels' colour, edged a little darker so it holds its shape over the
   /// trace.

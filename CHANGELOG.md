@@ -4,6 +4,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ## 1.8.1 (unreleased)
 
+### Changed
+
+- **Light labels in the light look.** With the Light theme, or Auto on a light Mac, the peak labels and the Box are
+  black words on white. They change with the theme at once. Dark and Liquid Glass keep the dark labels, and so do
+  recordings, GIFs and screenshots.
+
 ### Fixed
 
 - Last recording's preview goes away when a window manager or another program moves the window, as it does when you drag

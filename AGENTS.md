@@ -353,6 +353,13 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   translucent, unless Settings › Peaks › Label color says another (`PeakColor.accent`), and the circles for the side
   list's rows are always in it, around a peak's top or, with tinySA Markers, around the marker's point as the tinySA
   draws it (`MarkerSpots`). A recording keeps the colour of when it was made.
+- **Light labels in the light look.** In the app's own look, while the window is light, the labels and the Box are black
+  words on white (`LabelLook`, one value for each look, which the view gives the overlay before each drawing), and the
+  next drawing after a change of theme has them, a wash or a fade going on from where it was. Only their colours
+  differ: never a label's size, place or state. Words stand at least 4.5 to 1 on the background at every step of the wash
+  and in every theme colour, and an edge or an arrow 3 to 1 against the grey sheet or against the white beside it
+  (`LabelLookTests`). Dark and Liquid Glass have the dark labels, and so do recordings, GIFs and screenshots, which lie
+  on the analyzer's black. `scripts/scenarios.sh label-states` pictures every state in three theme colours.
 - **Every window is a `ThemedWindow`.** It gives the text being typed in it the theme colour's selection shade as a
   field takes the keyboard (`ThemeColor.themeSelection`). A window's field editor is never replaced: SwiftUI's text
   fields bring their own and crash on another. A text field in an alert is a `ThemedTextField`. The keyboard's
