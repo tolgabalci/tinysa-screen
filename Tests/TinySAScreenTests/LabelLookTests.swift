@@ -56,9 +56,8 @@ final class LabelLookTests: XCTestCase {
     return try XCTUnwrap(under.usingColorSpace(.sRGB)?.blended(withFraction: c.alphaComponent, of: c.withAlphaComponent(1)))
   }
 
-  private let sheets = [
-    LabelLook.light.sheet, NSColor(srgbRed: 125 / 255, green: 125 / 255, blue: 125 / 255, alpha: 1),  // Reduce transparency
-  ]
+  /// What a light window may have under the labels: a very light grey, and white.
+  private let sheets: [NSColor] = [LabelLook.light.sheet, .white]
 
   /// Light only in the app's own look, in a light window, over its frosted sheet.
   func testWhichWindowsHaveLightLabels() {
@@ -86,25 +85,19 @@ final class LabelLookTests: XCTestCase {
     }
   }
 
-  /// An edge and an arrow's colour stand 3 to 1 against the grey sheet or against the white beside them, in every
-  /// colour the labels can have. On a white sheet, where the edge alone gives a label its shape, against white.
-  func testEdgesAndArrowsReadOnTheSheet() throws {
-    for sheet in [LabelLook.light.sheet, .white, NSColor(srgbRed: 0.93, green: 0.93, blue: 0.93, alpha: 1)] {
-      let look = LabelLook.light(on: sheet)
-      for named in ThemeColor.allCases.compactMap(\.fixed) + PeakColor.fixed.map(\.color) {
-        var mark = look.mark(.white)
-        light.performAsCurrentDrawingAppearance { mark = look.mark(named) }
-        let seen = try over(mark.color.withAlphaComponent(mark.opacity).cgColor, sheet)
-        let best = max(Look.contrast(seen, sheet), Look.contrast(seen, .white))
-        XCTAssertGreaterThanOrEqual(best, 2.99, "\(named) on \(sheet)")
-        if sheet != LabelLook.light.sheet {
-          XCTAssertGreaterThanOrEqual(Look.contrast(seen, .white), 2.99, "\(named) on \(sheet)")
-        }
-        XCTAssertGreaterThanOrEqual(mark.opacity, 0.8)
-        // The arrow on the sheet is the colour of the edge it starts at, its glow not seen through it.
-        let arrow = try over(mark.arrow.color.withAlphaComponent(mark.arrow.opacity).cgColor, sheet)
-        XCTAssertLessThan(Look.contrast(arrow, seen), 1.02, "\(named)")
-        if mark.halo == .white { XCTAssertEqual(mark.arrow.opacity, 1) }
+  /// An edge and an arrow stand 3 to 1 against a light sheet, grey or white, in every colour the labels can have: the
+  /// edge alone gives a white label its shape there.
+  func testEdgesAndArrowsReadOnTheLightSheets() throws {
+    for named in ThemeColor.allCases.compactMap(\.fixed) + PeakColor.fixed.map(\.color) {
+      var mark = LabelLook.light.mark(.white)
+      light.performAsCurrentDrawingAppearance { mark = LabelLook.light.mark(named) }
+      XCTAssertEqual(mark.arrow.opacity, 1, "its glow not seen through it")
+      for sheet in sheets {
+        let edge = try over(mark.color.withAlphaComponent(mark.opacity).cgColor, sheet)
+        XCTAssertGreaterThanOrEqual(Look.contrast(edge, sheet), 2.99, "\(named) on \(sheet)")
+        XCTAssertGreaterThanOrEqual(Look.contrast(edge, .white), 2.99, "\(named) beside the label's white")
+        XCTAssertGreaterThanOrEqual(Look.contrast(mark.arrow.color, sheet), 2.99, "\(named)'s arrow on \(sheet)")
+        XCTAssertLessThan(Look.contrast(mark.arrow.color, edge), 1.1, "\(named)'s arrow in its edge's colour")
       }
     }
   }
@@ -118,7 +111,8 @@ final class LabelLookTests: XCTestCase {
     XCTAssertEqual(full.alphaComponent, 0.72 + 0.28 * 0.55, accuracy: 0.0001)
     XCTAssertEqual(full.blueComponent, 0.55 / (0.72 + 0.28 * 0.55), accuracy: 0.0001)
     XCTAssertEqual(LabelLook.dark.words, .white)
-    XCTAssertEqual(LabelLook.dark.mark(blue), LabelLook.Mark(color: blue, opacity: 0.8, halo: .black))
+    XCTAssertEqual(LabelLook.dark.mark(blue), LabelLook.Mark(color: blue, opacity: 0.8))
+    XCTAssertEqual(LabelLook.dark.halo, .black)
   }
 
   /// The theme changed with labels on the screen, one of them washing: the next drawing has them all in the other

@@ -358,9 +358,9 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   too, and the view gives the overlay the look before each drawing, so the next one after a change of theme has it, a
   wash or a fade going on from where it was. Only their colours differ: never a label's size, place or state. Words
   stand at least 4.5 to 1 on the background at every step of the wash and in every theme colour, and an edge or an
-  arrow 3 to 1 against the grey sheet or against the white beside it (`LabelLookTests`). On a sheet as light as the
-  labels, the edge alone gives a label its shape, and has 3 to 1 against white in every colour. Dark and Liquid Glass
-  have the dark labels, and so do recordings, GIFs and screenshots, which lie on the analyzer's black.
+  arrow 3 to 1 against the light sheet, white or a very light grey, where the edge alone gives a white label its shape
+  (`LabelLookTests`). Dark and Liquid Glass have the dark labels, and so do recordings, GIFs and screenshots, which lie
+  on the analyzer's black.
   `scripts/scenarios.sh label-states` pictures every state in three theme colours.
 - **Every window is a `ThemedWindow`.** It gives the text being typed in it the theme colour's selection shade as a
   field takes the keyboard (`ThemeColor.themeSelection`). A window's field editor is never replaced: SwiftUI's text

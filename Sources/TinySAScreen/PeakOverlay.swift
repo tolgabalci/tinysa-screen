@@ -452,7 +452,6 @@ final class PeakOverlay {
     line.fillColor = nil
     line.lineWidth = 1.5
     line.lineJoin = .round
-    line.shadowColor = NSColor.black.cgColor
     line.shadowOpacity = 0.8
     line.shadowRadius = 1
     line.shadowOffset = .zero
@@ -548,6 +547,7 @@ final class PeakOverlay {
     // leaving gives way to them.
     func drawLine() {
       line.strokeColor = color.cgColor
+      line.shadowColor = look.halo.cgColor
       let keeping = ghosts.sorted { $0.key < $1.key }.filter { !$0.value.over(at: now) && !gaveWay.contains($0.key) }
         .compactMap(\.value.look.line)
       keptLast = keeping.count
@@ -1243,7 +1243,7 @@ final class PeakOverlay {
     layer.fillColor = nil
     layer.strokeColor = ringColor.cgColor
     layer.lineWidth = max(2, scale)
-    layer.shadowColor = NSColor.black.cgColor
+    layer.shadowColor = look.halo.cgColor
     layer.shadowOpacity = 0.9
     layer.shadowRadius = 1.5
     layer.shadowOffset = .zero
@@ -1277,11 +1277,11 @@ final class PeakOverlay {
     layer.fillColor = mark.arrow.color.cgColor
     layer.addSublayer(shaft)
     // A little translucent, shaft, head and shadow as one, so what's under an arrow shows through it and two that
-    // cross both stay in sight. Solid in the light look where its glow is white (`LabelLook.Mark`).
+    // cross both stay in sight. Solid in the light look (`LabelLook.Mark`).
     layer.name = "arrow"
     layer.allowsGroupOpacity = true
     layer.opacity = Float(mark.arrow.opacity)
-    layer.shadowColor = mark.halo.cgColor
+    layer.shadowColor = look.halo.cgColor
     layer.shadowOpacity = 0.8
     layer.shadowRadius = 1
     layer.shadowOffset = .zero
@@ -1292,7 +1292,7 @@ final class PeakOverlay {
   private func readoutBox(scale: CGFloat, edge: NSColor, width: CGFloat = 1) -> CALayer {
     let box = CALayer()
     box.backgroundColor = look.background.cgColor
-    let mark = look.light ? look.mark(edge) : LabelLook.Mark(color: edge, opacity: 0.8, halo: .black)
+    let mark = look.light ? look.mark(edge) : LabelLook.Mark(color: edge, opacity: 0.8)
     box.borderColor = mark.color.withAlphaComponent(mark.opacity).cgColor
     box.borderWidth = width
     box.cornerRadius = 3 * scale
