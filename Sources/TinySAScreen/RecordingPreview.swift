@@ -110,12 +110,8 @@ final class RecordingPreview: NSObject {
       self.popover.contentSize = controller.view.fittingSize
       // Under the toolbar: the bottom edge of the picture, whichever way its view counts.
       self.popover.show(relativeTo: rect, of: view, preferredEdge: view.isFlipped ? .maxY : .minY)
-      self.watch(view.window)
     }
-    dismiss = { [weak self] in
-      self?.popover.close()
-      self?.unwatch()
-    }
+    dismiss = { [weak self] in self?.popover.close() }
   }
 
   /// The pointer came over the toolbar's picture, or left it.
@@ -176,6 +172,7 @@ final class RecordingPreview: NSObject {
     controller.pointerOver = { [weak self] over in self?.pointer(overPreview: over) }
     shown = controller
     present(controller, anchor.view, anchor.rect)
+    if let window = anchor.view.window { watch(window) }
   }
 
   /// The preview gone, whatever the pointer is over: its recording changed, the window moved, Escape, a press.
@@ -188,13 +185,18 @@ final class RecordingPreview: NSObject {
     guard shown != nil else { return }
     shown = nil
     dismiss()
+    unwatch()
   }
 
   // MARK: What takes it away
 
   /// While it's shown: a press anywhere else or Escape takes it away, and so does the app leaving the front, another
   /// window of the app coming to it, and the toolbar's window moving or changing size.
-  private func watch(_ window: NSWindow?) {
+  ///
+  /// AppKit puts it whole on its window's display as it shows, and then only carries it along with the window, past
+  /// the display's edge too. A drag says it's about to move the window. A move by a program, as a window manager's or
+  /// through accessibility, says only that the window has moved.
+  private func watch(_ window: NSWindow) {
     guard monitor == nil else { return }
     monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]) {
       [weak self] event in
@@ -210,7 +212,10 @@ final class RecordingPreview: NSObject {
     let center = NotificationCenter.default
     center.addObserver(self, selector: #selector(left(_:)), name: NSApplication.didResignActiveNotification, object: nil)
     center.addObserver(self, selector: #selector(cameForward(_:)), name: NSWindow.didBecomeKeyNotification, object: nil)
-    for name in [NSWindow.willMoveNotification, NSWindow.didResizeNotification, NSWindow.willCloseNotification] {
+    for name in [
+      NSWindow.willMoveNotification, NSWindow.didMoveNotification, NSWindow.didResizeNotification,
+      NSWindow.willCloseNotification,
+    ] {
       center.addObserver(self, selector: #selector(left(_:)), name: name, object: window)
     }
     anchorWindow = window

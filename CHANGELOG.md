@@ -4,6 +4,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ## 1.8.1 (unreleased)
 
+### Fixed
+
+- Last recording's preview goes away when a window manager or another program moves the window, as it does when you drag
+  it. It was carried along with the window, and at a display's edge it ran onto the next display.
+
 ### For contributors
 
 - CONTRIBUTING.md's release steps and the test scripts' comments say what runs where: the tests on your Mac, and only the

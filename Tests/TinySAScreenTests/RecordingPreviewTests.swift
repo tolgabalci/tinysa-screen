@@ -189,6 +189,7 @@ final class RecordingPreviewTests: XCTestCase {
   /// A preview with a clock of the test's own, which shows nothing on the screen.
   @MainActor private final class Trial {
     let preview = RecordingPreview()
+    let host = NSView(frame: NSRect(x: 0, y: 0, width: 82, height: 28))
     var pending: [(at: TimeInterval, id: Int, run: @MainActor () -> Void)] = []
     var now: TimeInterval = 0
     var ids = 0
@@ -199,7 +200,6 @@ final class RecordingPreviewTests: XCTestCase {
     var has = true
 
     init(url: URL) {
-      let host = NSView(frame: NSRect(x: 0, y: 0, width: 82, height: 28))
       preview.later = { [unowned self] seconds, block in
         ids += 1
         let id = ids
@@ -212,7 +212,7 @@ final class RecordingPreviewTests: XCTestCase {
       preview.content = { [unowned self] in
         has ? RecordingPreview.Content(url: url, frame: nil, recorded: nil, viewer: "Chrome") : nil
       }
-      preview.anchor = { (host, host.bounds) }
+      preview.anchor = { [unowned self] in (host, host.bounds) }
       preview.open = { [unowned self] in opened += 1 }
     }
 
@@ -288,6 +288,37 @@ final class RecordingPreviewTests: XCTestCase {
     early.preview.pressed()
     early.wait(5)
     XCTAssertEqual(early.presented, 0)
+  }
+
+  /// The toolbar's window moved by a program, as a window manager or accessibility moves it, takes the preview away:
+  /// carried along, it ran past the display's edge onto the next display (1.8.1). A drag's start and another size do
+  /// too, and another window's move doesn't.
+  func testItGoesAsItsWindowMoves() {
+    let moves: [(String, (NSWindow) -> Void)] = [
+      ("moved by a program", { $0.setFrameOrigin(NSPoint(x: $0.frame.minX + 100, y: $0.frame.minY)) }),
+      ("dragged", { NotificationCenter.default.post(name: NSWindow.willMoveNotification, object: $0) }),
+      ("another size", { $0.setContentSize(NSSize(width: 360, height: 80)) }),
+    ]
+    for (how, move) in moves {
+      let window = NSWindow(
+        contentRect: NSRect(x: 100, y: 100, width: 300, height: 60), styleMask: [.borderless], backing: .buffered,
+        defer: true)
+      let other = NSWindow(
+        contentRect: NSRect(x: 100, y: 300, width: 300, height: 60), styleMask: [.borderless], backing: .buffered,
+        defer: true)
+      let trial = Trial(url: url)
+      window.contentView?.addSubview(trial.host)
+      trial.preview.pointer(overPicture: true)
+      trial.wait(RecordingPreview.rest)
+      trial.preview.pointer(overPicture: false)
+      trial.preview.pointer(overPreview: true)  // the pointer resting on it would keep it
+      other.setFrameOrigin(NSPoint(x: 400, y: 300))
+      XCTAssertNotNil(trial.preview.shown, "\(how): another window's move is none of its own")
+      move(window)
+      XCTAssertNil(trial.preview.shown, how)
+      XCTAssertEqual(trial.dismissed, 1, how)
+      XCTAssertFalse(window.isVisible || other.isVisible, "never shown")
+    }
   }
 
   /// Nothing shows while there's nothing to show (a GIF in the making), nor for a window behind another app's.
