@@ -101,13 +101,6 @@ enum Preferences {
   static let defaults: UserDefaults = {
     #if DEBUG
       if let own = TestSettings.own { return own }
-      // A showcase's settings in a file of its own (TINYSA_SCREEN_SHOWCASE_STORE), so one run in an app bundle with the
-      // installed app's ID, as a picture on the screen may need, leaves that app's settings alone.
-      if let path = ProcessInfo.processInfo.environment["TINYSA_SCREEN_SHOWCASE_STORE"],
-        let own = UserDefaults(suiteName: path)
-      {
-        return own
-      }
     #endif
     if Bundle.main.bundleIdentifier == nil, let id = CommandLineTool.appBundle.bundleIdentifier,
       let app = UserDefaults(suiteName: id)

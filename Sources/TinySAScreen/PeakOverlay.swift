@@ -1271,17 +1271,17 @@ final class PeakOverlay {
     tip.closeSubpath()
     let shaft = CAShapeLayer()
     shaft.path = line
-    shaft.strokeColor = mark.arrow.color.cgColor
+    shaft.strokeColor = mark.arrowColor.cgColor
     shaft.lineWidth = max(1, scale)
     shaft.fillColor = nil
     layer.path = tip
-    layer.fillColor = mark.arrow.color.cgColor
+    layer.fillColor = mark.arrowColor.cgColor
     layer.addSublayer(shaft)
     // A little translucent, shaft, head and shadow as one, so what's under an arrow shows through it and two that
-    // cross both stay in sight. Solid in the light look (`LabelLook.Mark`).
+    // cross both stay in sight (`LabelLook.Mark`).
     layer.name = "arrow"
     layer.allowsGroupOpacity = true
-    layer.opacity = Float(mark.arrow.opacity)
+    layer.opacity = Float(mark.arrowOpacity)
     layer.shadowColor = look.halo.cgColor
     layer.shadowOpacity = 0.8
     layer.shadowRadius = 1
@@ -1293,8 +1293,8 @@ final class PeakOverlay {
   private func readoutBox(scale: CGFloat, edge: NSColor, width: CGFloat = 1) -> CALayer {
     let box = CALayer()
     box.backgroundColor = look.background.cgColor
-    let mark = look.light ? look.mark(edge) : LabelLook.Mark(color: edge, opacity: 0.8)
-    box.borderColor = mark.color.withAlphaComponent(mark.opacity).cgColor
+    let mark = look.mark(edge)
+    box.borderColor = (look.light ? mark.color.withAlphaComponent(mark.opacity) : edge.withAlphaComponent(0.8)).cgColor
     box.borderWidth = width
     box.cornerRadius = 3 * scale
     return box

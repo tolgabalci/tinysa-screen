@@ -85,19 +85,21 @@ final class LabelLookTests: XCTestCase {
     }
   }
 
-  /// An edge and an arrow stand 3 to 1 against a light sheet, grey or white, in every colour the labels can have: the
-  /// edge alone gives a white label its shape there.
+  /// A light label lets some of what's under it through, its edge and its arrow too, alike in every colour the labels can
+  /// have, and they still stand out: 2 to 1 or more against a light sheet, grey or white, an arrow in its edge's colour.
   func testEdgesAndArrowsReadOnTheLightSheets() throws {
     for named in ThemeColor.allCases.compactMap(\.fixed) + PeakColor.fixed.map(\.color) {
       var mark = LabelLook.light.mark(.white)
       light.performAsCurrentDrawingAppearance { mark = LabelLook.light.mark(named) }
-      XCTAssertEqual(mark.arrow.opacity, 1, "its glow not seen through it")
+      XCTAssertEqual(mark.arrowOpacity, 0.75)
+      XCTAssertTrue((0.6...0.75).contains(mark.opacity), "\(mark.opacity)")
       for sheet in sheets {
+        let arrow = try over(mark.arrowColor.withAlphaComponent(mark.arrowOpacity).cgColor, sheet)
         let edge = try over(mark.color.withAlphaComponent(mark.opacity).cgColor, sheet)
-        XCTAssertGreaterThanOrEqual(Look.contrast(edge, sheet), 2.99, "\(named) on \(sheet)")
-        XCTAssertGreaterThanOrEqual(Look.contrast(edge, .white), 2.99, "\(named) beside the label's white")
-        XCTAssertGreaterThanOrEqual(Look.contrast(mark.arrow.color, sheet), 2.99, "\(named)'s arrow on \(sheet)")
-        XCTAssertLessThan(Look.contrast(mark.arrow.color, edge), 1.1, "\(named)'s arrow in its edge's colour")
+        XCTAssertGreaterThanOrEqual(Look.contrast(edge, sheet), 2, "\(named) on \(sheet)")
+        XCTAssertGreaterThanOrEqual(Look.contrast(edge, .white), 2, "\(named) beside the label's white")
+        XCTAssertGreaterThanOrEqual(Look.contrast(arrow, sheet), 2, "\(named)'s arrow on \(sheet)")
+        XCTAssertLessThan(Look.contrast(arrow, edge), 1.1, "\(named)'s arrow in its edge's colour")
       }
     }
   }
@@ -111,7 +113,7 @@ final class LabelLookTests: XCTestCase {
     XCTAssertEqual(full.alphaComponent, 0.72 + 0.28 * 0.55, accuracy: 0.0001)
     XCTAssertEqual(full.blueComponent, 0.55 / (0.72 + 0.28 * 0.55), accuracy: 0.0001)
     XCTAssertEqual(LabelLook.dark.words, .white)
-    XCTAssertEqual(LabelLook.dark.mark(blue), LabelLook.Mark(color: blue, opacity: 0.8))
+    XCTAssertEqual(LabelLook.dark.mark(blue), LabelLook.Mark(color: blue, opacity: 0.8, arrowColor: blue, arrowOpacity: 0.8))
     XCTAssertEqual(LabelLook.dark.halo, .black)
   }
 

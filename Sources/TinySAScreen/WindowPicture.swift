@@ -45,9 +45,10 @@ final class WindowPicture {
   /// alone). `light`: in light colours, its menus and keypads as they are, black words too. Nil for a picture of another
   /// layout or of many colours, which Core Animation then matches as before.
   func picture(_ image: CGImage, in space: CGColorSpace, clear: Bool, floor: UInt8, light: Bool = false) -> CGImage? {
-    guard image.bitsPerPixel == 32, image.bitsPerComponent == 8, image.alphaInfo == .noneSkipLast,
-      image.byteOrderInfo == .order32Big || image.byteOrderInfo == .orderDefault, image.bytesPerRow % 4 == 0,
-      let from = image.colorSpace, from.model == .rgb, let data = image.dataProvider?.data,
+    // A program's picture can be a PNG of any kind (with alpha, 24 bits, a palette). In the light look it's drawn into
+    // this layout first, since Core Animation would show its own dark colours.
+    let image = light && !Self.plain(image) ? Snapshot(image)?.image() ?? image : image
+    guard Self.plain(image), let from = image.colorSpace, let data = image.dataProvider?.data,
       let bytes = CFDataGetBytePtr(data)
     else { return nil }
     let count = image.bytesPerRow / 4 * image.height
@@ -134,6 +135,13 @@ final class WindowPicture {
       bitmapInfo: CGBitmapInfo(
         rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+  }
+
+  /// Whether a picture has the app's own layout, as `Snapshot.image` makes it.
+  private static func plain(_ image: CGImage) -> Bool {
+    image.bitsPerPixel == 32 && image.bitsPerComponent == 8 && image.alphaInfo == .noneSkipLast
+      && (image.byteOrderInfo == .order32Big || image.byteOrderInfo == .orderDefault) && image.bytesPerRow % 4 == 0
+      && image.colorSpace?.model == .rgb
   }
 
   /// The parts of the screen the light look draws in colours of their own.

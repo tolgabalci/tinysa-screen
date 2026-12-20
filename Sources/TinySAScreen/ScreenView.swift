@@ -542,14 +542,21 @@ final class ScreenView: NSView {
     }
   }
 
-  /// How the picture and what's drawn on it look: dark, or light in the app's own look while the window is light.
-  private var look: LabelLook { .of(effectiveAppearance, blackIsClear: blackIsClear, glass: ToolbarLook.glass) }
+  /// How the picture and what's drawn on it look: dark, or light in the app's own look while the window is light. What's
+  /// drawn on a picture that stays dark in a light window is dark too.
+  private var look: LabelLook { staysDark ? .dark : windowLook }
+  private var windowLook: LabelLook { .of(effectiveAppearance, blackIsClear: blackIsClear, glass: ToolbarLook.glass) }
+  /// The picture shown has its own dark colours in a light window: one of too many colours to be the analyzer's screen,
+  /// such as a photo a program feeds.
+  private var staysDark = false {
+    didSet { if staysDark != oldValue { drawPeaks() } }
+  }
   /// Whether the picture shown was drawn in light colours (`LightPicture`).
   private var shownLight = false
 
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
-    if let shown, look.light != shownLight { show(shown) }  // a paused picture too
+    if let shown, windowLook.light != shownLight { show(shown) }  // a paused picture too
     drawPeaks()
   }
 
@@ -681,7 +688,7 @@ final class ScreenView: NSView {
     guard !drawingPaused else { return }  // the latest kept, shown as the window is seen again
     let clear = blackIsClear
     let floor = blackFloor
-    let light = look.light
+    let light = windowLook.light
     shownLight = light
     shownCount += 1
     let count = shownCount
@@ -689,25 +696,22 @@ final class ScreenView: NSView {
     let space =
       window?.colorSpace?.cgColorSpace ?? window?.screen?.colorSpace?.cgColorSpace
       ?? (light ? CGColorSpace(name: CGColorSpace.sRGB) : nil)
-    func set(_ contents: CGImage?) {
+    func set(_ ready: CGImage?) {
       onScreenCount = count
+      let contents = ready ?? fallback(image)
       CATransaction.begin()
       CATransaction.setDisableActions(true)
       picture.contents = contents
       CATransaction.commit()
+      staysDark = light && ready == nil
     }
-    guard let space else {
-      set(clear ? clearingBlack(image) ?? image : image)
-      return
-    }
+    guard let space else { return set(nil) }
     let converter = windowPicture
     // A window on the screen: made ready off the main thread, shown as it's done unless a newer one is on the screen
     // already. Up to 1.7 one was dropped when a newer one had been asked for, so a steady stream of pictures could hold
     // the window on an old one. One that isn't (the showcase's, the tests'): at once, so it's there when it's pictured.
     guard window?.isVisible == true else {
-      set(
-        Self.converting.sync { converter.picture(image, in: space, clear: clear, floor: floor, light: light) }
-          ?? fallback(image))
+      set(Self.converting.sync { converter.picture(image, in: space, clear: clear, floor: floor, light: light) })
       return
     }
     Self.converting.async { [weak self] in
@@ -715,7 +719,7 @@ final class ScreenView: NSView {
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
           guard let self, count > self.onScreenCount else { return }
-          set(ready ?? self.fallback(image))
+          set(ready)
         }
       }
     }
@@ -724,7 +728,7 @@ final class ScreenView: NSView {
   /// The picture as before, for one `WindowPicture` can't make ready: Core Animation matches its colours. In the light
   /// look on its own black, since its colours are made for that.
   private func fallback(_ image: CGImage) -> CGImage {
-    blackIsClear && !look.light ? clearingBlack(image) ?? image : image
+    blackIsClear && !windowLook.light ? clearingBlack(image) ?? image : image
   }
 
   /// The pictures made ready for the window (`WindowPicture`), one after another, off the main thread.
@@ -736,6 +740,8 @@ final class ScreenView: NSView {
   #if DEBUG
     /// What the picture's layer shows (the tests).
     var pictureContents: Any? { picture.contents }
+    /// The look its labels were last drawn in.
+    var labelLook: LabelLook { peaks.look }
   #endif
 
   /// The window can't be seen (covered, the display asleep, the screen locked): frames and the peaks aren't drawn,

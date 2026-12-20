@@ -20,8 +20,12 @@ final class LightPictureTests: XCTestCase {
     let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
     let ready = try XCTUnwrap(
       converter.picture(try XCTUnwrap(screen.image()), in: space, clear: true, floor: Frost.blackFloor, light: light))
+    return try pixels(ready)
+  }
+
+  private func pixels(_ ready: CGImage) throws -> [UInt32] {
     let data = try XCTUnwrap(ready.dataProvider?.data as Data?)
-    return (0..<screen.pixels.count).map { i in
+    return (0..<ready.width * ready.height).map { i in
       let (b, g, r, a) = (UInt32(data[i * 4]), UInt32(data[i * 4 + 1]), UInt32(data[i * 4 + 2]), UInt32(data[i * 4 + 3]))
       return r | g << 8 | b << 16 | a << 24
     }
@@ -134,6 +138,61 @@ final class LightPictureTests: XCTestCase {
     }
   }
 
+  /// A program's picture can be a PNG of any kind: with alpha, without it, with a palette. Each comes out light, the same
+  /// as the analyzer's own, and so does one at twice the size.
+  func testAProgramsPictureOfAnyLayoutIsLightToo() throws {
+    let screen = try screen("screen-915")
+    let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+    let own = try XCTUnwrap(screen.image())
+    let wanted = try drawn(screen, light: true)
+    func through(_ image: CGImage, _ light: Bool = true) throws -> CGImage? {
+      WindowPicture().picture(image, in: space, clear: true, floor: Frost.blackFloor, light: light)
+    }
+    func redrawn(_ scale: Int, _ info: CGImageAlphaInfo) throws -> CGImage {
+      let context = try XCTUnwrap(
+        CGContext(
+          data: nil, width: 480 * scale, height: 320 * scale, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+          bitmapInfo: info.rawValue))
+      context.interpolationQuality = .none
+      context.draw(own, in: CGRect(x: 0, y: 0, width: 480 * scale, height: 320 * scale))
+      return try XCTUnwrap(context.makeImage())
+    }
+    func png(_ image: CGImage) throws -> CGImage {
+      let data = NSMutableData()
+      let file = try XCTUnwrap(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+      CGImageDestinationAddImage(file, image, nil)
+      XCTAssertTrue(CGImageDestinationFinalize(file))
+      let source = try XCTUnwrap(CGImageSourceCreateWithData(data, nil))
+      return try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    }
+    // With a palette: each pixel the number of its colour.
+    let colours = Array(Set(screen.pixels))
+    XCTAssertLessThanOrEqual(colours.count, 256)
+    let table = colours.flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8 & 0xFF), UInt8($0 >> 16 & 0xFF)] }
+    let places = Dictionary(uniqueKeysWithValues: colours.enumerated().map { ($1, UInt8($0)) })
+    let palette = try XCTUnwrap(
+      CGImage(
+        width: 480, height: 320, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: 480,
+        space: try XCTUnwrap(CGColorSpace(indexedBaseSpace: space, last: colours.count - 1, colorTable: table)),
+        bitmapInfo: [], provider: try XCTUnwrap(CGDataProvider(data: Data(screen.pixels.map { places[$0]! }) as CFData)),
+        decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+    for (name, image) in [
+      ("with alpha", try redrawn(1, .premultipliedLast)), ("a PNG with alpha", try png(try redrawn(1, .premultipliedLast))),
+      ("a PNG without", try png(own)), ("with a palette", palette), ("a PNG with a palette", try png(palette)),
+    ] {
+      XCTAssertTrue(try pixels(try XCTUnwrap(through(image), name)) == wanted, name)
+    }
+    let twice = try pixels(try XCTUnwrap(through(try redrawn(2, .premultipliedLast))))
+    var off = 0
+    for y in 0..<320 {
+      for x in 0..<480 {
+        let large: UInt32 = twice[2 * y * 960 + 2 * x]
+        if large != wanted[y * 480 + x] { off += 1 }
+      }
+    }
+    XCTAssertEqual(off, 0, "twice the size")
+  }
+
   /// A picture of another kind, with more colours than the table has places, is left to Core Animation.
   func testAPictureOfManyColoursIsLeftAsItIs() throws {
     let many = Snapshot(width: 120, height: 100, pixels: (0..<12_000).map { UInt32($0) * 97 | 0xFF00_0000 })
@@ -165,6 +224,15 @@ final class LightPictureTests: XCTestCase {
     XCTAssertNotEqual(try shown(), dark, "light at once, no new picture needed")
     window.appearance = NSAppearance(named: .darkAqua)
     XCTAssertEqual(try shown(), dark, "and back")
+
+    // A picture that can't be light, a photo say, keeps its own colours in a light window, and its labels are dark.
+    window.appearance = NSAppearance(named: .aqua)
+    XCTAssertEqual(view.labelLook, .light)
+    let photo = Snapshot(width: 120, height: 100, pixels: (0..<12_000).map { UInt32($0) * 97 | 0xFF00_0000 })
+    view.show(try XCTUnwrap(photo.image()))
+    XCTAssertEqual(view.labelLook, .dark)
+    view.show(try XCTUnwrap(try screen("screen-915").image()))
+    XCTAssertEqual(view.labelLook, .light)
 
     // One picture of the dot, drawn in either appearance.
     let dot = TraceController.glyph(1, on: true)

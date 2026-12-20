@@ -154,8 +154,6 @@ put a window on the screen and never open a USB port. A feature or a bug is chec
   picture goes in the binary's own settings (`defaults write tinysa-screen themeColor green`).
 - Don't use `cacheDisplay`, which blurs the analyzer's pixels. On macOS 27, `CGWindowListCreateImage` returns blank
   pictures of the app's own windows.
-- `TINYSA_SCREEN_SHOWCASE_STORE=<path>` keeps a showcase's settings in a file of its own, so one in an app bundle with
-  the installed app's ID leaves that app's settings alone.
 - The other demos (`TINYSA_SCREEN_EDITOR_DEMO`, `TINYSA_SCREEN_RECORD_DEMO`, `TINYSA_SCREEN_WINDOW_DEMO`,
   `TINYSA_SCREEN_SPAN_DEMO`) open real windows.
 
@@ -367,16 +365,18 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   the main thread from its table, each colour worked out once. Menus, keypads and forms keep the analyzer's colours,
   their black words opaque. Words and traces stand at least 3 to 1 against the sheet, also over a nearly black page
   (`LightLookTests`). The dots on the Trace buttons and the held line take the same colours (`LightPicture.traces`,
-  `LabelLook.line`). It's the window's drawing alone: peaks, labels, recordings and what programs get come from the
-  analyzer's own picture, never from this one. Dark and Liquid Glass don't change with it, pixel for pixel.
+  `LabelLook.line`). A program's picture comes out light whatever its PNG's layout. One with too many colours to be the
+  analyzer's screen, such as a photo, keeps its own, and the labels on it are the dark ones (`ScreenView.staysDark`).
+  It's the window's drawing alone: peaks, labels, recordings and what programs get come from the analyzer's own picture,
+  never from this one. Dark and Liquid Glass don't change with it, pixel for pixel.
 - **Light labels in the light look.** In the app's own look, while the window is light, the labels and the Box are black
-  words on white (`LabelLook`). Every colour that differs is a value there, the sheet their edges are judged against
-  too, and the view gives the overlay the look before each drawing, so the next one after a change of theme has it, a
-  wash or a fade going on from where it was. Only their colours differ: never a label's size, place or state. Words
-  stand at least 4.5 to 1 on the background at every step of the wash and in every theme colour, and an edge or an
-  arrow 3 to 1 against the light sheet, a very light grey, where the edge alone gives a white label its shape
-  (`LabelLookTests`). Dark and Liquid Glass have the dark labels, and so do recordings, GIFs and screenshots, which lie
-  on the analyzer's black.
+  words on white (`LabelLook`). Every value that differs is there, the sheet their edges are worked out against too, and
+  the view gives the overlay the look before each drawing, so the next one after a change of theme has it, a wash or a
+  fade going on from where it was. Only their colours differ: never a label's size, place or state. What's under a label
+  shows through it a little: the white is at 60%, and edges and arrows at three quarters of the strength that gives each
+  colour 3 to 1 against the light sheet. Words stand at least 4.5 to 1 on the background at every step of the wash, over
+  anything and in every theme colour, and an edge or an arrow 2 to 1 against the sheet (`LabelLookTests`). Dark and
+  Liquid Glass have the dark labels, and so do recordings, GIFs and screenshots, which lie on the analyzer's black.
   `scripts/scenarios.sh label-states` pictures every state in three theme colours.
 - **Every window is a `ThemedWindow`.** It gives the text being typed in it the theme colour's selection shade as a
   field takes the keyboard (`ThemeColor.themeSelection`). A window's field editor is never replaced: SwiftUI's text

@@ -18,23 +18,26 @@ struct LabelLook: Equatable {
   var fillOpacity: CGFloat
   /// How strong the theme colour is over the background at a new label's wash's fullest.
   var washStrength: CGFloat
-  /// What the labels lie on: an edge and an arrow are judged against it (`mark`).
+  /// How strong an edge and an arrow are, of what `mark` works out for their colour: less lets more show through.
+  var edgeStrength: CGFloat
+  var arrowStrength: CGFloat
+  /// What the labels lie on: an edge's and an arrow's colours are worked out against it (`mark`).
   var sheet: NSColor
   /// The soft glow around the held line, the rings and the arrows, which keeps them apart from what they cross.
   var halo: NSColor
 
   static let dark = LabelLook(
-    light: false, words: .white, fill: .black, fillOpacity: 0.72, washStrength: PeakOverlay.washStrength, sheet: .black,
-    halo: .black)
+    light: false, words: .white, fill: .black, fillOpacity: 0.72, washStrength: PeakOverlay.washStrength,
+    edgeStrength: 1, arrowStrength: 1, sheet: .black, halo: .black)
 
-  /// The light labels. Their white is more opaque than the dark labels' black, so what's under them doesn't grey it.
-  /// Their wash is stronger, since a tint over white is paler than over black: at 85% a new label stands as far from the
+  /// The light labels. The traces, the grid and what's behind the window show through them a little: white at 60%, with
+  /// edges and arrows at three quarters of their strength. Black words stand 7 to 1 or more on that over anything. Their wash is stronger, since a tint over white is paler than over black: at 85% a new label stands as far from the
   /// rest as it does in the dark look in most of the theme colours, and black words still have 4.5 to 1 on each of them
   /// (4.6 on Purple, the least).
   /// What stands against the sheet, a very light grey (`Frost.lightSheet`), stands against white too.
   static let light = LabelLook(
-    light: true, words: .black, fill: .white, fillOpacity: 0.9, washStrength: 0.85,
-    sheet: Frost.lightSheet, halo: .white)
+    light: true, words: .black, fill: .white, fillOpacity: 0.6, washStrength: 0.85, edgeStrength: 0.75,
+    arrowStrength: 0.75, sheet: Frost.lightSheet, halo: .white)
 
   /// The held line and its tags in `color`: as chosen on black, and in the light look as a trace of that colour is
   /// there (`LightPicture`).
@@ -74,28 +77,34 @@ struct LabelLook: Equatable {
     ).cgColor
   }
 
-  /// A label's edge and its arrow: their colour and how opaque they are. In the light look an arrow is `solid`, the
-  /// colour the edge shows on the sheet: its light glow is under the arrow too, and seen through it made the arrow
-  /// paler than the edge it starts at.
+  /// A label's edge and its arrow: their colours and how opaque they are. In the light look an arrow has a colour of its
+  /// own, what the edge would show on the sheet at its full strength: its light glow is under the arrow too, and seen
+  /// through it made the arrow paler than the edge it starts at.
   struct Mark: Equatable {
     var color: NSColor
     var opacity: CGFloat
-    var solid: NSColor?
-
-    var arrow: (color: NSColor, opacity: CGFloat) { solid.map { ($0, 1) } ?? (color, opacity) }
+    var arrowColor: NSColor
+    var arrowOpacity: CGFloat
   }
 
   /// The edge and the arrow in the labels' `color`. On black, as a GIF has them (`PeakLook.Color.markAlpha`). On a light
-  /// sheet the edge alone gives a white label its shape, so it has 3 to 1 against the sheet: as translucent as that
-  /// allows, and a colour too bright for it even when solid (yellow, cyan) taken as little darker as gets it there.
+  /// sheet a colour is first taken to 3 to 1 against the sheet: as translucent as that allows, and one too bright for it
+  /// even when solid (yellow, cyan) as little darker as gets it there. Then it's as strong as the look has it
+  /// (`edgeStrength`, `arrowStrength`), so every colour is softened alike.
   func mark(_ color: NSColor) -> Mark {
-    guard light else { return Mark(color: color, opacity: CGFloat(PeakColor.look(color).markAlpha)) }
-    guard let own = color.usingColorSpace(.sRGB) else { return Mark(color: color, opacity: 1) }
+    func made(_ color: NSColor, _ opacity: CGFloat, arrow: NSColor, _ arrowOpacity: CGFloat) -> Mark {
+      Mark(
+        color: color, opacity: opacity * edgeStrength, arrowColor: arrow, arrowOpacity: arrowOpacity * arrowStrength)
+    }
+    guard light, let own = color.usingColorSpace(.sRGB) else {
+      let opacity = light ? 1 : CGFloat(PeakColor.look(color).markAlpha)
+      return made(color, opacity, arrow: color, opacity)
+    }
     for opacity in [0.8, 0.85, 0.9, 0.95] as [CGFloat] {
       let seen = sheet.blended(withFraction: opacity, of: own) ?? own
-      if Look.contrast(seen, sheet) >= 3 { return Mark(color: own, opacity: opacity, solid: seen) }
+      if Look.contrast(seen, sheet) >= 3 { return made(own, opacity, arrow: seen, 1) }
     }
     let legible = Look.legible(own, on: sheet).usingColorSpace(.sRGB) ?? own
-    return Mark(color: legible, opacity: 1, solid: legible)
+    return made(legible, 1, arrow: legible, 1)
   }
 }
