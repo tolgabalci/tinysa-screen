@@ -31,6 +31,9 @@ public struct GIFOptions: Hashable, Sendable {
   /// (`Clip.labelRoom`), and the GIF as tall as the most of it they use in any of its pictures, from its first to its
   /// last. Off, the GIF is never taller than the screen and its labels stay on it.
   public var labelsAbove = true
+  /// Light or dark: the analyzer's own colours on its black, or the light window's on its plain sheet (`LightPicture`),
+  /// the labels and the strip with it. The recording has the analyzer's own pictures, so it can be made either way.
+  public var appearance = PictureAppearance.dark
   /// The formats of the date and time: the Mac's own, by default.
   public var locale: Locale
   public var timeZone: TimeZone
@@ -338,7 +341,7 @@ public enum GIF {
     let (width, height) = (last.width, last.height)
     let scale = min(max(options.scale, 1), 4)
     var caption = CaptionStrip(width: width * scale, scale: scale, options: options)
-    // Room for labels above the screen, as much as the window's labels took anywhere in the clip (`LabelRoom`), black,
+    // Room for labels above the screen, as much as the window's labels took anywhere in the clip (`LabelRoom`), empty,
     // its labels laid out with that room as the window's were. They're laid out afresh over the GIF's own pictures, so
     // the label that took the most room in the window may go lower here (54 pixels above the screen there, 22 here, in
     // one inventory): what none of them used comes off the top at the end (`Rendered.unused`).
@@ -355,7 +358,7 @@ public enum GIF {
       func layouts(above: Int) -> (picture: PeakPicture, memory: LabelMemory) {
         let picture = PeakPicture(
           width: width * scale, height: above + screenHeight, scale: scale, look: look, locale: options.locale,
-          timeZone: options.timeZone, above: above)
+          timeZone: options.timeZone, above: above, appearance: options.appearance)
         let memory = LabelMemory()
         if let window = clip.labels(at: clip.start) { memory.seed(window, scale: CGFloat(scale), above: CGFloat(above)) }
         return (picture, memory)
@@ -381,6 +384,9 @@ public enum GIF {
     let canvasHeight = band + screenHeight + (caption?.height ?? 0)
     started(canvasWidth)
 
+    // The room above the screen, and each picture as it comes, in the GIF's own colours.
+    let ground = Self.ground(options.appearance)
+    let light = options.appearance == .light ? LightPicture.Painter() : nil
     var palette = Palette()
     var lzw = LZWEncoder()
     var shown: [UInt32]?
@@ -391,7 +397,7 @@ public enum GIF {
       clip.hasPeaks
         ? PeakPicture(
           width: canvasWidth, height: band + screenHeight, scale: scale, look: look, locale: options.locale,
-          timeZone: options.timeZone, above: band) : nil
+          timeZone: options.timeZone, above: band, appearance: options.appearance) : nil
     }
     var peaks:
       (state: PeakHold.State?, pixels: [UInt32]?, drawing: Int, washes: [Int: Double], leaving: [PeakPicture.Leaving]) =
@@ -428,7 +434,8 @@ public enum GIF {
       caption == nil
       ? options.speedMark.map {
         CaptionStrip.badge(
-          $0, scale: scale, width: canvasWidth, right: corner.right * scale, top: corner.top * scale + band)
+          $0, scale: scale, width: canvasWidth, right: corner.right * scale, top: corner.top * scale + band,
+          appearance: options.appearance)
       } : nil
     for (k, event) in events.enumerated() {
       if k % 16 == 0, stop() { return nil }
@@ -436,7 +443,7 @@ public enum GIF {
       var pixels = shown
       // Each frame unpacked in a pool of its own: a GIF of a night's thousands of frames never holds them all.
       if event.frame != shownFrame, let snapshot = autoreleasepool(invoking: { frames[event.frame].snapshot() }) {
-        pixels = snapshot.pixels
+        pixels = light?.picture(of: snapshot).pixels ?? snapshot.pixels
       }
       guard let pixels else { continue }
       var strip: [UInt32]?
@@ -504,7 +511,7 @@ public enum GIF {
       let across = peaks.pixels == nil ? 0 : covered.across
       if (peaks.drawing, across) != (drawnPeaks.drawing, drawnPeaks.across) {
         drawnPeaks = (peaks.drawing, across, Self.cut(peaks.pixels, across: across, width: canvasWidth))
-        highest = min(highest, Self.clearBlack(&drawnPeaks.pixels, band: band, width: canvasWidth))
+        highest = min(highest, Self.clearGround(&drawnPeaks.pixels, band: band, width: canvasWidth, ground: ground))
       }
 
       // The rows that changed: the room above, the screen's at the GIF's size, and the strip's under it.
@@ -537,11 +544,11 @@ public enum GIF {
       var i = 0
       for y in rows {
         if y < band {
-          // The room above the screen: black, the labels there.
+          // The room above the screen: its ground, the labels there.
           let top = y * canvasWidth
           for x in 0..<canvasWidth {
             let hold = drawnPeaks.pixels?[top + x] ?? 0
-            own[i] = palette.index(PeakPicture.shown(hold, over: PeakPicture.black))
+            own[i] = palette.index(PeakPicture.shown(hold, over: ground))
             i += 1
           }
         } else if y < picked, let over = drawnPeaks.pixels {
@@ -654,14 +661,19 @@ public enum GIF {
     return LabelRoom.stepsWanted(now.need, more, lastResort: LabelRoom.steps - 1) * step
   }
 
-  /// The hold's drawing `pixels` left clear where it shows black in the room above the screen, its top `band` rows, black
-  /// already (a line's dark edge): the first row of them with anything drawn, `band` when none has.
-  static func clearBlack(_ pixels: inout [UInt32]?, band: Int, width: Int) -> Int {
+  /// What a picture has where the screen has nothing: the analyzer's black, or the light sheet.
+  static func ground(_ appearance: PictureAppearance) -> UInt32 {
+    appearance == .light ? LightPicture.sheetPixel : PeakPicture.black
+  }
+
+  /// The hold's drawing `pixels` left clear where it shows only the `ground` in the room above the screen, its top
+  /// `band` rows, all ground already (a line's edge): the first row of them with anything drawn, `band` when none has.
+  static func clearGround(_ pixels: inout [UInt32]?, band: Int, width: Int, ground: UInt32) -> Int {
     guard band > 0, pixels != nil else { return band }
     var first = band
     for y in 0..<band {
       for i in (y * width)..<((y + 1) * width) where pixels![i] != 0 {
-        if PeakPicture.shown(pixels![i], over: PeakPicture.black) == PeakPicture.black {
+        if PeakPicture.shown(pixels![i], over: ground) == ground {
           pixels![i] = 0
         } else if first == band {
           first = y
@@ -671,12 +683,10 @@ public enum GIF {
     return first
   }
 
-  /// How many of the top `band` rows of a hold's drawing `pixels` show nothing, in whole pixels of the screen
-  /// (`scale`): the room above the screen its labels leave unused.
-  static func unusedRows(_ pixels: [UInt32], band: Int, width: Int, scale: Int) -> Int {
-    let lit = (0..<band).first { y in
-      pixels[(y * width)..<((y + 1) * width)].contains { PeakPicture.shown($0, over: PeakPicture.black) != PeakPicture.black }
-    }
+  /// How many of the top `band` rows of a picture's `pixels` show nothing but its `ground`, in whole pixels of the
+  /// screen (`scale`): the room above the screen its labels leave unused.
+  static func unusedRows(_ pixels: [UInt32], band: Int, width: Int, scale: Int, ground: UInt32) -> Int {
+    let lit = (0..<band).first { y in pixels[(y * width)..<((y + 1) * width)].contains { $0 != ground } }
     return (lit ?? band) / scale * scale
   }
 
@@ -688,26 +698,28 @@ public enum GIF {
     let width = screen.width * scale
     var strip = CaptionStrip(width: width, scale: scale, options: options)
     let screenHeight = screen.height * scale
-    // `above`: room for the labels above the screen, in its pixels, black (`LabelRoom`): with labels only.
+    // `above`: room for the labels above the screen, in its pixels, its ground (`LabelRoom`): with labels only.
     let band = peaks != nil ? options.labelRoom(above) * scale : 0
     let picked = band + screenHeight
     var unused = keeping == .all ? 0 : band
-    var pixels = [UInt32](repeating: PeakPicture.black, count: width * (picked + (strip?.height ?? 0)))
+    let ground = Self.ground(options.appearance)
+    let drawn = options.appearance == .light ? LightPicture.Painter().picture(of: screen) : screen
+    var pixels = [UInt32](repeating: ground, count: width * (picked + (strip?.height ?? 0)))
     for y in 0..<screenHeight {
       let row = (y / scale) * screen.width
-      for x in 0..<width { pixels[(y + band) * width + x] = screen.pixels[row + x / scale] }
+      for x in 0..<width { pixels[(y + band) * width + x] = drawn.pixels[row + x / scale] }
     }
     let across = ScreenState.of(screen).peaksWidth(screen.width) * scale
     if let look = options.peaks, let peaks, across > 0 {
       let hold = PeakPicture(
         width: width, height: picked, scale: scale, look: look, locale: options.locale, timeZone: options.timeZone,
-        above: band)
+        above: band, appearance: options.appearance)
       // None over a keypad, and only the graph left of a menu, as the window draws it.
       let drawn = hold.pixels(for: peaks, memory: labels)
       for (i, pixel) in drawn.enumerated() where pixel != 0 && i % width < across {
         pixels[i] = PeakPicture.shown(pixel, over: pixels[i])
       }
-      if keeping != .all { unused = unusedRows(pixels, band: band, width: width, scale: scale) }
+      if keeping != .all { unused = unusedRows(pixels, band: band, width: width, scale: scale, ground: ground) }
     }
     if case .rows(let rows) = keeping {
       let over = band - max(0, rows) * scale
@@ -721,7 +733,10 @@ public enum GIF {
     }
     if strip == nil, let mark = options.speedMark {
       let corner = CaptionStrip.badgeCorner(on: screen)
-      CaptionStrip.badge(mark, scale: scale, width: width, right: corner.right * scale, top: corner.top * scale + band)
+      CaptionStrip.badge(
+        mark, scale: scale, width: width, right: corner.right * scale, top: corner.top * scale + band,
+        appearance: options.appearance
+      )
         .cover(&pixels, rows: 0..<picked, width: width) { $0 }
     }
     if unused > 0 { pixels.removeFirst(unused * width) }

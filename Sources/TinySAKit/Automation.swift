@@ -399,7 +399,7 @@ public final class Automation: @unchecked Sendable {
     "session-requests", "session-wrapper", "mark", "live-reads-unechoed", "send-values", "sweeps-dropped",
     "record-stop-line", "first-sweep-read", "data-peaks-exact", "frames-let-go", "no-app-nap", "unread-exact", "setup",
     "peaks-range", "record-kept", "session-close", "clean-start", "peak-heights", "peaks-paused", "peaks-seen",
-    "input-warning", "screenshot-label-overflow",
+    "input-warning", "screenshot-label-overflow", "light-pictures",
   ]
 
   /// The window closing at a program's request (`close`): set by the app, which closes only a window a program
@@ -2600,8 +2600,12 @@ public final class Automation: @unchecked Sendable {
       showsElapsed: request.elapsed ?? true, showsProgress: request.progress ?? true,
       showsSpeed: request.speedIndicator ?? true, speed: speed, framesPerSecond: request.fps)
     options.showsNote = request.caption != nil
+    options.appearance = appearance(request)
     return options
   }
+
+  /// A program's GIF or picture is dark, in the analyzer's own colours, unless it asks for light, whatever the window is.
+  static func appearance(_ request: ControlRequest) -> PictureAppearance { request.light == true ? .light : .dark }
 
   private func capture(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
     // The seconds kept: the app's window keeps them (a debug check's host too); the command line on its own doesn't.
@@ -2821,8 +2825,9 @@ public final class Automation: @unchecked Sendable {
     var options = GIFOptions(scale: scale, showsDate: false, showsTime: false)
     options.peaks = shot.look
     options.labelsAbove = shot.request.labelOverflow ?? peakSettings().labelsAbove
+    options.appearance = Self.appearance(shot.request)
     let picture =
-      scale == 1 && held == nil
+      scale == 1 && held == nil && options.appearance == .dark
       ? shot.snapshot
       : GIF.stillWithRoom(shot.snapshot, caption: Caption(clock: shot.time), options: options, peaks: held)
     guard let png = picture.png() else { return .failure("Couldn't make the picture.") }
@@ -3084,6 +3089,7 @@ public final class Automation: @unchecked Sendable {
     var options = GIFOptions(scale: request.scale == 2 ? 2 : 1, showsDate: false, showsTime: false)  // as a screenshot's
     options.peaks = peakSettings().look
     options.labelsAbove = request.labelOverflow ?? peakSettings().labelsAbove
+    options.appearance = Self.appearance(request)
     let labelled = held.map { Self.picturePeaks($0, for: reply.peaks ?? []) }
     let still = GIF.stillWithRoom(snapshot, caption: Caption(clock: time), options: options, peaks: labelled)
     guard let png = still.png() else {

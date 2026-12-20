@@ -11,8 +11,14 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   waterfall is clear where it's quiet and blue to red where there are signals. Traces 1 to 4 are gold, green, magenta
   and red there, and so are the dots on their buttons. The peak labels and the Box are black words on white that lets
   the traces show through a little, and the side list has dark words too. With Reduce transparency on, the grey is
-  plain. The analyzer's own menus and keypads keep their colours, and so do recordings, GIFs, screenshots and the
-  pictures programs get. Dark and Liquid Glass are as they were.
+  plain. The analyzer's own menus and keypads keep their colours, and so do the pictures programs get. Dark and Liquid
+  Glass are as they were.
+- **Light GIFs and screenshots.** While the window is light, the GIFs you make and the screenshots you take are light
+  too, with the light window's colours and labels on a plain light grey and a light strip under the screen. The editor
+  has **Appearance**, Light or Dark for the GIF at hand, and **Settings › GIFs › Appearance** chooses the default: Match
+  Window, Light or Dark. A recording keeps the analyzer's own picture, so one recording can be saved either way.
+  `tinysa-screen record`, `capture`, `screenshot` and the picture of `peaks` stay dark unless asked with `--light`
+  (`light` over MCP and in Python), and dark GIFs are as they were.
 - The analyzer's picture keeps a margin at its left and right in every look, at least 20 points and the same at both
   sides. While the side list shows, the one at the right goes up to the list's words. The tinySA's settings at the left
   were drawn at the window's very edge. Your window stays the size it is. Actual, Double and Triple Size give the

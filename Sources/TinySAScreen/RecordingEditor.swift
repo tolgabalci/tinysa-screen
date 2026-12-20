@@ -30,6 +30,9 @@ struct RecordingEditor: View {
   /// The choices' height in one column beside the picture, measured even while they show in two, and a guess before.
   @State private var oneColumnHeight: CGFloat = 640
   @Environment(\.displayScale) private var displayScale
+  /// The window's and Settings' light or dark, for a GIF whose own isn't chosen here: the preview follows both.
+  @Environment(\.colorScheme) private var colorScheme
+  @AppStorage(Preferences.Key.gifAppearance, store: Preferences.defaults) private var gifAppearance = ""
 
   /// The column beside the picture, the window's smallest content, and what isn't the picture in its size.
   static let side: CGFloat = 250
@@ -72,6 +75,7 @@ struct RecordingEditor: View {
   }
 
   var body: some View {
+    let _ = (colorScheme, gifAppearance)
     VStack(alignment: .leading, spacing: 14) {
       header
       GeometryReader { area in
@@ -287,7 +291,7 @@ struct RecordingEditor: View {
           .resizable()
           .interpolation(whole ? .none : .high)
       } else {
-        Color.black
+        Color(nsColor: options.appearance == .light ? Frost.lightSheet : .black)
       }
     }
     .frame(width: width, height: height)
@@ -358,8 +362,8 @@ struct RecordingEditor: View {
 
   // MARK: Beside the picture
 
-  /// The GIF's choices beside the picture: first Resolution, Speed and Frames a second, which weigh most on its size
-  /// (shown above them), then the peaks, the labels and how it plays. Where one column would scroll and the window is
+  /// The GIF's choices beside the picture: first Appearance, which changes all of it, then Resolution, Speed and Frames
+  /// a second, which weigh most on its size (shown above them), then the peaks, the labels and how it plays. Where one column would scroll and the window is
   /// wide enough, two columns, and choices that fit on a line put on one. The one column's height is measured either
   /// way, from a hidden copy of it while two show, for the choice between them (`arrangement`) and the window's first
   /// size.
@@ -433,6 +437,17 @@ struct RecordingEditor: View {
   }
 
   @ViewBuilder private var making: some View {
+    group(GIFAppearance.title) {
+      Picker(GIFAppearance.title, selection: Binding(get: { options.appearance }, set: { model.choices.appearance = $0 })) {
+        Text(GIFAppearance.light.name).tag(PictureAppearance.light)
+        Text(GIFAppearance.dark.name).tag(PictureAppearance.dark)
+      }
+      .pickerStyle(.segmented)
+      .labelsHidden()
+      .help(
+        "Makes this GIF light or dark, the labels and the strip under the screen with it. It starts as Settings › GIFs › "
+          + "Appearance has it.")
+    }
     group("Resolution") {
       ViewThatFits(in: .horizontal) {
         resolution
@@ -799,7 +814,7 @@ struct RecordingEditor: View {
     let labelsAbove: Bool
   }
 
-  /// What the estimated size is measured again for: the part kept, the resolution, the speed and frames a second,
+  /// What the estimated size is measured again for: the part kept, light or dark, the resolution, the speed and frames a second,
   /// whether there's a strip under the screen, how the peaks are drawn and how many of them are labeled (past ten, the
   /// box lists them in two columns). Not the peak hold time or New peak capture, a label more or less in a strip that
   /// stays, the speed shown, Loop or the pause at the end: they change the size a little at most, and the spinner would
@@ -811,6 +826,7 @@ struct RecordingEditor: View {
     let speed: Double
     let framesPerSecond: Int?
     let strip: Bool
+    let appearance: PictureAppearance
     let peaks: PeakLook?
     /// Number of peaks, while the GIF draws them: nil without them, when the number changes nothing.
     let peakCount: Int?
@@ -822,6 +838,7 @@ struct RecordingEditor: View {
       speed = options.speed
       framesPerSecond = options.framesPerSecond
       strip = options.hasCaption
+      appearance = options.appearance
       peaks = options.peaks
       peakCount = options.peaks == nil ? nil : hold.count
     }

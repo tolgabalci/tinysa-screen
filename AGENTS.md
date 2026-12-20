@@ -132,8 +132,8 @@ put a window on the screen and never open a USB port. A feature or a bug is chec
   20 times a second into `glow/` (`TINYSA_SCREEN_SHOWCASE_GLOW_HOLD=1` holds it at a level on the screen), `TINYSA_SCREEN_SHOWCASE_RECORDING=1` has the toolbar's width sweep show Record as while recording (Stop 0:19, red),
   `TINYSA_SCREEN_SHOWCASE_PAUSED` shows the
   peaks as paused, `TINYSA_SCREEN_SHOWCASE_WASH=0.8` draws every label as new that many seconds ago, its wash then, `TINYSA_SCREEN_SHOWCASE_LABEL_ROOM=2` holds the labels' room above the picture at that step (`LabelRoom`), `TINYSA_SCREEN_SHOWCASE_MARKERS=3` rings the first three of the tinySA's markers a picture shows, `TINYSA_SCREEN_SHOWCASE_HIGHLIGHT=3,4` highlights the side list's first three rows with the pointer
-  over the fifth, their peaks circled, and `TINYSA_SCREEN_SHOWCASE_LOOK=light` draws the window in the light
-  appearance, with `TINYSA_SCREEN_SHOWCASE_REDUCE_TRANSPARENCY=1` as with the Mac's Reduce transparency on.
+  over the fifth, their peaks circled, and `TINYSA_SCREEN_SHOWCASE_LOOK=light` draws the window or the editor in the
+  light appearance, with `TINYSA_SCREEN_SHOWCASE_REDUCE_TRANSPARENCY=1` as with the Mac's Reduce transparency on.
 - To look at the frost or the glass, `TINYSA_SCREEN_SHOWCASE_ON_SCREEN=<seconds>` puts the showcase's window on the
   screen for that long after its frames (closing it ends the run), at `TINYSA_SCREEN_SHOWCASE_ORIGIN=x,y` if given.
   A theme colour or glass level for that run alone goes in the binary's own
@@ -288,8 +288,17 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   whatever the Mac's appearance. No toolbar item tracks the list's edge, which would split the toolbar in two and
   take `ToolbarFit`'s room. Showing, hiding or widening the list never changes the window's frame, and the split
   view keeps no click for its divider.
-- **Recordings never change with the look.** Recordings, GIFs and screenshots take the analyzer's own pictures, black
-  and all.
+- **A recording is the analyzer's own, and a GIF is light or dark.** A recording keeps the analyzer's pictures, black and
+  all, whatever the look, so the same one can be saved either way. A GIF is made light or dark (`GIFOptions.appearance`):
+  as the window is when it's made, unless Settings › GIFs › Appearance or the editor says another, and the app's
+  screenshots go by that setting too. It's read when the theme colour is: as Stop & Save stops the recording, and in the
+  editor as the GIF is saved or copied. The editor's choice is for the GIF at hand and is never kept. What a program
+  asks for (`record`, `capture`, `screenshot`, the picture of `peaks`, MCP, Python) is dark unless it asks for `light`,
+  since programs read those pictures by their colours. A light GIF is the light window with nothing behind it: the plain
+  sheet (`LightPicture.sheet`), the same colours, the same labels. Both take them from TinySAKit (`LightPicture`,
+  `LabelColours`), so change a colour there and never in one of them. A dark GIF doesn't change with any of it, byte for
+  byte. Anything that reads a saved GIF back by its colours reads both (`ThumbnailPicture.Pixels.readable`).
+  `LightGIFTests` checks it.
 - **No overflow menu in the toolbar.** As room runs out, `ToolbarFit` shortens Clear Peaks to Clear, then Max Decay to
   Decay, then the trace buttons to T1 to T4, then shortens the window's title to "tinySA Screen" over its version
   (`TitleBar.compact`: what other programs do with the tinySA stays the subtitle), then joins the trace buttons into
@@ -374,8 +383,8 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   (`LightLookTests`). The dots on the Trace buttons and the held line take the same colours (`LightPicture.traces`,
   `LabelLook.line`). A program's picture comes out light whatever its PNG's layout. One with too many colours to be the
   analyzer's screen, such as a photo, keeps its own, and the labels on it are the dark ones (`ScreenView.staysDark`).
-  It's the window's drawing alone: peaks, labels, recordings and what programs get come from the analyzer's own picture,
-  never from this one. Dark and Liquid Glass don't change with it, pixel for pixel.
+  Peaks, labels and recordings come from the analyzer's own picture, never from this one. Dark and Liquid Glass don't
+  change with it, pixel for pixel.
 - **Light labels in the light look.** In the app's own look, while the window is light, the labels and the Box are black
   words on white (`LabelLook`). Every value that differs is there, the sheet their edges are worked out against too, and
   the view gives the overlay the look before each drawing, so the next one after a change of theme has it, a wash or a
@@ -383,7 +392,7 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   shows through it a little: the white is at 60%, and edges and arrows at three quarters of the strength that gives each
   colour 3 to 1 against the light sheet. Words stand at least 4.5 to 1 on the background at every step of the wash, over
   anything and in every theme colour, and an edge or an arrow 2 to 1 against the sheet (`LabelLookTests`). Dark and
-  Liquid Glass have the dark labels, and so do recordings, GIFs and screenshots, which lie on the analyzer's black.
+  Liquid Glass have the dark labels, and a GIF or a screenshot has those of its own appearance.
   `scripts/scenarios.sh label-states` pictures every state in three theme colours.
 - **Every window is a `ThemedWindow`.** It gives the text being typed in it the theme colour's selection shade as a
   field takes the keyboard (`ThemeColor.themeSelection`). A window's field editor is never replaced: SwiftUI's text

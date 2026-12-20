@@ -112,3 +112,21 @@ public struct ScreenParts: Equatable, Sendable {
     return best.isEmpty ? best : best.lowerBound..<max(best.upperBound, height * 311 / 320)
   }
 }
+
+extension ScreenParts {
+  /// The runs of a light picture's pixels, each in its inks (`LightPicture.Inks`), `row` pixels from one row to the next
+  /// (`width` unless given): the graph and its words, the waterfall, then over them what keeps the analyzer's own
+  /// colours, its black too (`plates`).
+  public func eachRun(width: Int, height: Int, row: Int? = nil, _ run: (Range<Int>, LightPicture.Inks) -> Void) {
+    let row = row ?? width
+    for y in 0..<height {
+      let start = y * row
+      let left = waterfall.contains(y) ? self.left : width
+      run(start..<start + left, .light)
+      run(start + left..<start + width, .waterfall)
+    }
+    for plate in plates {
+      for y in plate.rows { run(y * row + plate.columns.lowerBound..<y * row + plate.columns.upperBound, .own) }
+    }
+  }
+}

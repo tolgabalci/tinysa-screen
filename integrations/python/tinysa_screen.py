@@ -638,15 +638,17 @@ class Session:
 
     def screenshot(self, output: str, peaks: bool | None = None, scale: int | None = None,
                    min_height: float | None = None, relative_height: float | None = None,
-                   label_overflow: bool | None = None) -> dict:
+                   label_overflow: bool | None = None, light: bool | None = None) -> dict:
         """The analyzer's screen as the commands before left it, as a PNG (tinySA Screen's peaks on it unless
         peaks=False; min_height and relative_height as for peaks). Labels that crowd near the top can go above the
-        screen, the picture taller for them, unless label_overflow=False."""
+        screen, the picture taller for them, unless label_overflow=False. light=True makes it light, with dark words
+        and traces on light grey, where it's otherwise in the analyzer's own colours on black."""
         return self.request('screenshot', output=os.path.abspath(output), peaks=peaks, scale=scale,
-                            min_height=min_height, relative_height=relative_height, label_overflow=label_overflow)
+                            min_height=min_height, relative_height=relative_height, label_overflow=label_overflow,
+                            light=light)
 
     def record(self, output: str, seconds: float, **options) -> dict:
-        """A GIF of the next `seconds` (speed=, fps=, min_playing=, peaks=, min_height=, relative_height=,
+        """A GIF of the next `seconds` (speed=, fps=, min_playing=, peaks=, min_height=, relative_height=, light=True,
         caption='purpose', start=/stop= for a span of its own, clean_start=True to wait for a quiet spell and clear
         the tinySA's held traces first...): its file, frames, playing time and every peak it held."""
         return self.request('record', output=os.path.abspath(output), seconds=seconds, **options)

@@ -52,6 +52,13 @@ public struct PeakLook: Hashable, Sendable {
 
     var pixel: UInt32 { Snapshot.pixel(r: red, g: green, b: blue) }
 
+    /// The same from parts of 0 to 1, and as them.
+    init(_ c: LightPicture.RGB) {
+      func byte(_ v: Double) -> UInt8 { UInt8((min(max(v, 0), 1) * 255).rounded()) }
+      self.init(red: byte(c.r), green: byte(c.g), blue: byte(c.b))
+    }
+    var rgb: LightPicture.RGB { (Double(red) / 255, Double(green) / 255, Double(blue) / 255) }
+
     /// How opaque the labels' edges and arrows are in this colour, so the traces and the grid show through them
     /// where labels crowd: 0.8, which lets a fifth of what's under a mark through and keeps a bright colour (orange,
     /// pink, cyan, blue) over 3 to 1 against the graph's black. A darker colour is made more opaque, in steps of
@@ -247,7 +254,8 @@ extension PeakHold {
 /// in a tag of that colour, placed as the labels are (right above its peak where there's room), and the readouts in a
 /// black box edged in it, where the window puts them; else above each peak, when, the megahertz and the level in a
 /// black box edged in the labels' colour. In few colours, its edges crisp and its words in eight shades over their
-/// tags and boxes, so a GIF keeps every colour exact.
+/// tags and boxes, so a GIF keeps every colour exact. In a light
+/// picture the line, the labels and the box have the light window's colours (`Inks`).
 struct PeakPicture {
   let width: Int
   let height: Int
@@ -259,6 +267,7 @@ struct PeakPicture {
   let locale: Locale
   let timeZone: TimeZone
   private let color: UInt32
+  private let inks: Inks
   private let font: CTFont
   private let lineHeight: Int
   private let descent: CGFloat
@@ -266,12 +275,54 @@ struct PeakPicture {
   static let black = Snapshot.pixel(r: 0, g: 0, b: 0)
   static let white = Snapshot.pixel(r: 255, g: 255, b: 255)
 
+  /// The colours a light picture's peaks differ in, `LabelColours` as pixels: the rest, the labels' places, sizes and
+  /// words, is the same in both.
+  private struct Inks {
+    /// What the picture has where the screen has nothing, the analyzer's black or the light sheet: the held line's
+    /// edges are in it.
+    var ground: UInt32
+    /// The held line.
+    var line: UInt32
+    /// The words on a label or the box, and what they're on.
+    var words: UInt32
+    var fill: UInt32
+    /// The held line's flat part over nothing drawn (`PeakHold.flatOpacity`): mixed with the black in a dark picture,
+    /// and see-through in a light one.
+    var faint: UInt32?
+    /// A label's edge and an arrow, as opaque as they are, and the box's edge.
+    var edge: UInt32
+    var arrow: UInt32
+    var box: UInt32
+
+    static func of(_ appearance: PictureAppearance, _ look: PeakLook) -> Inks {
+      let mark = look.labelColor.pixel(alpha: look.labelColor.markAlpha)
+      guard appearance == .light else {
+        return Inks(
+          ground: black, line: look.color.pixel, words: white, fill: black, faint: nil, edge: mark, arrow: mark,
+          box: look.color.pixel)
+      }
+      let line = PeakLook.Color(LightPicture.ink(look.color.rgb))
+      let label = LabelColours.mark(look.labelColor.rgb)
+      let box = LabelColours.mark(look.color.rgb)
+      return Inks(
+        ground: LightPicture.sheetPixel, line: line.pixel, words: PeakLook.Color(LabelColours.words).pixel,
+        fill: PeakLook.Color(LabelColours.fill).pixel, faint: line.pixel(alpha: PeakHold.flatOpacity),
+        edge: PeakLook.Color(label.edge).pixel(alpha: label.edgeOpacity),
+        arrow: PeakLook.Color(label.arrow).pixel(alpha: label.arrowOpacity),
+        box: PeakLook.Color(box.edge).pixel(alpha: box.edgeOpacity))
+    }
+  }
+  /// Light or dark (`Inks`).
+  let appearance: PictureAppearance
+
   /// For a picture `width` by `height` pixels, `scale` of them to each of the screen's, the screen `above` rows down
   /// from its top (room for labels above it).
   init(
     width: Int, height: Int, scale: Int, look: PeakLook, locale: Locale = .current, timeZone: TimeZone = .current,
-    above: Int = 0
+    above: Int = 0, appearance: PictureAppearance = .dark
   ) {
+    self.appearance = appearance
+    inks = .of(appearance, look)
     self.width = width
     self.height = height
     self.above = max(0, above)
@@ -395,7 +446,7 @@ struct PeakPicture {
       let padding = 2 * scale + (labelEdge - 1)
       drawBox(
         label.drawn.lines, x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), padding: padding,
-        edge: label.drawn.byHand ? look.labelColor.pixel : look.labelColor.pixel(alpha: look.labelColor.markAlpha),
+        edge: label.drawn.byHand ? look.labelColor.pixel : inks.edge,
         centred: true, filled: label.drawn.byHand, darkWords: look.labelColor.takesDarkWords, edgeWidth: labelEdge,
         clear: !label.drawn.byHand, wash: 0, into: &own)
     }
@@ -442,9 +493,11 @@ struct PeakPicture {
       previous = point
     }
     if risen != nil {
-      for i in pixels.indices where faint[i] && !edge[i] { pixels[i] = Self.mix(pixels[i], color, PeakHold.flatOpacity) }
+      for i in pixels.indices where faint[i] && !edge[i] {
+        pixels[i] = inks.faint ?? Self.mix(pixels[i], inks.line, PeakHold.flatOpacity)
+      }
     }
-    for i in pixels.indices where edge[i] { pixels[i] = line[i] ? color : Self.black }
+    for i in pixels.indices where edge[i] { pixels[i] = line[i] ? inks.line : inks.ground }
   }
 
   /// `over` laid on `under` at `amount` (0 to 1), opaque.
@@ -485,12 +538,12 @@ struct PeakPicture {
     let x = max(0, min(state.quietSpot.x * scale, right - box.width))
     let y = max(0, state.quietSpot.y * scale) + above
     drawBox(
-      [title] + Array(repeating: "", count: rows - 1), x: x, y: y, width: box.width, padding: padding, edge: color,
+      [title] + Array(repeating: "", count: rows - 1), x: x, y: y, width: box.width, padding: padding, edge: inks.box,
       into: &pixels)
     var left = x + padding
     for (column, width) in zip(columns, widths) {
       for (i, line) in column.enumerated() {
-        write(line, x: left, y: y + padding + (i + 1) * lineHeight, ink: Self.white, over: Self.black, into: &pixels)
+        write(line, x: left, y: y + padding + (i + 1) * lineHeight, ink: inks.words, over: inks.fill, into: &pixels)
       }
       left += width + gap
     }
@@ -517,7 +570,7 @@ struct PeakPicture {
       let rect = place.rect
       drawBox(
         lines, x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), padding: layout.padding,
-        edge: peak.byHand ? look.labelColor.pixel : look.labelColor.pixel(alpha: look.labelColor.markAlpha),
+        edge: peak.byHand ? look.labelColor.pixel : inks.edge,
         centred: true, filled: peak.byHand, darkWords: look.labelColor.takesDarkWords, edgeWidth: labelEdge,
         clear: !peak.byHand, wash: peak.byHand ? 0 : washes[peak.number] ?? 0, into: &pixels)
     }
@@ -742,8 +795,7 @@ struct PeakPicture {
       }
     }
     // A little translucent, as the labels' edges are: what's under an arrow shows through it.
-    let ink = look.labelColor.pixel(alpha: look.labelColor.markAlpha)
-    for i in pixels.indices where mask[i] { pixels[i] = ink }
+    for i in pixels.indices where mask[i] { pixels[i] = inks.arrow }
   }
 
   /// A label's background: black, mostly opaque, as the window's.
@@ -778,7 +830,7 @@ struct PeakPicture {
     return Snapshot.pixel(r: mixed(r, r2), g: mixed(g, g2), b: mixed(b, b2))
   }
 
-  /// White words on black in a box edged in `edge` (the hold's colour for its box, the labels' for a label), each line
+  /// White words on black, or black on white in a light picture, in a box edged in `edge` (the hold's colour for its box, the labels' for a label), each line
   /// `centred` (a label's) or from the left; `filled` (a label added by hand), words on the edge's colour, black or
   /// white as reads better on it (`darkWords`).
   private func drawBox(
@@ -790,10 +842,10 @@ struct PeakPicture {
     fill((x, y, boxWidth, boxHeight), edge, into: &pixels)
     // A label's background lets a little of the screen through (`clear`), as its edge does; the hold's box is solid.
     // A new label's is washed in the look's colour (`LabelWash`), as much of it as `wash` says.
-    let (background, through) =
-      clear ? Self.labelBackground(wash: wash, look.wash) : (PeakLook.Color(red: 0, green: 0, blue: 0), 1)
-    let (ink, under) = filled ? (darkWords ? Self.black : Self.white, edge) : (Self.white, background.pixel)
-    let inside = clear ? background.pixel(alpha: through) : Self.black
+    let (background, through) = clear ? labelBackground(wash: wash) : (PeakLook.Color(red: 0, green: 0, blue: 0), 1)
+    let (ink, under) =
+      filled ? (darkWords ? Self.black : Self.white, edge) : (inks.words, clear ? background.pixel : inks.fill)
+    let inside = clear ? background.pixel(alpha: through) : inks.fill
     if !filled {
       fill(
         (x + edgeWidth, y + edgeWidth, boxWidth - 2 * edgeWidth, boxHeight - 2 * edgeWidth), inside, into: &pixels)
@@ -806,7 +858,14 @@ struct PeakPicture {
     }
   }
 
-  /// A label's background, and how opaque: black at `boxAlpha`, or with `amount` of a wash, its colour at the wash's
+  /// A label's background in this picture, and how opaque, with `amount` of the look's wash.
+  private func labelBackground(wash amount: Double) -> (PeakLook.Color, Double) {
+    guard appearance == .light else { return Self.labelBackground(wash: amount, look.wash) }
+    let made = LabelColours.background(washed: look.wash == nil ? 0 : amount, in: (look.wash?.color ?? .orange).rgb)
+    return (PeakLook.Color(made.color), made.opacity)
+  }
+
+  /// A dark label's background, and how opaque: black at `boxAlpha`, or with `amount` of a wash, its colour at the wash's
   /// strength times that as it shows over black, a little more opaque.
   static func labelBackground(wash amount: Double, _ wash: LabelWash?) -> (PeakLook.Color, Double) {
     guard let wash, amount > 0 else { return (PeakLook.Color(red: 0, green: 0, blue: 0), boxAlpha) }

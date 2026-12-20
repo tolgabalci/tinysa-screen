@@ -7,7 +7,8 @@ import Foundation
 /// plays; at its bottom left how far into the recording the moment is, of how long it is ("0:10 / 2:30"), in a bar that
 /// fills as the GIF plays; left of the date and time, how much faster than it happened the GIF plays ("20×"). White on
 /// black like the analyzer's own text, smoothed in a few levels; pink through a second no picture came in, and "END OF
-/// RECORDING" in red in the middle through the pause at the end. Its colours are few (the bar's square, the text's
+/// RECORDING" in red in the middle through the pause at the end. In a light GIF it's black on the light sheet (`Colours`).
+/// Its colours are few (the bar's square, the text's
 /// levels over what it's on), so they fit the GIF's 256 with the screen's.
 struct CaptionStrip {
   /// Shades of text over what it's on, from none to all.
@@ -21,14 +22,36 @@ struct CaptionStrip {
   /// The inks: white, the pink of a second without a picture, the red of the end.
   enum Ink: Int, CaseIterable {
     case white, pink, red
+  }
 
-    var color: UInt32 {
-      switch self {
-      case .white: return Snapshot.pixel(r: 255, g: 255, b: 255)
-      case .pink: return Snapshot.pixel(r: 255, g: 150, b: 165)
-      case .red: return Snapshot.pixel(r: 255, g: 59, b: 48)
+  /// The strip's colours: on the dark picture's black, or on the light one's sheet, where the words are black, the pink
+  /// and the red darker and the bar paler, so the words stand 4.5 to 1 or more on whatever part of it they're over.
+  struct Colours {
+    var ground: UInt32
+    var track: UInt32
+    var filled: UInt32
+    var white: UInt32
+    var pink: UInt32
+    var red: UInt32
+
+    subscript(_ ink: Ink) -> UInt32 {
+      switch ink {
+      case .white: return white
+      case .pink: return pink
+      case .red: return red
       }
     }
+
+    static let dark = Colours(
+      ground: CaptionStrip.black, track: CaptionStrip.track, filled: CaptionStrip.filled,
+      white: Snapshot.pixel(r: 255, g: 255, b: 255), pink: Snapshot.pixel(r: 255, g: 150, b: 165),
+      red: Snapshot.pixel(r: 255, g: 59, b: 48))
+    static let light = Colours(
+      ground: LightPicture.sheetPixel, track: Snapshot.pixel(r: 217, g: 217, b: 221),
+      filled: Snapshot.pixel(r: 156, g: 198, b: 250), white: Snapshot.pixel(r: 0, g: 0, b: 0),
+      pink: Snapshot.pixel(r: 150, g: 0, b: 84), red: Snapshot.pixel(r: 196, g: 16, b: 16))
+
+    static func of(_ appearance: PictureAppearance) -> Colours { appearance == .light ? .light : .dark }
   }
 
   /// What the strip says, where, in which ink, and how much of the bar is filled.
@@ -51,6 +74,7 @@ struct CaptionStrip {
   private let lineHeight: Int
   private let showsNote: Bool
   private let scale: Int
+  private let colours: Colours
   private let font: CTFont
   private let date: DateFormatter?
   private let time: DateFormatter?
@@ -76,6 +100,7 @@ struct CaptionStrip {
     guard options.hasCaption else { return nil }
     self.width = width
     self.scale = scale
+    colours = .of(options.appearance)
     lineHeight = 16 * scale
     showsNote = options.showsNote
     height = lineHeight * (options.showsNote ? 2 : 1)
@@ -179,14 +204,14 @@ struct CaptionStrip {
   /// The strip saying `words`: its colour at each pixel, row by row from the top left.
   mutating func pixels(for words: Words) -> [UInt32] {
     if let last, last.words == words { return last.pixels }
-    var pixels = [UInt32](repeating: Self.black, count: width * lineHeight)
+    var pixels = [UInt32](repeating: colours.ground, count: width * lineHeight)
     // The bar: square but for its corner pixels, the part played from the left.
     if let bar, let filled = words.filled {
       for y in bar.y..<(bar.y + bar.height) {
         for x in bar.x..<(bar.x + bar.width) {
           let top = y == bar.y || y == bar.y + bar.height - 1
           if top && (x == bar.x || x == bar.x + bar.width - 1) { continue }
-          pixels[y * width + x] = x - bar.x < filled ? Self.filled : Self.track
+          pixels[y * width + x] = x - bar.x < filled ? colours.filled : colours.track
         }
       }
     }
@@ -205,18 +230,18 @@ struct CaptionStrip {
       let coverage = draw(text, at: x)
       for i in coverage.indices where coverage[i] > 0 {
         let level = (Int(coverage[i]) * top + 127) / 255
-        if level > 0 { pixels[i] = Self.blend(pixels[i], partInk.color, level) }
+        if level > 0 { pixels[i] = Self.blend(pixels[i], colours[partInk], level) }
       }
     }
     // The line of notes on top, from the left, as much as fits ("…" where it's cut).
     if showsNote {
-      var line = [UInt32](repeating: Self.black, count: width * lineHeight)
+      var line = [UInt32](repeating: colours.ground, count: width * lineHeight)
       let note = fitted(words.note, room: CGFloat(width) - 2 * margin)
       if !note.isEmpty {
         let coverage = draw(note, at: { _ in margin })
         for i in coverage.indices where coverage[i] > 0 {
           let level = (Int(coverage[i]) * top + 127) / 255
-          if level > 0 { line[i] = Self.blend(line[i], Ink.white.color, level) }
+          if level > 0 { line[i] = Self.blend(line[i], colours[.white], level) }
         }
       }
       pixels = line + pixels
@@ -237,7 +262,7 @@ struct CaptionStrip {
     return String(characters[..<low]).trimmingCharacters(in: .whitespaces) + "\u{2026}"
   }
 
-  /// The speed on the screen when there's no strip: white on a black box in the graph's top right corner, clear of the
+  /// The speed on the screen when there's no strip: white on a black box (black on the sheet's grey in a light GIF) in the graph's top right corner, clear of the
   /// analyzer's level labels at its right, over the screen and its peaks; its text as the strip's.
   struct Badge {
     var x: Int
@@ -259,7 +284,10 @@ struct CaptionStrip {
   }
 
   /// The badge for `text`, its top right corner at `right`, `top` (the picture's pixels, `canvas` across).
-  static func badge(_ text: String, scale: Int, width canvas: Int, right: Int, top: Int) -> Badge {
+  static func badge(
+    _ text: String, scale: Int, width canvas: Int, right: Int, top: Int, appearance: PictureAppearance = .dark
+  ) -> Badge {
+    let colours = Colours.of(appearance)
     let base = CTFontCreateUIFontForLanguage(.system, CGFloat(11 * scale), nil)!
     let descriptor = CTFontDescriptorCreateCopyWithFeature(
       CTFontCopyFontDescriptor(base), kNumberSpacingType as CFNumber, kMonospacedNumbersSelector as CFNumber)
@@ -281,10 +309,10 @@ struct CaptionStrip {
       CTLineDraw(line(text, font), context)
     }
     let most = levels - 1
-    var pixels = [UInt32](repeating: black, count: width * height)
+    var pixels = [UInt32](repeating: colours.ground, count: width * height)
     for i in coverage.indices {
       let level = (Int(coverage[i]) * most + 127) / 255
-      if level > 0 { pixels[i] = blend(black, Ink.white.color, level) }
+      if level > 0 { pixels[i] = blend(colours.ground, colours[.white], level) }
     }
     return Badge(x: min(max(right - width, 0), canvas - width), y: max(top, 0), width: width, height: height, pixels: pixels)
   }

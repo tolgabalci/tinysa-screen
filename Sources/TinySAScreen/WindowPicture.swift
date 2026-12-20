@@ -37,9 +37,8 @@ final class WindowPicture {
     return i
   }
 
-  /// What a colour is drawn in, the highest byte of its place in the table: as it is, or in the light look's colours
-  /// for the graph and its words, or for the waterfall.
-  private enum Inks: UInt32 { case own, light, waterfall }
+  /// What a colour is drawn in, the highest byte of its place in the table.
+  private typealias Inks = LightPicture.Inks
 
   /// `image` for a window whose colour space is `space`, its black clear under `floor` where `clear` (0: pure black
   /// alone). `light`: in light colours, its menus and keypads as they are, black words too. Nil for a picture of another
@@ -99,18 +98,9 @@ final class WindowPicture {
     // The whole picture, its parts each in their own colours.
     func fillAll() {
       guard let parts else { return fill(0..<count, .own, clear: clear) }
-      for y in 0..<image.height {
-        let start = y * row
-        let left = parts.waterfall.contains(y) ? parts.left : image.width
-        fill(start..<start + left, .light, clear: clear)
-        fill(start + left..<start + image.width, .waterfall, clear: clear)
-        fill(start + image.width..<start + row, .own, clear: clear)
-      }
-      for plate in parts.plates {
-        for y in plate.rows {
-          fill(y * row + plate.columns.lowerBound..<y * row + plate.columns.upperBound, .own, clear: false)
-        }
-      }
+      parts.eachRun(width: image.width, height: image.height, row: row) { fill($0, $1, clear: $1 != .own && clear) }
+      // What's past the picture's width in each row, where there's any.
+      if row > image.width { for y in 0..<image.height { fill(y * row + image.width..<(y + 1) * row, .own, clear: clear) } }
     }
     fillAll()
     if !fresh.isEmpty {
@@ -153,24 +143,11 @@ final class WindowPicture {
     return ScreenParts(of: Snapshot(width: width, height: height, pixels: tight))
   }
 
-  /// A colour of the picture's in the inks its part of the screen has, its opacity in the highest byte.
-  private static func inked(_ key: UInt32) -> UInt32 {
-    let c: LightPicture.RGB = (Double(key & 0xFF) / 255, Double(key >> 8 & 0xFF) / 255, Double(key >> 16 & 0xFF) / 255)
-    var (out, opacity) = (c, 1.0)
-    switch Inks(rawValue: key >> 24) {
-    case .light: out = LightPicture.ink(c)
-    case .waterfall: (out, opacity) = LightPicture.waterfall(c)
-    default: return key | 0xFF00_0000
-    }
-    func byte(_ v: Double) -> UInt32 { UInt32((max(0, min(1, v)) * 255).rounded()) }
-    return byte(out.r) | byte(out.g) << 8 | byte(out.b) << 16 | byte(opacity) << 24
-  }
-
   /// `colours`, each as it came in `from` with its part of the screen, in that part's inks and matched to `to` by Core Graphics, as it draws a picture in one into the
   /// other: a row of them drawn into a row of `to`'s, in the layout the window's pictures take.
   private func match(_ colours: [UInt32], from: CGColorSpace, to: CGColorSpace) -> Bool {
     let n = colours.count
-    var row = colours.map(Self.inked)  // red, green and blue, as the picture has them, and how opaque each is
+    var row = colours.map(LightPicture.inked)  // red, green and blue, as the picture has them, and how opaque each is
     guard
       let source = row.withUnsafeMutableBytes({ raw -> CGImage? in
         guard let provider = CGDataProvider(data: Data(raw) as CFData) else { return nil }

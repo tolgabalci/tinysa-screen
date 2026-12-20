@@ -454,8 +454,11 @@ yellow handles:
   Recording, or less when the app hadn't been open that long.
 - **The estimated GIF size**, at the top right above the GIF's choices, in large type: green under 2 MB, orange to
   10 MB, red past that. It stays in view however far the choices are scrolled, and it's worked out again when a choice
-  changes the size noticeably: the trim, Resolution, Speed, Frames a second, the peaks shown or not, Number of peaks,
+  changes the size noticeably: the trim, Appearance, Resolution, Speed, Frames a second, the peaks shown or not, Number of peaks,
   and the strip under the screen there or not.
+- **Appearance**: Light or Dark, for this GIF. It starts as the window is, light while the window is light (the Light
+  theme, or Auto on a light Mac) and dark otherwise, and the picture follows as you change it. A light GIF has the light
+  window's colours on a plain light grey. The recording itself keeps the analyzer's own picture, so it can be either.
 - **Resolution**: Large (twice the screen, every pixel a 2 × 2 square, so the GIF isn't blurred where it's shown
   larger) or Actual (the screen's own size, a smaller file).
 - **Speed**: 10× unless you change it, from 1× to 20×. A minute at 10× plays in 6 seconds. **Show speed** puts it on
@@ -480,7 +483,7 @@ yellow handles:
   (⌥⌘C) puts the GIF on the clipboard to paste into a chat or an email. **Save** (Return) writes it, as `tinySA
   <date> at <time>.gif`, to the folder in **Save to** (⌘S does too); **Cancel** (Esc) asks before it throws the
   recording away.
-- Your choices are kept for the next GIF once you save or copy one: the next editor starts with them, all but the trim,
+- Your choices are kept for the next GIF once you save or copy one: the next editor starts with them, all but the trim and Appearance,
   and Stop & Save uses them. Cancel keeps none of the changes made.
 
 Hold ⌥ while recording and Stop becomes **Stop & Save**, which saves the GIF as it is without the editor (⌥⌘R too).
@@ -524,7 +527,8 @@ What's in a GIF:
 5 minutes unless you change it), how far before Record a GIF starts, and how long a recording runs at most after
 Record (1 to 10 minutes; 5 unless you change it), so a GIF can be up to 20 minutes long.
 
-**Settings › GIFs** has the strip's labels (Date, Time, Elapsed and total time, Progress bar, Speed), Allow label
+**Settings › GIFs** has Appearance (Match Window, Light or Dark), for your GIFs and your screenshots. Match Window, the
+default, makes them light while the window is light. What programs ask for is dark unless they ask for light. It also has the strip's labels (Date, Time, Elapsed and total time, Progress bar, Speed), Allow label
 overflow, Resolution, Loop and Pause at the end. Stop & Save and Stop & Copy use them, and the editor starts with them.
 With Allow label overflow on (the default), a GIF is as tall as the most room its labels use above the screen, from its
 first picture to its last; off, it's the screen's height and its labels stay on it. The screenshots and peaks' pictures
@@ -915,7 +919,7 @@ seconds a band takes, as any program can, and the program carries on at the new 
   While the window is light, the analyzer's picture has dark words and traces on a light frosted sheet, and its
   waterfall is clear where it's quiet and blue to red where there are signals. Trace 1 is gold there instead of
   yellow, and the peak labels and the Box are black words on white. The analyzer's menus and keypads keep their own
-  colours, and so do recordings, GIFs and screenshots.
+  colours. GIFs and screenshots you make are light then too ([Light or dark](#recording-gifs)).
 
   Dark, Light and Auto change at once. A change to or from Liquid Glass takes a restart, which tinySA Screen offers
   then. It says so first if a recording is running, since the restart stops and saves it. On macOS 13 to 15 there's
@@ -931,8 +935,8 @@ seconds a band takes, as any program can, and the program carries on at the new 
 In either look, what's behind the window shows through it, blurred, while the window is in front: through the title bar,
 the side list and the background of the analyzer's picture, and while the window is light through the quiet parts of the
 waterfall too. The traces, the grid, the words and the signals stay opaque and sharp. With **Reduce transparency** on in
-the Mac's Accessibility settings, the window is a plain grey instead. Recordings, GIFs and screenshots never change with
-the look: they keep the analyzer's own picture, black and all.
+the Mac's Accessibility settings, the window is a plain grey instead. GIFs and
+screenshots have nothing showing through: a light one is on a plain light grey, and a dark one on the analyzer's black.
 
 ## Presenting
 

@@ -25,7 +25,7 @@ enum RecordingPicture {
   /// A frame as the busiest is looked for: its graph's pixels where it's the analyzer's screen (`crop`), else the
   /// whole of it, small.
   static func looked(_ image: CGImage, crop: ThumbnailPicture.Crop?) -> BusiestFrame.Small? {
-    if let crop, let pixels = pixels(image) { return ThumbnailPicture.graph(of: pixels, crop: crop) }
+    if let crop, let pixels = pixels(image)?.readable { return ThumbnailPicture.graph(of: pixels, crop: crop) }
     return small(image)
   }
 
@@ -59,7 +59,7 @@ enum RecordingPicture {
   static func looked(_ source: CGImageSource) -> (tally: BusiestFrame.Tally, indices: [Int], count: Int)? {
     let count = CGImageSourceGetCount(source)
     guard count > 0 else { return nil }
-    let crop = CGImageSourceCreateImageAtIndex(source, count / 2, nil).flatMap(pixels).flatMap(ThumbnailPicture.crop(of:))
+    let crop = CGImageSourceCreateImageAtIndex(source, count / 2, nil).flatMap(pixels).map(\.readable).flatMap(ThumbnailPicture.crop(of:))
     var tally = BusiestFrame.Tally()
     var indices: [Int] = []
     for index in BusiestFrame.sampled(count) {
@@ -81,7 +81,7 @@ enum RecordingPicture {
 
   /// `frame` made ready for the small picture. Nil for a frame that isn't the analyzer's screen.
   static func prepared(_ frame: CGImage) -> Prepared? {
-    guard let pixels = pixels(frame), let crop = ThumbnailPicture.crop(of: pixels) else { return nil }
+    guard let pixels = pixels(frame)?.readable, let crop = ThumbnailPicture.crop(of: pixels) else { return nil }
     return Prepared(pixels: pixels, crop: crop, labels: ThumbnailPicture.labels(in: pixels, crop: crop))
   }
 
@@ -130,7 +130,7 @@ enum RecordingPicture {
   static func screen(of frame: CGImage) -> CGImage {
     guard let height = ThumbnailPicture.screenHeight(width: frame.width, height: frame.height), height < frame.height
     else { return frame }
-    let room = pixels(frame).flatMap(ThumbnailPicture.room(of:)) ?? 0
+    let room = pixels(frame).map(\.readable).flatMap(ThumbnailPicture.room(of:)) ?? 0
     return frame.cropping(to: CGRect(x: 0, y: 0, width: frame.width, height: room + height)) ?? frame
   }
 }
@@ -199,7 +199,7 @@ enum RecordingThumbnail {
     var corner: CGFloat
     /// How far the glow's halo spreads at its fullest.
     var halo: CGFloat
-    /// The black left above the analyzer's screen inside the picture: the screen's own black carried on, so a label at
+    /// The black left above the analyzer's screen inside the picture (a light GIF's sheet): the screen's own carried on, so a label at
     /// its very top stands clear of the picture's edge instead of running into it. Not on the screen or in a GIF. The
     /// edge's line takes its first point (`edge`), so what's clear of it is a point less: one in the smallest picture,
     /// two in the narrow one, three in the wide one.
@@ -266,6 +266,7 @@ enum RecordingThumbnail {
   /// Off the main thread as well as on it.
   nonisolated static func reduced(_ prepared: RecordingPicture.Prepared, to size: NSSize) -> NSImage? {
     let image = NSImage(size: size)
+    if prepared.pixels.light { image.backgroundColor = Frost.lightSheet }  // what `image` carries on above it
     let mark = mark(for: size)
     for scale in [1, 2] {
       let (width, height) = (Int(size.width) * scale, Int(size.height) * scale)
@@ -352,7 +353,7 @@ enum RecordingThumbnail {
       // The recording's frame, filling the picture's shape from its middle.
       NSGraphicsContext.saveGraphicsState()
       shape.addClip()
-      NSColor.black.setFill()
+      (small.map(\.backgroundColor).flatMap { $0.alphaComponent > 0 ? $0 : nil } ?? .black).setFill()
       place.fill()
       if let small {
         // Made for this size: its pixels are the screen's. Black above it (`Metrics.top`).

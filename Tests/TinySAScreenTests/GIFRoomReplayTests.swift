@@ -9,6 +9,7 @@ import XCTest
 /// inventories: raw captures (`LabelChurnReplayTests`'
 /// folder, TINYSA_SCREEN_CHURN) played through the window's labels into a recorder, as a recording has them, and each
 /// made into GIFs whose every frame is looked through for its highest label. `scripts/scenarios.sh gif-room`.
+/// GIF_ROOM_LIGHT=1 makes the GIFs light, and GIF_ROOM_TIMES makes each dark and light, for their sizes and times.
 /// GIF_ROOM_OUT names a folder for the GIFs, and GIF_ROOM_BEFORE one of an earlier run's, whose frames must be these
 /// GIFs' but for empty rows on top.
 @MainActor
@@ -26,17 +27,26 @@ final class GIFRoomReplayTests: XCTestCase {
     let before = env["GIF_ROOM_BEFORE"].map { URL(fileURLWithPath: $0) }
     // The picture filling its view, a big window with free room, and a small one.
     let views = [CGSize(width: 1800, height: 1200), CGSize(width: 2001, height: 1358), CGSize(width: 960, height: 700)]
+    let light = env["GIF_ROOM_LIGHT"] != nil
+    ground = GIF.ground(light ? .light : .dark)
     // GIF_ROOM_TIMES: each capture's GIF made that many times, in the big window only, for how long it takes.
     if let times = env["GIF_ROOM_TIMES"].flatMap(Int.init) {
       for name in names {
         let clip = try clip(URL(fileURLWithPath: folder).appendingPathComponent(name), in: views[1])
-        let options = GIFOptions(scale: 2, speed: 5, peaks: PeakLook(readouts: .labels))
+        var options = GIFOptions(
+          scale: 2, showsElapsed: true, showsProgress: true, speed: env["GIF_ROOM_SPEED"].flatMap(Double.init) ?? 5,
+          peaks: PeakLook(readouts: .labels, wash: LabelWash(held: 1, fade: 3, strength: 0.55, color: .orange)))
         for k in 1...times {
-          let began = Date()
-          let gif = try XCTUnwrap(GIF.make(clip, options: options))
-          print(String(
-            format: "GIFTIME %@ %d: %.0f s recorded, %d images, %d high, %.3f s", name, k, clip.duration, gif.images, gif.height,
-            Date().timeIntervalSince(began)))
+          for appearance in PictureAppearance.allCases {
+            options.appearance = appearance
+            let began = Date()
+            let gif = try XCTUnwrap(GIF.make(clip, options: options))
+            let took = Date().timeIntervalSince(began)
+            let colours = try Set(pictures(gif.data).flatMap { Set($0.pixels) }).count
+            print(String(
+              format: "GIFTIME %@ %@ %d: %.0f s recorded, %d images, %d high, %d colours, %d bytes, %.3f s", name,
+              appearance.rawValue, k, clip.duration, gif.images, gif.height, colours, gif.bytes, took))
+          }
         }
       }
       return
@@ -48,9 +58,10 @@ final class GIFRoomReplayTests: XCTestCase {
         for speed in [20.0, 5] {
           // The slower ones with new labels washed and leaving ones fading, as the app's GIFs have them.
           let wash = speed < 20 ? LabelWash(held: 0.5, fade: 1, strength: 0.5, color: .orange) : nil
-          let options = GIFOptions(
+          var options = GIFOptions(
             scale: 2, showsElapsed: true, showsProgress: true, speed: speed,
             peaks: PeakLook(readouts: .labels, wash: wash), locale: Locale(identifier: "en_US"), timeZone: TimeZone(identifier: "UTC")!)
+          options.appearance = light ? .light : .dark
           let began = Date()
           let gif = try XCTUnwrap(GIF.make(clip, options: options))
           let took = Date().timeIntervalSince(began)
@@ -238,10 +249,13 @@ final class GIFRoomReplayTests: XCTestCase {
     }
   }
 
-  /// How many of the top `room` rows there are from the first that isn't all black.
+  /// What the GIFs have where nothing is drawn.
+  private var ground = PeakPicture.black
+
+  /// How many of the top `room` rows there are from the first that isn't all ground.
   private func used(_ picture: Snapshot, room: Int) -> Int {
     for y in 0..<max(0, room)
-    where picture.pixels[(y * picture.width)..<((y + 1) * picture.width)].contains(where: { $0 != PeakPicture.black }) {
+    where picture.pixels[(y * picture.width)..<((y + 1) * picture.width)].contains(where: { $0 != ground }) {
       return room - y
     }
     return 0

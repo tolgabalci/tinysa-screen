@@ -13,11 +13,38 @@ public enum ThumbnailPicture {
     public var width: Int
     public var height: Int
     public var rgba: [UInt8]
+    /// Made from a light frame for reading (`readable`): the light sheet black here, and what's darker than it lit.
+    public var light = false
 
     public init(width: Int, height: Int, rgba: [UInt8]) {
       self.width = width
       self.height = height
       self.rgba = rgba
+    }
+
+    /// The frame as the rest of this reads it, lit on black: itself, or a light GIF's (`PictureAppearance.light`) with
+    /// every colour as far from black as it was from the sheet. `reduced` makes its small picture light again.
+    public var readable: Pixels {
+      let ground = LightPicture.sheetLevel
+      // On the light sheet? A pixel in a few hundred says so: the analyzer's own colours have no such grey.
+      var (sheet, black) = (0, 0)
+      for i in stride(from: 0, to: rgba.count - 3, by: 4 * 331) {
+        if rgba[i] == ground, rgba[i + 1] == ground, rgba[i + 2] == ground { sheet += 1 }
+        if Int(rgba[i]) + Int(rgba[i + 1]) + Int(rgba[i + 2]) <= 30 { black += 1 }
+      }
+      guard !light, sheet > black, sheet * 50 > rgba.count / (4 * 331) else { return self }
+      var out = self
+      out.light = true
+      out.invert()
+      return out
+    }
+
+    /// Each colour as far from black as it was from the light sheet, or back.
+    mutating func invert() {
+      let ground = LightPicture.sheetLevel
+      rgba.withUnsafeMutableBufferPointer { bytes in
+        for i in bytes.indices where i & 3 != 3 { bytes[i] = bytes[i] > ground ? 0 : ground - bytes[i] }
+      }
     }
 
     @inline(__always) func at(_ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
@@ -78,7 +105,7 @@ public enum ThumbnailPicture {
         let p = frame.at(x, y)
         seen += 1
         let (high, low) = (max(p.r, p.g, p.b), min(p.r, p.g, p.b))
-        if low >= 0x70, high < 0xF0, high - low < 24 { grey += 1 }
+        if low >= (frame.light ? 0x30 : 0x70), high < (frame.light ? 0x70 : 0xF0), high - low < 24 { grey += 1 }
       }
       return grey * 4 > seen && grey * 5 < seen * 3
     }
@@ -111,7 +138,7 @@ public enum ThumbnailPicture {
       for x in stride(from: left, to: frame.width, by: scale) {
         let p = frame.at(x, y)
         seen += 1
-        if p.r + p.g + p.b > 30 { lit += 1 }
+        if p.r + p.g + p.b > (frame.light ? 0 : 30) { lit += 1 }  // a light waterfall's quiet part is nearly the sheet
       }
       return Double(lit) >= filled * Double(seen)
     }
@@ -201,7 +228,9 @@ public enum ThumbnailPicture {
         }
       }
     }
-    return Pixels(width: width, height: height, rgba: out)
+    var made = Pixels(width: width, height: height, rgba: out)
+    if frame.light { made.invert() }
+    return made
   }
 
   /// Whether a pixel is one that mustn't fade: in the graph a trace's own colour, bright and saturated, and in
@@ -368,7 +397,7 @@ extension ThumbnailPicture {
           let here = graph[v * w + u]
           // A line's colour, not the graph's black nor its grid's dim grey, where a line begins: nothing of its
           // colour left of it or above it, and its colour right of it.
-          guard max(here >> 16, (here >> 8) & 255, here & 255) >= 90, near(graph[v * w + u + 1], here),
+          guard max(here >> 16, (here >> 8) & 255, here & 255) >= (frame.light ? 45 : 90), near(graph[v * w + u + 1], here),
             u == 0 || !near(graph[v * w + u - 1], here), v == 0 || !near(graph[(v - 1) * w + u], here)
           else {
             u += 1

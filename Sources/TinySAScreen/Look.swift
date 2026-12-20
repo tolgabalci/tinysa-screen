@@ -1,4 +1,5 @@
 import AppKit
+import TinySAKit
 
 /// The window's look, in one place: neutral greys, controls with no outline that fill while the pointer is over them,
 /// pressed or on, thin line icons the app draws itself (`LineIcon`), and the theme colour (`ThemeColor`) for what's on
@@ -99,8 +100,7 @@ enum Look {
   /// A colour's luminance, as contrast is counted from (sRGB, in the appearance being drawn).
   static func luminance(_ colour: NSColor) -> CGFloat {
     guard let c = colour.usingColorSpace(.sRGB) else { return 0 }
-    func linear(_ part: CGFloat) -> CGFloat { part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4) }
-    return 0.2126 * linear(c.redComponent) + 0.7152 * linear(c.greenComponent) + 0.0722 * linear(c.blueComponent)
+    return CGFloat(Contrast.luminance(LightPicture.rgb(c)))
   }
 
   /// How two colours stand against each other, from 1 (the same) to 21 (black on white).
@@ -115,20 +115,11 @@ enum Look {
     NSColor(name: nil) { appearance in
       var result = colour
       appearance.performAsCurrentDrawingAppearance {
-        guard let own = colour.usingColorSpace(.sRGB), contrast(own, surface) < ratio else { return }
-        let towards: CGFloat = luminance(surface) > 0.18 ? 0 : 1
-        func mixed(_ amount: CGFloat) -> NSColor {
-          func part(_ value: CGFloat) -> CGFloat { value + (towards - value) * amount }
-          return NSColor(
-            srgbRed: part(own.redComponent), green: part(own.greenComponent), blue: part(own.blueComponent),
-            alpha: own.alphaComponent)
-        }
-        var (low, high): (CGFloat, CGFloat) = (0, 1)
-        for _ in 0..<12 {
-          let middle = (low + high) / 2
-          if contrast(mixed(middle), surface) < ratio { low = middle } else { high = middle }
-        }
-        result = mixed(high)
+        guard let own = colour.usingColorSpace(.sRGB), let under = surface.usingColorSpace(.sRGB),
+          contrast(own, surface) < ratio
+        else { return }
+        let made = Contrast.legible(LightPicture.rgb(own), on: LightPicture.rgb(under), ratio: Double(ratio))
+        result = LightPicture.nsColor(made, alpha: own.alphaComponent)
       }
       return result
     }

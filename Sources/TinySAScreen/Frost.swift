@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TinySAKit
 
 /// The Mac's own frosted material, as a Finder sidebar has it: what's behind the window shows through, blurred, while
 /// the window is in front, and it's a plain grey while the window is behind or the Mac reduces transparency. In the
@@ -45,13 +46,14 @@ final class Frost: NSVisualEffectView {
     NSColor(srgbRed: level / 255, green: level / 255, blue: level / 255, alpha: alpha)
   }
 
-  /// The light look's sheet with nothing showing through: what the labels' edges and the list's words are judged against.
-  static let lightSheet = NSColor(srgbRed: 237 / 255, green: 237 / 255, blue: 237 / 255, alpha: 1)
+  /// The light look's sheet with nothing showing through: what the labels' edges and the list's words are judged
+  /// against, and what a light GIF lies on.
+  static let lightSheet = LightPicture.nsColor(LightPicture.sheet)
 
   /// Whether the Mac reduces transparency (System Settings › Accessibility › Display). Tests say.
   static var reducesTransparency: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency }
   /// The picture's pixels darker than this in red, green and blue are drawn clear over the sheet.
-  static let blackFloor: UInt8 = 20
+  static let blackFloor = LightPicture.blackFloor
 
   /// `image` with its black see-through: every pixel darker than `floor` in red, green and blue is cleared, the rest
   /// kept as they are, so the analyzer's pixels stay sharp.

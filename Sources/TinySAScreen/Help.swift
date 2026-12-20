@@ -61,6 +61,8 @@ enum Help {
     "--label-overflow": "--label-overflow    labels can go above the screen, the GIF or picture taller for them\n"
       + "                    --no-label-overflow keeps it the screen's height. Without either,\n"
       + "                    Settings › GIFs › Allow label overflow (on by default)",
+    "--light": "--light             light, as the app's window with the Light theme, the labels and the strip too\n"
+      + "                    Without it, or with --dark, the tinySA's own colours on black, whatever the window has",
     "--id": "--id ID             the recording's id (made up by record-start if not given)",
     "--count":
       "--count N           how many peaks, \(ControlRequest.Ranges.count.upperBound) at most. Without it, 5, and with --follow or "
@@ -99,7 +101,7 @@ enum Help {
 
   static let gif = [
     "--scale", "--speed", "--fps", "--min-playing", "--no-peaks", "--peak-hold", "--min-height", "--relative-height",
-    "--caption", "--caption-purpose", "--no-strip", "--label-overflow",
+    "--caption", "--caption-purpose", "--no-strip", "--label-overflow", "--light",
   ]
 
   static let commands: [Command] = [

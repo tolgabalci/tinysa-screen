@@ -65,6 +65,9 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   /// For recordings, screenshots and a `peaks` picture: labels above the screen, the GIF or picture taller for them
   /// (`GIFOptions.labelsAbove`): as Settings › GIFs has it unless given.
   public var labelOverflow: Bool?
+  /// For recordings, screenshots and a `peaks` picture: in light colours on a light grey (`GIFOptions.appearance`). Dark,
+  /// in the analyzer's own colours, unless it's true: a program may read the picture by them.
+  public var light: Bool?
   /// For peaks: followed, a line each time they change (`follow`), or one a peak appearing, rising or leaving the hold
   /// (`events` too); in a session, as its events until it asks to stop (follow false) or ends.
   public var follow: Bool?
@@ -130,7 +133,7 @@ extension ControlRequest {
   static let common: Set<String> = ["command", "name", "session", "ref", "wait", "pid"]
   static let strip: Set<String> = [
     "output", "scale", "date", "time", "speed", "fps", "minPlaying", "peaks", "elapsed", "progress", "speedIndicator",
-    "caption", "peakHold", "minHeight", "relativeHeight", "labelOverflow",
+    "caption", "peakHold", "minHeight", "relativeHeight", "labelOverflow", "light",
   ]
   static let clean: Set<String> = ["cleanStart", "quietFor", "quietBelow", "quietWait"]
   static let takes: [String: Set<String>] = [
@@ -139,11 +142,11 @@ extension ControlRequest {
     "record-stop": ["id"],
     "clear-peaks": ["id"],
     "capture": strip.union(["seconds"]),
-    "screenshot": ["output", "scale", "peaks", "reset", "minHeight", "relativeHeight", "labelOverflow"],
+    "screenshot": ["output", "scale", "peaks", "reset", "minHeight", "relativeHeight", "labelOverflow", "light"],
     "sweep": ["start", "stop"],
     "peaks": [
       "seconds", "count", "above", "start", "stop", "output", "scale", "follow", "events", "peakHold", "reset",
-      "minHeight", "relativeHeight", "labelOverflow",
+      "minHeight", "relativeHeight", "labelOverflow", "light",
     ],
     "send": ["lines", "keepGoing"],
     "escape": [],
@@ -321,6 +324,7 @@ extension ControlRequest {
     if command == "peaks", labelOverflow != nil, output == nil {
       return ("labelOverflow", "goes with output, the peaks' picture")
     }
+    if command == "peaks", light != nil, output == nil { return ("light", "goes with output, the peaks' picture") }
     return nil
   }
 

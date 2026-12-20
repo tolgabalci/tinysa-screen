@@ -188,7 +188,7 @@ class SessionTests(unittest.TestCase):
                 s.peaks(seconds=1, min_height=8, relative_height=50)
                 s.follow(events=True, min_height=10)
                 s.unfollow()
-                s.screenshot(self.path('shot.png'), relative_height=0, label_overflow=False)
+                s.screenshot(self.path('shot.png'), relative_height=0, label_overflow=False, light=True)
                 s.peaks()
             sent = [call.args[0] for call in sending.call_args_list]
         rule = [{key: line[key] for key in ('minHeight', 'relativeHeight') if key in line} for line in sent]
@@ -196,6 +196,7 @@ class SessionTests(unittest.TestCase):
                                 {}])
         self.assertTrue(sent[1]['follow'])
         self.assertEqual([line.get('labelOverflow') for line in sent], [None, None, None, False, None])
+        self.assertEqual([line.get('light') for line in sent], [None, None, None, True, None])
 
     def test_text_sets_an_open_keypads_value_and_closes_it(self):
         """`text VALUE` as firmware v1.4-109 to v1.4-345 takes it (main.c cmd_text, in its shell's own thread): under a

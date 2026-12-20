@@ -814,8 +814,8 @@ offers. Built with Xcode 16 there's no second copy, and the Liquid Glass choice 
   (`PeakListView`, its colours and sizes from `SideListLook`).
 - **The theme colour** (`ThemeColor`) is the Mac's own unless Settings › Appearance › Theme color says another: a
   button that's on, a highlighted row, the circles around the list's peaks and the labels' edges are in it.
-- **Recordings never change with the look.** Recordings, GIFs and screenshots take the analyzer's own pictures,
-  black and all.
+- **A recording keeps the analyzer's own pictures**, black and all, in every look, so its GIF can be made light or dark
+  (below, under [The file](#the-file)).
 
 ## Firmware without the live screen
 
@@ -859,6 +859,11 @@ until a GIF is saved.
 - **Colours**: the GIF's colour table holds the screen's own colours in the order they first appear, so nothing is
   dithered. A tinySA's screen uses well under the 256 a GIF holds, waterfall included; a colour beyond those (only a
   feeding program's pictures could have one) takes the nearest.
+- **Light or dark** (`GIFOptions.appearance`): a dark GIF has the analyzer's own pixels. A light one has each picture in
+  the light window's colours as it's made (`LightPicture.Painter`), each colour worked out once, over the light sheet's
+  plain grey, with the light labels (`LabelColours`) and a light strip. Everything else is the same: the moments, the rows
+  that changed, where each label goes. Last recording's small picture and preview tell a light GIF by that grey and read
+  it as they read a dark one.
 - **Only what changed**: after the first, each image is the rows that changed since the frame before, from the first
   to the last, across the whole width, drawn over it (disposal: keep), every pixel in its own colour. The smallest
   rectangle around the change with its unchanged pixels transparent, as GIFs were made before 1.1.2, is a fifth to a
@@ -880,7 +885,8 @@ until a GIF is saved.
   picture uses is known only once all are made. Only the first image covers the rows above it, as they never change, so
   that one is compressed again without them and the others move up by as many rows. Every label is where it was, for no
   more layouts. The editor makes the GIF in the background for its estimated size, and its preview has that GIF's room.
-- **The strip**: the text drawn with the Mac's system font in eight shades, white on black like the analyzer's: the day,
+- **The strip**: the text drawn with the Mac's system font in eight shades, white on black like the analyzer's (black on
+  the light grey in a light GIF): the day,
   date and time at its right ("FRI, Nov 27, 2026", the day in capitals), the time into the GIF of its length at its
   left, counted on the clock's seconds so both tick together, in a bar that fills a step each tick (square but for its
   corner pixels, so its colours stay few: a grey to come, a blue played, the text's eight shades over each). Each tick

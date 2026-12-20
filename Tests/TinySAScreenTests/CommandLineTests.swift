@@ -99,6 +99,18 @@ final class CommandLineTests: XCTestCase {
     XCTAssertEqual(printed(["peaks", "--no-label-overflow", "--dry-run"]).status, 2)
   }
 
+  /// --light asks for a light GIF or picture, which a program's isn't otherwise, whatever the window is.
+  func testLightGoesWithGIFsAndPictures() {
+    for (words, file) in [(["record", "-s", "5"], ".gif"), (["capture"], ".gif"), (["screenshot"], ".png"), (["peaks", "-s", "5"], ".png")] {
+      let light = printed(words + ["--light", "-o", output + file, "--dry-run", "--json"])
+      XCTAssertEqual(light.status, 0, light.text)
+      XCTAssertTrue(light.text.contains(#""light":true"#), light.text)
+      let plain = printed(words + ["-o", output + file, "--dry-run", "--json"])
+      XCTAssertFalse(plain.text.contains("light"), plain.text)
+    }
+    XCTAssertEqual(printed(["peaks", "--light", "--dry-run"]).status, 2)
+  }
+
   /// What a run prints on the standard output (a dry run's request), and its exit status.
   private func printed(_ words: [String]) -> (status: Int32, text: String) {
     let pipe = Pipe()

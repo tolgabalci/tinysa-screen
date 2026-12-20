@@ -639,7 +639,9 @@
       else { return false }
       let app = NSApplication.shared
       app.setActivationPolicy(.prohibited)  // nothing shown: no window, no icon in the Dock
-      app.appearance = NSAppearance(named: .darkAqua)  // as the README's pictures have it, whatever the Mac's is
+      // Dark, as the README's pictures have it, whatever the Mac's is, or with TINYSA_SCREEN_SHOWCASE_LOOK=light light,
+      // its GIF too.
+      app.appearance = NSAppearance(named: lookAsked ?? .darkAqua)
       app.mainMenu = makeMenuBar()
       Preferences.register()
       Preferences.defaults.set(GIFPeaks.labels.rawValue, forKey: Preferences.Key.gifPeaks)

@@ -174,6 +174,8 @@ enum CommandLineTool {
       case "--no-elapsed": request.elapsed = false
       case "--label-overflow": request.labelOverflow = true
       case "--no-label-overflow": request.labelOverflow = false
+      case "--light": request.light = true
+      case "--dark": request.light = false
       case "--no-progress": request.progress = false
       case "--no-speed-label", "--no-speed": request.speedIndicator = false
       case "--no-strip":
@@ -1104,7 +1106,7 @@ enum CommandLineTool {
     "closeAtEnd": "--close-after", "keepGoing": "--keep-going", "cleanStart": "--clean-start",
     "quietFor": "--quiet-for", "quietBelow": "--quiet-below", "quietWait": "--quiet-wait",
     "minHeight": "--min-height", "relativeHeight": "--relative-height",
-    "labelOverflow": "--label-overflow or --no-label-overflow",
+    "labelOverflow": "--label-overflow or --no-label-overflow", "light": "--light or --dark",
   ]
 
   /// Options that take a value (the word after them is theirs, not a command): every one the help shows with a value.
