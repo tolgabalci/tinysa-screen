@@ -51,7 +51,7 @@ struct CaptionStrip {
       filled: Snapshot.pixel(r: 156, g: 198, b: 250), white: Snapshot.pixel(r: 0, g: 0, b: 0),
       pink: Snapshot.pixel(r: 150, g: 0, b: 84), red: Snapshot.pixel(r: 196, g: 16, b: 16))
 
-    static func of(_ appearance: PictureAppearance) -> Colours { appearance == .light ? .light : .dark }
+    static func of(_ theme: PictureTheme) -> Colours { theme == .light ? .light : .dark }
   }
 
   /// What the strip says, where, in which ink, and how much of the bar is filled.
@@ -100,7 +100,7 @@ struct CaptionStrip {
     guard options.hasCaption else { return nil }
     self.width = width
     self.scale = scale
-    colours = .of(options.appearance)
+    colours = .of(options.theme)
     lineHeight = 16 * scale
     showsNote = options.showsNote
     height = lineHeight * (options.showsNote ? 2 : 1)
@@ -285,9 +285,9 @@ struct CaptionStrip {
 
   /// The badge for `text`, its top right corner at `right`, `top` (the picture's pixels, `canvas` across).
   static func badge(
-    _ text: String, scale: Int, width canvas: Int, right: Int, top: Int, appearance: PictureAppearance = .dark
+    _ text: String, scale: Int, width canvas: Int, right: Int, top: Int, theme: PictureTheme = .dark
   ) -> Badge {
-    let colours = Colours.of(appearance)
+    let colours = Colours.of(theme)
     let base = CTFontCreateUIFontForLanguage(.system, CGFloat(11 * scale), nil)!
     let descriptor = CTFontDescriptorCreateCopyWithFeature(
       CTFontCopyFontDescriptor(base), kNumberSpacingType as CFNumber, kMonospacedNumbersSelector as CFNumber)

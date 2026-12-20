@@ -22,7 +22,7 @@ public enum ThumbnailPicture {
       self.rgba = rgba
     }
 
-    /// The frame as the rest of this reads it, lit on black: itself, or a light GIF's (`PictureAppearance.light`) with
+    /// The frame as the rest of this reads it, lit on black: itself, or a light GIF's (`PictureTheme.light`) with
     /// every colour as far from black as it was from the sheet. `reduced` makes its small picture light again.
     public var readable: Pixels {
       let ground = LightPicture.sheetLevel

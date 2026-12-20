@@ -204,7 +204,7 @@ failure names its kind (`tinysa-screen: [busy] …`), and exit status 3 means tr
 `tinysa-screen help COMMAND` shows each command's options and examples.
 
 GIFs from the command line have the date, the time, the elapsed time, the progress bar, the speed and the peaks,
-labeled in the window's colors. They're dark unless `--light` asks for a light one.
+labeled in the window's colors. They're dark unless `--theme light` asks for a light one.
 `--no-date`, `--no-time`, `--no-elapsed`, `--no-progress`, `--no-speed-label` and `--no-peaks` turn each off, and
 `--no-strip` the whole strip. Peaks build up over the whole recording unless `--peak-hold S` sets how long each one
 stays. [docs/COMMAND-LINE.md](docs/COMMAND-LINE.md) has every command and option, and the socket the app answers on,

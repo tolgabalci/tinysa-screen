@@ -61,8 +61,11 @@ enum Help {
     "--label-overflow": "--label-overflow    labels can go above the screen, the GIF or picture taller for them\n"
       + "                    --no-label-overflow keeps it the screen's height. Without either,\n"
       + "                    Settings › GIFs › Allow label overflow (on by default)",
-    "--light": "--light             light, as the app's window with the Light theme, the labels and the strip too\n"
-      + "                    Without it, or with --dark, the tinySA's own colours on black, whatever the window has",
+    "--theme":
+      "--theme light|dark|window\n"
+      + "                    the GIF's or picture's theme, never the window's: light (dark words and traces on light\n"
+      + "                    grey), dark (the tinySA's own colours on black, the default) or window (as the app's own\n"
+      + "                    GIFs, by Settings › GIFs › Theme). The reply's theme says light or dark",
     "--id": "--id ID             the recording's id (made up by record-start if not given)",
     "--count":
       "--count N           how many peaks, \(ControlRequest.Ranges.count.upperBound) at most. Without it, 5, and with --follow or "
@@ -101,7 +104,7 @@ enum Help {
 
   static let gif = [
     "--scale", "--speed", "--fps", "--min-playing", "--no-peaks", "--peak-hold", "--min-height", "--relative-height",
-    "--caption", "--caption-purpose", "--no-strip", "--label-overflow", "--light",
+    "--caption", "--caption-purpose", "--no-strip", "--label-overflow", "--theme",
   ]
 
   static let commands: [Command] = [
@@ -122,6 +125,7 @@ enum Help {
         "tinysa-screen record -s 30 -o ~/Desktop/band.gif",
         "tinysa-screen record -s 30 --clean-start -o run.gif",
         "tinysa-screen record --until-stopped -o test.gif --speed 20",
+        "tinysa-screen record -s 30 --theme light -o band-light.gif",
         "tinysa-screen record -s 20 --start 2.4G --stop 2.4835G -o wifi.gif",
       ]),
     Command(
@@ -132,7 +136,9 @@ enum Help {
         + "--clean-start, it waits for a quiet spell on the tinySA, clears its held traces, and begins with the fresh "
         + "sweep after that.",
       options: ["--output", "--id"] + clean + gif + ["--no-reset", "--name", "--show", "--dry-run", "--json"],
-      examples: ["tinysa-screen record-start -o run.gif --id run1 --show", "tinysa-screen record-start --clean-start --id run2"]),
+      examples: ["tinysa-screen record-start -o run.gif --id run1 --show", "tinysa-screen record-start --clean-start --id run2",
+        "tinysa-screen record-start --theme light -o run3.gif --id run3",
+      ]),
     Command(
       name: "record-stop", synopsis: "record-stop --id ID [--json]",
       summary: "stop a recording and save its GIF",
@@ -151,16 +157,18 @@ enum Help {
       summary: "save the last seconds the open app kept",
       about: "Saves the seconds the app's window keeps (Settings › Recording) as a GIF, either all of them or the last N.",
       options: ["--seconds", "--output"] + gif + ["--dry-run", "--json"],
-      examples: ["tinysa-screen capture -s 15 -o last15.gif --json"]),
+      examples: [
+        "tinysa-screen capture -s 15 -o last15.gif --json", "tinysa-screen capture -s 60 --theme window -o last-minute.gif",
+      ]),
     Command(
-      name: "screenshot", synopsis: "screenshot [--output FILE.png] [--scale 1|2] [--no-peaks] [--json]",
+      name: "screenshot", synopsis: "screenshot [--output FILE.png] [--scale 1|2] [--no-peaks] [--theme light|dark|window] [--json]",
       summary: "save the screen as it is now",
       about: "Saves the analyzer's screen as the commands before it left it, with the held peaks drawn over it.",
       options: [
-        "--output", "--scale", "--no-peaks", "--label-overflow", "--min-height", "--relative-height", "--no-reset",
+        "--output", "--scale", "--no-peaks", "--label-overflow", "--theme", "--min-height", "--relative-height", "--no-reset",
         "--show", "--dry-run", "--json",
       ],
-      examples: ["tinysa-screen screenshot -o screen.png"]),
+      examples: ["tinysa-screen screenshot -o screen.png", "tinysa-screen screenshot --theme light -o screen-light.png"]),
     Command(
       name: "sweep", synopsis: "sweep [--start F --stop F] [--json]",
       summary: "show or set the span the tinySA sweeps",
@@ -180,11 +188,12 @@ enum Help {
         + "in that range without changing the span.",
       options: [
         "--seconds", "--count", "--above", "--until-above", "--timeout", "--peaks-range", "--peaks-output", "--scale",
-        "--label-overflow", "--follow", "--events", "--peak-hold", "--min-height", "--relative-height", "--no-reset", "--show", "--dry-run",
+        "--label-overflow", "--theme", "--follow", "--events", "--peak-hold", "--min-height", "--relative-height", "--no-reset", "--show", "--dry-run",
         "--json",
       ],
       examples: [
         "tinysa-screen peaks -s 30 --json", "tinysa-screen peaks -s 10 --above -70 --json",
+        "tinysa-screen peaks -s 10 --theme light -o peaks.png",
         "tinysa-screen peaks --until-above -50 --start 902M --stop 928M --timeout 60", "tinysa-screen peaks --follow --events",
       ]),
     Command(

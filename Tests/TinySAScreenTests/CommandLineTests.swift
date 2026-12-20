@@ -99,16 +99,35 @@ final class CommandLineTests: XCTestCase {
     XCTAssertEqual(printed(["peaks", "--no-label-overflow", "--dry-run"]).status, 2)
   }
 
-  /// --light asks for a light GIF or picture, which a program's isn't otherwise, whatever the window is.
-  func testLightGoesWithGIFsAndPictures() {
-    for (words, file) in [(["record", "-s", "5"], ".gif"), (["capture"], ".gif"), (["screenshot"], ".png"), (["peaks", "-s", "5"], ".png")] {
-      let light = printed(words + ["--light", "-o", output + file, "--dry-run", "--json"])
-      XCTAssertEqual(light.status, 0, light.text)
-      XCTAssertTrue(light.text.contains(#""light":true"#), light.text)
+  /// --theme light, dark or window goes with every GIF and picture, dark without it, and a dry run says which it would
+  /// be. Any other value is refused before anything is asked of the app, and so is a theme with no picture to have it.
+  func testTheThemeGoesWithGIFsAndPictures() {
+    let commands: [(words: [String], file: String)] = [
+      (["record", "-s", "5"], ".gif"), (["record-start"], ".gif"), (["capture"], ".gif"), (["screenshot"], ".png"),
+      (["peaks", "-s", "5"], ".png"),
+    ]
+    for (words, file) in commands {
       let plain = printed(words + ["-o", output + file, "--dry-run", "--json"])
-      XCTAssertFalse(plain.text.contains("light"), plain.text)
+      XCTAssertTrue(plain.text.contains(#"},"theme":"dark"}"#), plain.text)
+      for theme in ["light", "dark", "window"] {
+        let asked = printed(words + ["--theme", theme, "-o", output + file, "--dry-run", "--json"])
+        XCTAssertEqual(asked.status, 0, asked.text)
+        XCTAssertTrue(asked.text.contains("\"theme\":\"\(theme)\""), asked.text)
+        let used = theme == "window" ? Preferences.programTheme().rawValue : theme
+        XCTAssertTrue(asked.text.contains("},\"theme\":\"\(used)\"}"), asked.text)
+      }
+      XCTAssertEqual(printed(words + ["--theme", "white", "-o", output + file, "--dry-run"]).status, 2)
+      XCTAssertEqual(printed(words + ["-o", output + file, "--theme"]).status, 2)
     }
-    XCTAssertEqual(printed(["peaks", "--light", "--dry-run"]).status, 2)
+    XCTAssertTrue(printed(["screenshot", "--theme", "light", "-o", output + ".png", "--dry-run"]).text.contains("\nTheme: light"))
+    XCTAssertEqual(printed(["peaks", "--theme", "light", "--dry-run"]).status, 2, "no picture")
+    XCTAssertFalse(printed(["peaks", "--dry-run", "--json"]).text.contains("theme"))
+    // Each one's help has it, with an example.
+    for command in ["record", "record-start", "capture", "screenshot", "peaks"] {
+      let page = Help.page(command) ?? ""
+      XCTAssertTrue(page.contains("--theme light|dark|window"), command)
+      XCTAssertTrue(page.contains("tinysa-screen \(command) ") && page.components(separatedBy: "Examples:").last?.contains("--theme ") == true, command)
+    }
   }
 
   /// What a run prints on the standard output (a dry run's request), and its exit status.

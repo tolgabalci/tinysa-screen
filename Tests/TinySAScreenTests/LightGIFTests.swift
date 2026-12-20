@@ -5,7 +5,7 @@ import XCTest
 @testable import TinySAKit
 @testable import TinySAScreen
 
-/// Light GIFs and screenshots (`GIFOptions.appearance`): the light window's colours on its plain sheet, the same GIF
+/// Light GIFs and screenshots (`GIFOptions.theme`): the light window's colours on its plain sheet, the same GIF
 /// otherwise, and what reads a saved GIF back by its colours reads a light one as it does a dark one.
 final class LightGIFTests: XCTestCase {
   private let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
@@ -17,12 +17,12 @@ final class LightGIFTests: XCTestCase {
     return try XCTUnwrap(Snapshot(try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))))
   }
 
-  private func options(_ appearance: PictureAppearance, strip: Bool = true, peaks: PeakLook.Readouts = .labels) -> GIFOptions {
+  private func options(_ theme: PictureTheme, strip: Bool = true, peaks: PeakLook.Readouts = .labels) -> GIFOptions {
     var options = GIFOptions(
       scale: 1, showsDate: strip, showsTime: strip, showsElapsed: strip, showsProgress: strip, showsSpeed: strip,
       pauseAtEnd: 2, speed: 2, framesPerSecond: 2, peaks: PeakLook(readouts: peaks, wash: Preferences.gifLook(.labels).wash),
       locale: Locale(identifier: "en_US"), timeZone: TimeZone(identifier: "UTC")!)
-    options.appearance = appearance
+    options.theme = theme
     return options
   }
 
@@ -51,7 +51,7 @@ final class LightGIFTests: XCTestCase {
     for name in ["screen-915-burst", "screen-915-markers-trace2", "screen-menu-trace", "screen-keypad-center", "screen-generator-form"] {
       let screen = try screen(name)
       var plain = GIFOptions(showsDate: false, showsTime: false)
-      plain.appearance = .light
+      plain.theme = .light
       let made = GIF.still(screen, at: start, options: plain)
       let window = try XCTUnwrap(
         WindowPicture().picture(
@@ -126,8 +126,8 @@ final class LightGIFTests: XCTestCase {
   /// same labels found, and its small picture is light.
   func testLastRecordingReadsALightGIF() throws {
     let clip = try clip()
-    func read(_ appearance: PictureAppearance) throws -> (index: Int, prepared: RecordingPicture.Prepared, small: NSImage) {
-      let gif = try XCTUnwrap(GIF.make(clip, options: options(appearance)))
+    func read(_ theme: PictureTheme) throws -> (index: Int, prepared: RecordingPicture.Prepared, small: NSImage) {
+      let gif = try XCTUnwrap(GIF.make(clip, options: options(theme)))
       let source = try XCTUnwrap(CGImageSourceCreateWithData(gif.data as CFData, nil))
       let index = try XCTUnwrap(RecordingPicture.looked(source)?.tally.index)
       let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, index, nil))
@@ -158,45 +158,84 @@ final class LightGIFTests: XCTestCase {
     let suite = "tinysa-screen-tests-\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
-    let asked = GIFAppearance.windowIsLight
-    defer { GIFAppearance.windowIsLight = asked }
+    let asked = GIFTheme.windowIsLight
+    defer { GIFTheme.windowIsLight = asked }
     for light in [false, true] {
-      GIFAppearance.windowIsLight = { light }
-      defaults.removeObject(forKey: Preferences.Key.gifAppearance)
-      XCTAssertEqual(Preferences.pictureAppearance(in: defaults), light ? .light : .dark)
-      for choice in [GIFAppearance.light, .dark] {
-        defaults.set(choice.rawValue, forKey: Preferences.Key.gifAppearance)
-        XCTAssertEqual(Preferences.pictureAppearance(in: defaults), choice == .light ? .light : .dark)
+      GIFTheme.windowIsLight = { light }
+      defaults.removeObject(forKey: Preferences.Key.gifTheme)
+      XCTAssertEqual(Preferences.pictureTheme(in: defaults), light ? .light : .dark)
+      for choice in [GIFTheme.light, .dark] {
+        defaults.set(choice.rawValue, forKey: Preferences.Key.gifTheme)
+        XCTAssertEqual(Preferences.pictureTheme(in: defaults), choice == .light ? .light : .dark)
       }
     }
-    defaults.removeObject(forKey: Preferences.Key.gifAppearance)
+    defaults.removeObject(forKey: Preferences.Key.gifTheme)
     var choices = GIFChoices.kept(in: defaults)
-    XCTAssertEqual(choices.options(hasPeaks: true).appearance, .light, "the window's")
-    choices.appearance = .dark
-    XCTAssertEqual(choices.options(hasPeaks: true).appearance, .dark)
+    XCTAssertEqual(choices.options(hasPeaks: true).theme, .light, "the window's")
+    choices.theme = .dark
+    XCTAssertEqual(choices.options(hasPeaks: true).theme, .dark)
     choices.keep(in: defaults)
     XCTAssertNil(
-      defaults.persistentDomain(forName: suite)?[Preferences.Key.gifAppearance], "never written by the editor's choice")
-    XCTAssertEqual(GIFChoices.kept(in: defaults).options(hasPeaks: true).appearance, .light, "the next GIF is the window's again")
+      defaults.persistentDomain(forName: suite)?[Preferences.Key.gifTheme], "never written by the editor's choice")
+    XCTAssertEqual(GIFChoices.kept(in: defaults).options(hasPeaks: true).theme, .light, "the next GIF is the window's again")
   }
 
-  /// A program's GIFs and pictures are dark whatever the window is, unless the program asks for light.
-  func testAProgramsPicturesAreDarkUnlessItAsks() {
-    let asked = GIFAppearance.windowIsLight
-    defer { GIFAppearance.windowIsLight = asked }
-    GIFAppearance.windowIsLight = { true }
-    var request = ControlRequest(command: "record", seconds: 5, output: "/tmp/a.gif")
-    XCTAssertEqual(Automation.gifOptions(request).appearance, .dark)
-    request.light = true
-    XCTAssertNil(request.problem())
-    XCTAssertEqual(Automation.gifOptions(request).appearance, .light)
-    request.light = false
-    XCTAssertEqual(Automation.gifOptions(request).appearance, .dark)
+  /// A program's GIFs and pictures are dark whatever the window is, unless the program asks: for light, or for what the
+  /// app's own GIFs have now. A light one's labels have their light colours. Any other value is a mistake, named.
+  func testAProgramsPicturesAreDarkUnlessItAsks() throws {
+    let automation = Automation(session: Session(), isApp: false, version: "test")
+    let (dark, light) = (PeakLook(readouts: .labels, labelColor: .cyan), PeakLook(readouts: .labels, labelColor: .orange))
+    for window in PictureTheme.allCases {
+      automation.peakSettings = { .init(window: 60, count: 5, look: dark, theme: window, lightLook: light) }
+      for (asked, used) in [(nil, .dark), ("dark", .dark), ("light", .light), ("window", window)] as [(String?, PictureTheme)] {
+        var request = ControlRequest(command: "record", seconds: 5, output: "/tmp/a.gif")
+        request.theme = asked
+        XCTAssertNil(request.problem())
+        var options = Automation.gifOptions(request)
+        options.peaks = dark
+        automation.setTheme(&options, for: request)
+        XCTAssertEqual(options.theme, used, "\(asked ?? "none") with the app's \(window)")
+        XCTAssertEqual(options.peaks, used == .light ? light : dark)
+      }
+    }
+    var wrong = ControlRequest(command: "screenshot", output: "/tmp/a.png")
+    wrong.theme = "white"
+    XCTAssertEqual(wrong.problem()?.field, "theme")
+    XCTAssertEqual(wrong.problem()?.message, "light, dark or window")
+    guard case .failure(let reply) = ControlRequest.parse(#"{"command":"screenshot","theme":true}"#) else {
+      return XCTFail("a theme is text")
+    }
+    XCTAssertEqual(reply.error, "theme: should be light, dark or window")
     var peaks = ControlRequest(command: "peaks", seconds: 5)
-    peaks.light = true
-    XCTAssertEqual(peaks.problem()?.field, "light", "goes with its picture")
+    peaks.theme = "light"
+    XCTAssertEqual(peaks.problem()?.field, "theme", "goes with its picture")
     peaks.output = "/tmp/a.png"
     XCTAssertNil(peaks.problem())
+    XCTAssertTrue(Automation.features.contains("picture-theme"))
+  }
+
+  /// `window` for a program, which is asked with no window to look at: each theme of Settings › Appearance, with the Mac
+  /// light and dark and in Liquid Glass, then Settings › GIFs › Theme over it, as the app's own GIFs go by them.
+  func testTheWindowsThemeForAProgramGoesByTheSettings() throws {
+    let suite = "tinysa-screen-tests-\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    func now(glass: Bool = false, macIsLight: Bool) -> PictureTheme {
+      Preferences.programTheme(in: defaults, glass: glass, macIsLight: macIsLight)
+    }
+    for mac in [false, true] {
+      for (theme, light) in [(AppTheme.light, true), (.dark, false), (.auto, mac), (.glass, false)] {
+        defaults.set(theme.rawValue, forKey: Preferences.Key.theme)
+        XCTAssertEqual(now(macIsLight: mac), light ? .light : .dark, "\(theme), the Mac \(mac ? "light" : "dark")")
+        XCTAssertEqual(now(glass: true, macIsLight: mac), .dark, "still in Liquid Glass until it starts again")
+      }
+      defaults.set(GIFTheme.light.rawValue, forKey: Preferences.Key.gifTheme)
+      XCTAssertEqual(now(glass: true, macIsLight: mac), .light)
+      defaults.set(GIFTheme.dark.rawValue, forKey: Preferences.Key.gifTheme)
+      defaults.set(AppTheme.light.rawValue, forKey: Preferences.Key.theme)
+      XCTAssertEqual(now(macIsLight: mac), .dark)
+      defaults.removeObject(forKey: Preferences.Key.gifTheme)
+    }
   }
 
   private func pictures(_ gif: Data) throws -> [Snapshot] {

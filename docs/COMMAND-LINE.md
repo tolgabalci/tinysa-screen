@@ -118,7 +118,24 @@ The same choices as the app's editor. The strip under the screen shows each of i
 | `--caption-purpose` | A line under the screen saying the session's purpose, changing where it changed. |
 | `--no-date`, `--no-time`, `--no-elapsed`, `--no-progress`, `--no-speed-label` | One part of the strip off: the date, the time, the elapsed time (0:10 / 2:30), the progress bar, the speed (20×). `--no-strip`: all of them, nothing under the screen. |
 | `--label-overflow`, `--no-label-overflow` | Labels can go above the screen, the GIF taller for them, or the GIF stays the screen's height with its labels on it. Without either, as Settings › GIFs › Allow label overflow has it (on by default). `screenshot` and the picture of `peaks` take them too (since 1.8.1). The screen is always whole at the picture's bottom, so a program that wants its pixels where the tinySA has them asks for `--no-label-overflow`, or `--no-peaks` for the screen alone. |
-| `--light`, `--dark` | A light GIF, as the app's window with the Light theme: dark words and traces on light grey, the labels and the strip too. Without either, or with `--dark`, the tinySA's own colours on black, whatever the window's theme and Settings › GIFs › Appearance say, so a program can read the picture by its colours. `screenshot` and the picture of `peaks` take them too. Since 1.8.1. |
+| `--theme light\|dark\|window` | The GIF's theme, never the window's. `light`: dark words and traces on light grey, the labels and the strip too. `dark`, or without it: the tinySA's own colours on black, so a program can read the picture by them, whatever the window looks like. `window`: as the app's own GIFs are made now (Settings › GIFs › Theme, which matches the window unless you choose another), also while the app is closed. `screenshot` and the picture of `peaks` take it too. The reply's `theme` says `light` or `dark`. Since 1.8.1. |
+
+### Light or dark
+
+`--theme light` makes a GIF or a picture for a white page or a light slide. It's the picture's theme, and the window
+keeps its own. A dry run says which theme you'd get without making anything:
+
+```
+tinysa-screen record -s 30 --theme light -o band.gif
+tinysa-screen capture -s 60 --theme window -o last-minute.gif
+tinysa-screen screenshot --theme light -o screen.png
+tinysa-screen peaks -s 10 --theme light -o peaks.png
+tinysa-screen screenshot --theme window -o screen.png --dry-run
+```
+
+In a request it's `theme`: `{"command":"screenshot","output":"/tmp/screen.png","theme":"light"}`, and the reply has
+`"theme":"light"`. Another value is a `usage` failure, `theme: light, dark or window`. Ask for it only where `version`
+lists the feature `picture-theme`.
 
 ### Starting clean
 
@@ -495,7 +512,7 @@ version, so a program looks for the one it needs rather than a version number. W
 | `record-peaks` | a recording's reply lists each peak it held |
 | `screenshot-peaks` | a screenshot with tinySA Screen's peaks over it, held as the window holds them |
 | `screenshot-label-overflow` | `screenshot` and the picture of `peaks` are taller where their labels need room above the screen, and take `labelOverflow` (false: the screen's height) |
-| `light-pictures` | GIFs, `screenshot` and the picture of `peaks` take `light` (true: light colours on light grey) |
+| `picture-theme` | GIFs, `screenshot` and the picture of `peaks` take `theme` (`light`, `dark` or `window`), and their replies say the `theme` used |
 | `speed` | GIFs played faster than they happened (`speed`), the speed shown under the screen |
 | `caption-purpose` | a GIF's caption follows the session's purpose as it changes |
 | `long-recordings` | recordings with no time limit, written as they're made, never all in memory |
@@ -563,13 +580,13 @@ Requests are read strictly: a field no request has, or one a command doesn't tak
 
 | Command | Takes |
 | --- | --- |
-| `record` | `seconds`, `start`, `stop`, `restore` (false: keep the span), the clean start's (`cleanStart`, `quietFor`, `quietBelow`, `quietWait`), and the GIF's: `output`, `scale`, `date`, `time`, `elapsed`, `progress`, `speedIndicator`, `speed`, `fps`, `minPlaying`, `peaks`, `peakHold`, `minHeight`, `relativeHeight`, `caption`, `labelOverflow`, `light` (since 1.8.1) |
+| `record` | `seconds`, `start`, `stop`, `restore` (false: keep the span), the clean start's (`cleanStart`, `quietFor`, `quietBelow`, `quietWait`), and the GIF's: `output`, `scale`, `date`, `time`, `elapsed`, `progress`, `speedIndicator`, `speed`, `fps`, `minPlaying`, `peaks`, `peakHold`, `minHeight`, `relativeHeight`, `caption`, `labelOverflow`, `theme` (since 1.8.1) |
 | `record-start` | `id`, the clean start's and the GIF's |
 | `record-stop`, `clear-peaks` | `id` |
 | `capture` | `seconds` and the GIF's |
-| `screenshot` | `output`, `scale`, `peaks`, `minHeight`, `relativeHeight`, `labelOverflow` and `light` (since 1.8.1) |
+| `screenshot` | `output`, `scale`, `peaks`, `minHeight`, `relativeHeight`, `labelOverflow` and `theme` (since 1.8.1) |
 | `sweep` | `start`, `stop` (hertz) |
-| `peaks` | `seconds`, `count`, `above` (dBm: only peaks at or above it), `start` and `stop` (hertz: only peaks from one to the other, the span left as it is, not with `follow`; since 1.6.5), `output`, `scale`, `labelOverflow` and `light` (a PNG of the screen labelled with the peaks the reply lists, not with `follow`; `labelOverflow` and `light` since 1.8.1), `follow`, `events`, `peakHold`, `minHeight` (dB) and `relativeHeight` (percent): which peaks count, Settings › Peaks' otherwise |
+| `peaks` | `seconds`, `count`, `above` (dBm: only peaks at or above it), `start` and `stop` (hertz: only peaks from one to the other, the span left as it is, not with `follow`; since 1.6.5), `output`, `scale`, `labelOverflow` and `theme` (a PNG of the screen labelled with the peaks the reply lists, not with `follow`; `labelOverflow` and `theme` since 1.8.1), `follow`, `events`, `peakHold`, `minHeight` (dB) and `relativeHeight` (percent): which peaks count, Settings › Peaks' otherwise |
 | `trace` | `sweeps`, `seconds`, `follow`, `trace`, `peaks`, `count`, `peakHold`, `minHeight`, `relativeHeight` |
 | `send` | `lines`, `keepGoing` |
 | `session` | `hold`, `purpose`, `closeAtEnd`, `cwd` |

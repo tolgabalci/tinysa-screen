@@ -1,8 +1,8 @@
 import Foundation
 
-/// Light or dark: how a GIF or a picture of the screen is drawn (`GIFOptions.appearance`). Dark has the analyzer's own
+/// Light or dark: how a GIF or a picture of the screen is drawn (`GIFOptions.theme`). Dark has the analyzer's own
 /// colours. Light has the light window's (`LightPicture`, `LabelColours`), on its plain sheet.
-public enum PictureAppearance: String, CaseIterable, Hashable, Sendable {
+public enum PictureTheme: String, CaseIterable, Hashable, Sendable {
   case dark, light
 }
 

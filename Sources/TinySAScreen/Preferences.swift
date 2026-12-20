@@ -86,7 +86,7 @@ enum Preferences {
     static let gifHoldSeconds = "gifHoldSeconds"
     static let gifPeakCount = "gifPeakCount"
     static let gifAllowLabelOverflow = "gifAllowLabelOverflow"
-    static let gifAppearance = "gifAppearance"
+    static let gifTheme = "gifTheme"
     static let saveFolderBookmark = "saveFolderBookmark"
     static let saveFolderPath = "saveFolderPath"
     static let editorWidth = "editorWidth"
@@ -118,7 +118,8 @@ enum Preferences {
   static var programPeaks: Automation.PeakSettings {
     Automation.PeakSettings(
       window: peakWindow, count: peakCount, look: gifLook(peakDisplay == .box ? .box : .labels), rule: peakRule(),
-      labelsAbove: gifAllowLabelOverflow())
+      labelsAbove: gifAllowLabelOverflow(), theme: programTheme(),
+      lightLook: inColours(of: .light) { gifLook(peakDisplay == .box ? .box : .labels) })
   }
 
   /// The settings' defaults: a setting never changed has its default, whatever an earlier version had. Among them, the
@@ -167,7 +168,7 @@ enum Preferences {
       Key.peakEnterSound: defaultPeakEnterSound,
       Key.peakLeaveSound: defaultPeakLeaveSound,
       Key.screenshotPeaks: true,
-      Key.gifAppearance: GIFAppearance.window.rawValue,
+      Key.gifTheme: GIFTheme.window.rawValue,
       Key.gifPeaks: GIFPeaks.labels.rawValue,
       Key.gifFreshPeaks: true,
       Key.gifSpeed: 10,
@@ -302,14 +303,14 @@ enum Preferences {
   }
 
   /// The peak hold's look in a GIF shown `peaks` way, the GIF light or dark; nil for none.
-  static func gifPeakLook(_ peaks: GIFPeaks, in appearance: PictureAppearance = .dark) -> PeakLook? {
+  static func gifPeakLook(_ peaks: GIFPeaks, in appearance: PictureTheme = .dark) -> PeakLook? {
     guard peaks != .none else { return nil }
     return inColours(of: appearance) { gifLook(peaks == .box ? .box : .labels) }
   }
 
   /// A look's colours as `appearance` has them: a light picture's as a light window has the Mac's and the theme's
   /// colours, some of which are a little different in light and in dark. A dark one's as they are now.
-  private static func inColours(of appearance: PictureAppearance, _ look: () -> PeakLook) -> PeakLook {
+  private static func inColours(of appearance: PictureTheme, _ look: () -> PeakLook) -> PeakLook {
     guard appearance == .light, let aqua = NSAppearance(named: .aqua) else { return look() }
     var made: PeakLook?
     aqua.performAsCurrentDrawingAppearance { made = look() }
@@ -325,7 +326,7 @@ enum Preferences {
   }
 
   /// The peak hold's look in a screenshot, light or dark: its colour, its readouts in a box or beside each peak.
-  static func peakLook(in appearance: PictureAppearance) -> PeakLook {
+  static func peakLook(in appearance: PictureTheme) -> PeakLook {
     inColours(of: appearance) {
       PeakLook(
         color: peakColor.gifColor, readouts: peakDisplay.picture, labelColor: peakLabelColor.gifColor,
@@ -333,15 +334,34 @@ enum Preferences {
     }
   }
 
-  /// Settings › GIFs › Appearance: as the window is unless another is chosen. Never a program's GIFs or pictures, which
-  /// are dark unless it asks, since programs read them by their colours.
-  static func gifAppearance(in defaults: UserDefaults = Preferences.defaults) -> GIFAppearance {
-    GIFAppearance(rawValue: defaults.string(forKey: Key.gifAppearance) ?? "") ?? .window
+  /// Settings › GIFs › Theme: as the window is unless another is chosen. A program's GIFs and
+  /// pictures go by it only when it asks for the window's, and are dark unless it asks, since programs read them by their colours.
+  static func gifTheme(in defaults: UserDefaults = Preferences.defaults) -> GIFTheme {
+    GIFTheme(rawValue: defaults.string(forKey: Key.gifTheme) ?? "") ?? .window
   }
 
+  /// Light or dark, for a program's GIF or picture made now where it asks for the window's (`ThemeChoice.window`), as the
+  /// app's own are. Asked off the main thread, and by the command line with no app open, so it goes by the settings, not
+  /// by a window.
+  static func programTheme(
+    in defaults: UserDefaults = Preferences.defaults, glass: Bool = LookChoice.runsGlassCopy, macIsLight: Bool = macIsLight
+  ) -> PictureTheme {
+    let chosen = theme(in: defaults, glassOffered: LookChoice.offered).appearance
+    let light: Bool
+    switch AppAppearance.worn(chosen: chosen, glass: glass) {
+    case .light: light = true
+    case .dark: light = false
+    case .system: light = macIsLight
+    }
+    return gifTheme(in: defaults).now(windowIsLight: light)
+  }
+
+  /// Whether the Mac is light now (System Settings › Appearance).
+  static var macIsLight: Bool { UserDefaults.standard.string(forKey: "AppleInterfaceStyle") != "Dark" }
+
   /// Light or dark, for a GIF or a screenshot made now.
-  static func pictureAppearance(in defaults: UserDefaults = Preferences.defaults) -> PictureAppearance {
-    gifAppearance(in: defaults).now(windowIsLight: GIFAppearance.windowIsLight())
+  static func pictureTheme(in defaults: UserDefaults = Preferences.defaults) -> PictureTheme {
+    gifTheme(in: defaults).now(windowIsLight: GIFTheme.windowIsLight())
   }
 
   /// The peaks' times on a 24-hour clock ("17:05:32"), in the window, its list, screenshots and GIFs.
@@ -791,8 +811,8 @@ enum GIFPeaks: String, CaseIterable, Identifiable {
   var name: String { rawValue.capitalized }
 }
 
-/// Settings › GIFs › Appearance: whether the app's GIFs and screenshots are light or dark.
-enum GIFAppearance: String, CaseIterable, Identifiable {
+/// Settings › GIFs › Theme: whether the app's GIFs and screenshots are light or dark.
+enum GIFTheme: String, CaseIterable, Identifiable {
   /// Light while the window is light (the Light theme, or Auto on a light Mac), dark otherwise.
   case window
   case light, dark
@@ -800,10 +820,12 @@ enum GIFAppearance: String, CaseIterable, Identifiable {
   var id: String { rawValue }
   var name: String { self == .window ? "Match Window" : rawValue.capitalized }
 
-  static let title = "Appearance"
-  static let tip = "Makes GIFs and screenshots light or dark. Match Window makes them light while the window is light."
+  static let title = "Theme"
+  static let tip =
+    "Makes GIFs and screenshots light or dark. The window's theme stays as it is. Match Window makes them light while the "
+    + "window is light."
 
-  func now(windowIsLight: Bool) -> PictureAppearance {
+  func now(windowIsLight: Bool) -> PictureTheme {
     switch self {
     case .window: return windowIsLight ? .light : .dark
     case .light: return .light

@@ -23,7 +23,7 @@ struct SettingsView: View {
   @AppStorage(Preferences.Key.peakColor, store: Preferences.defaults) private var peakColor = PeakColor.cyan.rawValue
   @AppStorage(Preferences.Key.lineAtPeakMinimum, store: Preferences.defaults) private var lineAtPeakMinimum = false
   @AppStorage(Preferences.Key.allowLabelOverflow, store: Preferences.defaults) private var allowLabelOverflow = true
-  @AppStorage(Preferences.Key.gifAppearance, store: Preferences.defaults) private var gifAppearance = GIFAppearance.window.rawValue
+  @AppStorage(Preferences.Key.gifTheme, store: Preferences.defaults) private var gifTheme = GIFTheme.window.rawValue
   @AppStorage(Preferences.Key.gifAllowLabelOverflow, store: Preferences.defaults) private var gifAllowLabelOverflow = true
   @AppStorage(Preferences.Key.peakCount, store: Preferences.defaults) private var peakCount = Preferences.defaultPeakCount
   @AppStorage(Preferences.Key.peakMinHeight, store: Preferences.defaults)
@@ -257,8 +257,8 @@ struct SettingsView: View {
   private var gifs: some View {
     VStack(alignment: .leading, spacing: 0) {
       popup(
-        GIFAppearance.title, $gifAppearance, GIFAppearance.allCases.map { PopupChoice($0.rawValue, $0.name) },
-        help: GIFAppearance.tip)
+        GIFTheme.title, $gifTheme, GIFTheme.allCases.map { PopupChoice($0.rawValue, $0.name) },
+        help: GIFTheme.tip)
       toggle("Date", $showsDate, help: "Shows the day and date under the screen")
       toggle("Time", $showsTime, help: "Shows the time of day under the screen, to the second")
       toggle(

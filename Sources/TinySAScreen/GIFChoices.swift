@@ -32,8 +32,8 @@ struct GIFChoices: Equatable {
   /// Allow label overflow (`GIFOptions.labelsAbove`): on unless chosen off.
   var labelsAbove = true
   /// Light or dark, as chosen in the editor for the GIF at hand: never kept for the next one. Nil as Settings › GIFs ›
-  /// Appearance has it as the GIF is made, the window's unless another is chosen, as the theme colour is the one then.
-  var appearance: PictureAppearance?
+  /// Theme has it as the GIF is made, the window's unless another is chosen, as the theme colour is the one then.
+  var theme: PictureTheme?
 
   static let labelOverflowTitle = "Allow label overflow"
   static let labelOverflowTip =
@@ -95,14 +95,14 @@ struct GIFChoices: Equatable {
 
   /// How the GIF looks and plays: its peaks drawn as chosen where the recording has them.
   func options(hasPeaks: Bool) -> GIFOptions {
-    let appearance = appearance ?? Preferences.pictureAppearance()
+    let theme = theme ?? Preferences.pictureTheme()
     var options = GIFOptions(
       scale: scale, showsDate: showsDate, showsTime: showsTime, showsElapsed: showsElapsed,
       showsProgress: showsProgress, showsSpeed: showsSpeed, loops: loops,
       pauseAtEnd: TimeInterval(endPause), speed: speed,
-      framesPerSecond: effectiveFramesPerSecond, peaks: hasPeaks ? Preferences.gifPeakLook(peaks, in: appearance) : nil)
+      framesPerSecond: effectiveFramesPerSecond, peaks: hasPeaks ? Preferences.gifPeakLook(peaks, in: theme) : nil)
     options.labelsAbove = labelsAbove
-    options.appearance = appearance
+    options.theme = theme
     return options
   }
 

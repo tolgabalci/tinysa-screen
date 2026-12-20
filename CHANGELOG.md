@@ -15,10 +15,15 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   Glass are as they were.
 - **Light GIFs and screenshots.** While the window is light, the GIFs you make and the screenshots you take are light
   too, with the light window's colours and labels on a plain light grey and a light strip under the screen. The editor
-  has **Appearance**, Light or Dark for the GIF at hand, and **Settings › GIFs › Appearance** chooses the default: Match
+  has **Theme**, Light or Dark for the GIF at hand, and **Settings › GIFs › Theme** chooses the default: Match
   Window, Light or Dark. A recording keeps the analyzer's own picture, so one recording can be saved either way.
-  `tinysa-screen record`, `capture`, `screenshot` and the picture of `peaks` stay dark unless asked with `--light`
-  (`light` over MCP and in Python), and dark GIFs are as they were.
+  Dark GIFs are as they were.
+- **Programs can ask for a light GIF or picture.** `--theme light`, `dark` or `window` goes with `tinysa-screen record`,
+  `record-start`, `capture`, `screenshot` and the picture of `peaks`, as in
+  `tinysa-screen screenshot --theme light -o screen.png`. Over MCP it's `theme` on the same tools, so you can ask an AI app
+  for a light or white picture, and in Python `theme='light'`. `window` goes by Settings › GIFs › Theme, as the app's own
+  GIFs do. Without it they stay dark, in the tinySA's own colours. It's the picture's theme, and the window's stays as it
+  is. Replies say the `theme` used, and the feature is `picture-theme`.
 - The analyzer's picture keeps a margin at its left and right in every look, at least 20 points and the same at both
   sides. While the side list shows, the one at the right goes up to the list's words. The tinySA's settings at the left
   were drawn at the window's very edge. Your window stays the size it is. Actual, Double and Triple Size give the

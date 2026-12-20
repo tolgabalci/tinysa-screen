@@ -37,8 +37,8 @@ final class GIFRoomReplayTests: XCTestCase {
           scale: 2, showsElapsed: true, showsProgress: true, speed: env["GIF_ROOM_SPEED"].flatMap(Double.init) ?? 5,
           peaks: PeakLook(readouts: .labels, wash: LabelWash(held: 1, fade: 3, strength: 0.55, color: .orange)))
         for k in 1...times {
-          for appearance in PictureAppearance.allCases {
-            options.appearance = appearance
+          for appearance in PictureTheme.allCases {
+            options.theme = appearance
             let began = Date()
             let gif = try XCTUnwrap(GIF.make(clip, options: options))
             let took = Date().timeIntervalSince(began)
@@ -61,7 +61,7 @@ final class GIFRoomReplayTests: XCTestCase {
           var options = GIFOptions(
             scale: 2, showsElapsed: true, showsProgress: true, speed: speed,
             peaks: PeakLook(readouts: .labels, wash: wash), locale: Locale(identifier: "en_US"), timeZone: TimeZone(identifier: "UTC")!)
-          options.appearance = light ? .light : .dark
+          options.theme = light ? .light : .dark
           let began = Date()
           let gif = try XCTUnwrap(GIF.make(clip, options: options))
           let took = Date().timeIntervalSince(began)

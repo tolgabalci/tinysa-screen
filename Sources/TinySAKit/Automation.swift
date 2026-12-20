@@ -399,7 +399,7 @@ public final class Automation: @unchecked Sendable {
     "session-requests", "session-wrapper", "mark", "live-reads-unechoed", "send-values", "sweeps-dropped",
     "record-stop-line", "first-sweep-read", "data-peaks-exact", "frames-let-go", "no-app-nap", "unread-exact", "setup",
     "peaks-range", "record-kept", "session-close", "clean-start", "peak-heights", "peaks-paused", "peaks-seen",
-    "input-warning", "screenshot-label-overflow", "light-pictures",
+    "input-warning", "screenshot-label-overflow", "picture-theme",
   ]
 
   /// The window closing at a program's request (`close`): set by the app, which closes only a window a program
@@ -819,8 +819,17 @@ public final class Automation: @unchecked Sendable {
     /// A GIF's or a program's picture's labels above the screen (Settings › GIFs › Allow label overflow, `GIFOptions.labelsAbove`), a
     /// request's own `labelsAbove` over it.
     public var labelsAbove: Bool
+    /// The theme the app's own GIFs have now, for a program that asks for the window's (`ControlRequest.ThemeChoice`).
+    public var theme: PictureTheme
+    /// The look's colours in a light GIF or picture, where they differ.
+    public var lightLook: PeakLook?
 
-    public init(window: TimeInterval?, count: Int, look: PeakLook, rule: PeakRule = .standard, labelsAbove: Bool = true) {
+    public init(
+      window: TimeInterval?, count: Int, look: PeakLook, rule: PeakRule = .standard, labelsAbove: Bool = true,
+      theme: PictureTheme = .dark, lightLook: PeakLook? = nil
+    ) {
+      self.theme = theme
+      self.lightLook = lightLook
       self.window = window
       self.count = count
       self.look = look
@@ -2571,7 +2580,7 @@ public final class Automation: @unchecked Sendable {
     options.peaks = look
     options.labelsAbove = recording.request.labelOverflow ?? peakSettings().labelsAbove
     let marks = recording.marks.filter { $0.t >= Self.seconds(clip.start) - 0.001 && $0.t <= Self.seconds(clip.end) + 0.001 }
-    var reply = save(clip, options: options, to: recording.output, marks: marks)
+    var reply = save(clip, options: options, for: recording.request, to: recording.output, marks: marks)
     guard reply.ok else { return reply }
     reply.id = recording.request.command == "record" ? nil : recording.id
     if !notes.isEmpty { reply.notes = notes }
@@ -2600,12 +2609,19 @@ public final class Automation: @unchecked Sendable {
       showsElapsed: request.elapsed ?? true, showsProgress: request.progress ?? true,
       showsSpeed: request.speedIndicator ?? true, speed: speed, framesPerSecond: request.fps)
     options.showsNote = request.caption != nil
-    options.appearance = appearance(request)
     return options
   }
 
-  /// A program's GIF or picture is dark, in the analyzer's own colours, unless it asks for light, whatever the window is.
-  static func appearance(_ request: ControlRequest) -> PictureAppearance { request.light == true ? .light : .dark }
+  /// A program's GIF or picture in the theme its request asks for (`ControlRequest.theme(window:)`), worked out as it's
+  /// made, its peaks' colours with it: as the app's own light GIFs have them, or the window's.
+  func setTheme(_ options: inout GIFOptions, for request: ControlRequest) {
+    let settings = peakSettings()
+    options.theme = request.theme(window: settings.theme)
+    if options.theme == .light, let light = settings.lightLook, var look = options.peaks {
+      (look.color, look.labelColor, look.wash) = (light.color, light.labelColor, look.wash == nil ? nil : light.wash)
+      options.peaks = look
+    }
+  }
 
   private func capture(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
     // The seconds kept: the app's window keeps them (a debug check's host too); the command line on its own doesn't.
@@ -2658,7 +2674,7 @@ public final class Automation: @unchecked Sendable {
       held = over
       if let notLive { held?.notes.append(AnalyzerSetup.State.traceOneNote(notLive)) }
     }
-    var reply = save(clip, options: options, to: output)
+    var reply = save(clip, options: options, for: request, to: output)
     // Its peaks as a recording's reply gives them: none while the labels are unread (unknown, not none).
     if reply.ok, let held {
       if let peaks = held.peaks {
@@ -2825,9 +2841,9 @@ public final class Automation: @unchecked Sendable {
     var options = GIFOptions(scale: scale, showsDate: false, showsTime: false)
     options.peaks = shot.look
     options.labelsAbove = shot.request.labelOverflow ?? peakSettings().labelsAbove
-    options.appearance = Self.appearance(shot.request)
+    setTheme(&options, for: shot.request)
     let picture =
-      scale == 1 && held == nil && options.appearance == .dark
+      scale == 1 && held == nil && options.theme == .dark
       ? shot.snapshot
       : GIF.stillWithRoom(shot.snapshot, caption: Caption(clock: shot.time), options: options, peaks: held)
     guard let png = picture.png() else { return .failure("Couldn't make the picture.") }
@@ -2841,6 +2857,7 @@ public final class Automation: @unchecked Sendable {
     reply.bytes = png.count
     reply.width = picture.width
     reply.height = picture.height
+    reply.theme = options.theme.rawValue
     reply.start = Self.iso(shot.time)
     reply.t0 = Self.seconds(shot.time)  // when the picture was the screen
     reply.t1 = Self.seconds(shot.time)
@@ -3089,7 +3106,7 @@ public final class Automation: @unchecked Sendable {
     var options = GIFOptions(scale: request.scale == 2 ? 2 : 1, showsDate: false, showsTime: false)  // as a screenshot's
     options.peaks = peakSettings().look
     options.labelsAbove = request.labelOverflow ?? peakSettings().labelsAbove
-    options.appearance = Self.appearance(request)
+    setTheme(&options, for: request)
     let labelled = held.map { Self.picturePeaks($0, for: reply.peaks ?? []) }
     let still = GIF.stillWithRoom(snapshot, caption: Caption(clock: time), options: options, peaks: labelled)
     guard let png = still.png() else {
@@ -3106,6 +3123,7 @@ public final class Automation: @unchecked Sendable {
     reply.bytes = png.count
     reply.width = still.width
     reply.height = still.height
+    reply.theme = options.theme.rawValue
     return reply
   }
 
@@ -3389,8 +3407,12 @@ public final class Automation: @unchecked Sendable {
     }
   }
 
-  private func save(_ clip: Clip, options: GIFOptions, to output: URL, marks: [Mark] = []) -> ControlReply {
+  /// A program's GIF made and written, in the theme its request asks for: every one goes through here.
+  private func save(
+    _ clip: Clip, options: GIFOptions, for request: ControlRequest, to output: URL, marks: [Mark] = []
+  ) -> ControlReply {
     var options = options
+    setTheme(&options, for: request)
     let source = session.status.source
     // The program's marks after the rest, each with its moment: "at 18:04:12.250: antenna 2 on".
     let clock = DateFormatter()
@@ -3414,6 +3436,7 @@ public final class Automation: @unchecked Sendable {
     reply.bytes = gif.bytes
     reply.width = gif.width
     reply.height = gif.height
+    reply.theme = options.theme.rawValue
     // How long it recorded, and how long it plays, at what speed.
     reply.seconds = (clip.duration * 100).rounded() / 100
     reply.playing = (gif.duration * 100).rounded() / 100

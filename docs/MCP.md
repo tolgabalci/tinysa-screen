@@ -66,14 +66,14 @@ The person chooses when adding the server, with options after `mcp`:
 | Tool | What it does | What it gives back |
 | --- | --- | --- |
 | `status` | what tinySA Screen sees: its window open or not, its version and build, the analyzer, the span as last known, who holds the analyzer, programs waiting, the person keeping it or recording, and with the window open the tinySA's RBW, sweep time and External gain | the status, and a line of text |
-| `screenshot` `{peaks?, scale?, label_overflow?, light?, reset?, min_height_db?, relative_height_percent?}` | the screen now as a PNG, tinySA Screen's held peaks labeled on it unless `peaks` is false (a running recording's, else the window's, else the screen's own peaks now, so they can be older than the call); twice the screen's size unless `scale` is 1, and taller where its labels need room above the screen, unless `label_overflow` is false, and in the tinySA's own colours on black unless `light` is true | the image, its `file`, `t0`, `source`, `span` |
+| `screenshot` `{peaks?, scale?, label_overflow?, theme?, reset?, min_height_db?, relative_height_percent?}` | the screen now as a PNG, tinySA Screen's held peaks labeled on it unless `peaks` is false (a running recording's, else the window's, else the screen's own peaks now, so they can be older than the call); twice the screen's size unless `scale` is 1, and taller where its labels need room above the screen, unless `label_overflow` is false, and dark unless `theme` says another | the image, its `file`, `t0`, `source`, `span` |
 | `get_span` | the span the analyzer sweeps | `start` and `stop` in hertz, `points`, `source` |
 | `set_span` `{start, stop}` | sets the span | `sweep` (after) and `previousSweep` |
-| `peaks` `{seconds?, count?, above_dbm?, image?, label_overflow?, light?, reset?, min_height_db?, relative_height_percent?}` | the highest peaks held over some seconds (10 unless told, up to 600), from the call's start only | `peaks` (frequency, level; from the screen, `firstSeen`, `lastSeen`, `durationSeconds` and `sweeps`, how long each was seen live, and `inputWarning` while the window warns of its signal), `inputWarning` (the worst now), `resolution`, `sweep`, `from`, `unread`, `labels`; with `image`, a PNG of the screen with those peaks labeled, held over the same seconds and with room above it as a screenshot has, and its `file` |
-| `record` `{seconds, speed?, fps?, min_playing?, peaks?, label_overflow?, light?, caption?, caption_purpose?, reset?, clean_start?, quiet_for?, quiet_below_dbm?, quiet_wait?, min_height_db?, relative_height_percent?}` | records a GIF for as many seconds as asked (1 at least), starting with the window's held peaks, or with `clean_start` with nothing from before; light with `light`, dark otherwise | the reply, a still of its last frame, a link to the GIF file; progress while it records; with `clean_start`, `tracesCleared`, `quiet`, `quietWaited` |
+| `peaks` `{seconds?, count?, above_dbm?, image?, label_overflow?, theme?, reset?, min_height_db?, relative_height_percent?}` | the highest peaks held over some seconds (10 unless told, up to 600), from the call's start only | `peaks` (frequency, level; from the screen, `firstSeen`, `lastSeen`, `durationSeconds` and `sweeps`, how long each was seen live, and `inputWarning` while the window warns of its signal), `inputWarning` (the worst now), `resolution`, `sweep`, `from`, `unread`, `labels`; with `image`, a PNG of the screen with those peaks labeled, held over the same seconds and with room above it as a screenshot has, and its `file` |
+| `record` `{seconds, speed?, fps?, min_playing?, peaks?, label_overflow?, theme?, caption?, caption_purpose?, reset?, clean_start?, quiet_for?, quiet_below_dbm?, quiet_wait?, min_height_db?, relative_height_percent?}` | records a GIF for as many seconds as asked (1 at least), starting with the window's held peaks, or with `clean_start` with nothing from before; dark unless `theme` says another | the reply, a still of its last frame, a link to the GIF file; progress while it records; with `clean_start`, `tracesCleared`, `quiet`, `quietWaited` |
 | `record_start` `{id?, …}` | starts a recording, until `record_stop` (or the session's end, which saves it) | `id`, `file`, `t0`; with `clean_start`, `tracesCleared`, `quiet`, `quietWaited` |
 | `record_stop` `{id, keyframes?}` | stops it and makes the GIF | as `record`, with up to 4 stills from along it |
-| `capture_last` `{seconds?, min_height_db?, relative_height_percent?}` | a GIF of the seconds the window kept (all of them, or the last ones asked) | as `record` |
+| `capture_last` `{seconds?, theme?, min_height_db?, relative_height_percent?}` | a GIF of the seconds the window kept (all of them, or the last ones asked) | as `record` |
 | `clear_peaks` `{id?}` | the session's held peaks start over (its recordings' too, or one's), and its next recording starts with none | `t` |
 | `set_purpose` `{text}` | what the session is doing, shown in the window (and in a GIF's caption with `caption_purpose`) | |
 | `mark` `{text}` | notes the moment in the session's recordings running now | |
@@ -138,6 +138,18 @@ reference level itself (`trace reflevel`, `trace scale auto`) has it to itself u
 
 There are two resources as well: `tinysa://screen`, the screen now as a PNG with the peaks, and `tinysa://status`, the
 status as JSON.
+
+### Light or dark
+
+`screenshot`, `peaks` with `image`, `record`, `record_start` and `capture_last` take `theme`, the GIF's or picture's own:
+
+- `light`: dark words and traces on light grey, for a white page or a light slide
+- `dark`, the default: the analyzer's own colours on black
+- `window`: as the GIFs you make in tinySA Screen are now (Settings › GIFs › Theme)
+
+Ask for it in your own words, such as "take a light screenshot of the tinySA" or "record 30 seconds as a white GIF", and
+the app calls `record` with `{"seconds": 30, "theme": "light"}`. The result's `theme` says `light` or `dark`. The window's
+own theme never changes. `record_stop` makes its GIF in the theme `record_start` was given. Since 1.8.1.
 
 ## The person comes first
 

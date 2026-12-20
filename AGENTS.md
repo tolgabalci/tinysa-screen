@@ -289,12 +289,13 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   take `ToolbarFit`'s room. Showing, hiding or widening the list never changes the window's frame, and the split
   view keeps no click for its divider.
 - **A recording is the analyzer's own, and a GIF is light or dark.** A recording keeps the analyzer's pictures, black and
-  all, whatever the look, so the same one can be saved either way. A GIF is made light or dark (`GIFOptions.appearance`):
-  as the window is when it's made, unless Settings › GIFs › Appearance or the editor says another, and the app's
+  all, whatever the look, so the same one can be saved either way. A GIF is made light or dark (`GIFOptions.theme`):
+  as the window is when it's made, unless Settings › GIFs › Theme or the editor says another, and the app's
   screenshots go by that setting too. It's read when the theme colour is: as Stop & Save stops the recording, and in the
   editor as the GIF is saved or copied. The editor's choice is for the GIF at hand and is never kept. What a program
-  asks for (`record`, `capture`, `screenshot`, the picture of `peaks`, MCP, Python) is dark unless it asks for `light`,
-  since programs read those pictures by their colours. A light GIF is the light window with nothing behind it: the plain
+  asks for (`record`, `capture`, `screenshot`, the picture of `peaks`, MCP, Python) is dark unless it asks with `theme`
+  (`ControlRequest.ThemeChoice`: light, dark, or window for what the app's own GIFs have), since programs read those
+  pictures by their colours. It's the picture's theme, never the window's. A light GIF is the light window with nothing behind it: the plain
   sheet (`LightPicture.sheet`), the same colours, the same labels. Both take them from TinySAKit (`LightPicture`,
   `LabelColours`), so change a colour there and never in one of them. A dark GIF doesn't change with any of it, byte for
   byte. Anything that reads a saved GIF back by its colours reads both (`ThumbnailPicture.Pixels.readable`).

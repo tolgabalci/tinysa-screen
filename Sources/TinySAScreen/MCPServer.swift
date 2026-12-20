@@ -303,7 +303,8 @@ final class MCPServer: @unchecked Sendable {
       + "with the peaks tinySA Screen's window holds, so it can list peaks from before it began. Each peak's first "
       + "and at say when it came, and clear_peaks just before a recording starts it with none. In any picture, the "
       + "analyzer's own green trace, Trace 2 in Max Decay, can show signals from before the call, so green spikes "
-      + "without labels aren't missed peaks."
+      + "without labels aren't missed peaks. GIFs and pictures are dark, as the analyzer's screen is, and theme: light "
+      + "makes one light when the person asks for light or white."
     if !limits.readOnly {
       text += " record and record_start with clean_start wait for a quiet spell, clear that trace and start with no "
         + "peaks from before."
@@ -356,7 +357,11 @@ final class MCPServer: @unchecked Sendable {
     return schema
   }
   static func boolean(_ description: String) -> [String: Any] { ["type": "boolean", "description": description] }
-  static func string(_ description: String) -> [String: Any] { ["type": "string", "description": description] }
+  static func string(_ description: String, of choices: [String]? = nil) -> [String: Any] {
+    var schema: [String: Any] = ["type": "string", "description": description]
+    if let choices { schema["enum"] = choices }
+    return schema
+  }
 
   /// Which peaks get labels, for one call: Settings › Peaks' Minimum height and Relative height otherwise.
   static let ruleOptions: [String: [String: Any]] = [
@@ -376,11 +381,14 @@ final class MCPServer: @unchecked Sendable {
         + "the screen's height. Settings › GIFs › Allow label overflow by default (on).")
   }
 
-  /// A GIF or a picture (`what`) in light colours.
-  static func lightOption(_ what: String) -> [String: Any] {
-    boolean(
-      "Makes the \(what) light, with dark words and traces on light grey. False by default, with the analyzer's own "
-        + "colours on black.")
+  /// The theme of a GIF or a picture (`what`).
+  static func themeOption(_ what: String) -> [String: Any] {
+    string(
+      "The \(what)'s theme. light has dark words and traces on a light grey background: use it when the person asks for a "
+        + "light or white \(what), or one for a white page. dark, the default, has the analyzer's own colours on black. "
+        + "window matches the GIFs the person makes in tinySA Screen (Settings › GIFs › Theme). It never changes the "
+        + "window's own theme. The result's theme says which it has.",
+      of: ControlRequest.ThemeChoice.allCases.map(\.rawValue))
   }
 
   static let gifOptions: [String: [String: Any]] = [
@@ -393,7 +401,7 @@ final class MCPServer: @unchecked Sendable {
     "min_playing": number("Minimum playing time in seconds, slowing the speed if needed.", minimum: 0),
     "peaks": boolean("Draws the held peaks over the screen (true by default)."),
     "label_overflow": labelOverflowOption("GIF"),
-    "light": lightOption("GIF"),
+    "theme": themeOption("GIF"),
     "caption_purpose": boolean("Shows the session's purpose (set_purpose) in a caption under the screen as it changes."),
     "caption": string("A fixed caption under the screen. To follow the purpose instead, use caption_purpose."),
     "reset": resetOption,
@@ -466,7 +474,7 @@ final class MCPServer: @unchecked Sendable {
             "1 for the screen's own size, 2 for twice it (the default).", minimum: R.scale.lowerBound,
             maximum: R.scale.upperBound),
           "label_overflow": Self.labelOverflowOption("picture"),
-          "light": Self.lightOption("picture"),
+          "theme": Self.themeOption("picture"),
           "reset": Self.resetOption,
         ].merging(Self.ruleOptions) { a, _ in a },
         readOnly: true),
@@ -494,7 +502,7 @@ final class MCPServer: @unchecked Sendable {
             "Also returns a picture of the screen with these peaks labelled, held over the same seconds. The analyzer's "
               + "own green trace in it, Trace 2 in Max Decay, can still show signals from before the call."),
           "label_overflow": Self.labelOverflowOption("picture"),
-          "light": Self.lightOption("picture"),
+          "theme": Self.themeOption("picture"),
           "reset": Self.resetOption,
         ].merging(Self.ruleOptions) { a, _ in a }, readOnly: true),
       Tool(
@@ -533,7 +541,8 @@ final class MCPServer: @unchecked Sendable {
         properties: [
           "seconds": Self.number(
             "How many of the kept seconds (\(R.said(R.captureSeconds))).", minimum: R.captureSeconds.lowerBound,
-            maximum: R.captureSeconds.upperBound)
+            maximum: R.captureSeconds.upperBound),
+          "theme": Self.themeOption("GIF"),
         ].merging(Self.ruleOptions) { a, _ in a }),
       Tool(
         name: "clear_peaks", title: "Clear the peaks",
@@ -734,6 +743,9 @@ final class MCPServer: @unchecked Sendable {
       let said = ["boolean": "true or false", "integer": "a whole number", "number": "a number", "string": "text",
                   "array": "a list of text"]
       if !fits { return "\(key): should be \(said[kind] ?? kind)" }
+      if let choices = schema["enum"] as? [String], let text = value as? String, !choices.contains(text) {
+        return "\(key): " + choices.dropLast().joined(separator: ", ") + " or " + (choices.last ?? "")
+      }
       if let list = value as? [Any] {
         if let least = schema["minItems"] as? Int, list.count < least { return "\(key): at least \(least)" }
         if let most = schema["maxItems"] as? Int, list.count > most { return "\(key): at most \(most)" }
@@ -765,7 +777,7 @@ final class MCPServer: @unchecked Sendable {
       request.minPlaying = number("min_playing")
       request.peaks = bool("peaks")
       request.labelOverflow = bool("label_overflow")
-      request.light = bool("light")
+      request.theme = arguments["theme"] as? String
       request.reset = bool("reset")
       request.cleanStart = bool("clean_start")
       request.quietFor = number("quiet_for")
@@ -789,7 +801,7 @@ final class MCPServer: @unchecked Sendable {
       var request = ControlRequest(command: "screenshot", output: file.path, scale: int("scale") ?? 2)
       request.peaks = bool("peaks") ?? true
       request.labelOverflow = bool("label_overflow")
-      request.light = bool("light")
+      request.theme = arguments["theme"] as? String
       request.reset = bool("reset")
       rule(&request)
       let reply = withProgress(progress, total: nil, every: 2) { ask(request, cancelled: cancelled) }
@@ -827,7 +839,7 @@ final class MCPServer: @unchecked Sendable {
         request.output = picture.path
         request.scale = 2
         request.labelOverflow = bool("label_overflow")
-        request.light = bool("light")
+        request.theme = arguments["theme"] as? String
       }
       var reply = withProgress(progress, total: seconds, every: 1) { ask(request, cancelled: cancelled) }
       if !reply.ok, reply.code == ControlReply.Code.usage.rawValue, reply.error?.contains("doesn't go with peaks") == true {
@@ -837,7 +849,7 @@ final class MCPServer: @unchecked Sendable {
         request.output = nil
         request.scale = nil
         request.labelOverflow = nil
-        request.light = nil
+        request.theme = nil
         reply = withProgress(progress, total: seconds, every: 1) { ask(request, cancelled: cancelled) }
       }
       guard reply.ok else { return failed(reply) }
@@ -876,6 +888,7 @@ final class MCPServer: @unchecked Sendable {
     case "capture_last":
       let file = newFile("capture", "gif")
       var request = ControlRequest(command: "capture", seconds: number("seconds"), output: file.path)
+      request.theme = arguments["theme"] as? String
       rule(&request)
       let reply = withProgress(progress, total: nil, every: 2) { ask(request, cancelled: cancelled) }
       guard reply.ok else { return failed(reply) }

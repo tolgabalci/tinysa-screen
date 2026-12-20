@@ -454,9 +454,9 @@ yellow handles:
   Recording, or less when the app hadn't been open that long.
 - **The estimated GIF size**, at the top right above the GIF's choices, in large type: green under 2 MB, orange to
   10 MB, red past that. It stays in view however far the choices are scrolled, and it's worked out again when a choice
-  changes the size noticeably: the trim, Appearance, Resolution, Speed, Frames a second, the peaks shown or not, Number of peaks,
+  changes the size noticeably: the trim, Theme, Resolution, Speed, Frames a second, the peaks shown or not, Number of peaks,
   and the strip under the screen there or not.
-- **Appearance**: Light or Dark, for this GIF. It starts as the window is, light while the window is light (the Light
+- **Theme**: Light or Dark, for this GIF. The window's own theme stays as it is. It starts as the window is, light while the window is light (the Light
   theme, or Auto on a light Mac) and dark otherwise, and the picture follows as you change it. A light GIF has the light
   window's colours on a plain light grey. The recording itself keeps the analyzer's own picture, so it can be either.
 - **Resolution**: Large (twice the screen, every pixel a 2 × 2 square, so the GIF isn't blurred where it's shown
@@ -483,7 +483,7 @@ yellow handles:
   (⌥⌘C) puts the GIF on the clipboard to paste into a chat or an email. **Save** (Return) writes it, as `tinySA
   <date> at <time>.gif`, to the folder in **Save to** (⌘S does too); **Cancel** (Esc) asks before it throws the
   recording away.
-- Your choices are kept for the next GIF once you save or copy one: the next editor starts with them, all but the trim and Appearance,
+- Your choices are kept for the next GIF once you save or copy one: the next editor starts with them, all but the trim and Theme,
   and Stop & Save uses them. Cancel keeps none of the changes made.
 
 Hold ⌥ while recording and Stop becomes **Stop & Save**, which saves the GIF as it is without the editor (⌥⌘R too).
@@ -527,8 +527,8 @@ What's in a GIF:
 5 minutes unless you change it), how far before Record a GIF starts, and how long a recording runs at most after
 Record (1 to 10 minutes; 5 unless you change it), so a GIF can be up to 20 minutes long.
 
-**Settings › GIFs** has Appearance (Match Window, Light or Dark), for your GIFs and your screenshots. Match Window, the
-default, makes them light while the window is light. What programs ask for is dark unless they ask for light. It also has the strip's labels (Date, Time, Elapsed and total time, Progress bar, Speed), Allow label
+**Settings › GIFs** has Theme (Match Window, Light or Dark), for your GIFs and your screenshots. Match Window, the
+default, makes them light while the window is light. What programs ask for is dark unless they ask for another theme ([Light or dark](COMMAND-LINE.md#light-or-dark)). It also has the strip's labels (Date, Time, Elapsed and total time, Progress bar, Speed), Allow label
 overflow, Resolution, Loop and Pause at the end. Stop & Save and Stop & Copy use them, and the editor starts with them.
 With Allow label overflow on (the default), a GIF is as tall as the most room its labels use above the screen, from its
 first picture to its last; off, it's the screen's height and its labels stay on it. The screenshots and peaks' pictures

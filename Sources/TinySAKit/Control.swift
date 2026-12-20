@@ -65,9 +65,9 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   /// For recordings, screenshots and a `peaks` picture: labels above the screen, the GIF or picture taller for them
   /// (`GIFOptions.labelsAbove`): as Settings › GIFs has it unless given.
   public var labelOverflow: Bool?
-  /// For recordings, screenshots and a `peaks` picture: in light colours on a light grey (`GIFOptions.appearance`). Dark,
-  /// in the analyzer's own colours, unless it's true: a program may read the picture by them.
-  public var light: Bool?
+  /// For recordings, screenshots and a `peaks` picture: the GIF's or picture's theme, never the window's (`ThemeChoice`).
+  /// Dark, in the analyzer's own colours, unless given: a program may read the picture by them.
+  public var theme: String?
   /// For peaks: followed, a line each time they change (`follow`), or one a peak appearing, rising or leaving the hold
   /// (`events` too); in a session, as its events until it asks to stop (follow false) or ends.
   public var follow: Bool?
@@ -133,7 +133,7 @@ extension ControlRequest {
   static let common: Set<String> = ["command", "name", "session", "ref", "wait", "pid"]
   static let strip: Set<String> = [
     "output", "scale", "date", "time", "speed", "fps", "minPlaying", "peaks", "elapsed", "progress", "speedIndicator",
-    "caption", "peakHold", "minHeight", "relativeHeight", "labelOverflow", "light",
+    "caption", "peakHold", "minHeight", "relativeHeight", "labelOverflow", "theme",
   ]
   static let clean: Set<String> = ["cleanStart", "quietFor", "quietBelow", "quietWait"]
   static let takes: [String: Set<String>] = [
@@ -142,11 +142,11 @@ extension ControlRequest {
     "record-stop": ["id"],
     "clear-peaks": ["id"],
     "capture": strip.union(["seconds"]),
-    "screenshot": ["output", "scale", "peaks", "reset", "minHeight", "relativeHeight", "labelOverflow", "light"],
+    "screenshot": ["output", "scale", "peaks", "reset", "minHeight", "relativeHeight", "labelOverflow", "theme"],
     "sweep": ["start", "stop"],
     "peaks": [
       "seconds", "count", "above", "start", "stop", "output", "scale", "follow", "events", "peakHold", "reset",
-      "minHeight", "relativeHeight", "labelOverflow", "light",
+      "minHeight", "relativeHeight", "labelOverflow", "theme",
     ],
     "send": ["lines", "keepGoing"],
     "escape": [],
@@ -210,7 +210,7 @@ extension ControlRequest {
   /// What a field wants, said better than its type does.
   private static let hints = [
     "fps": "a whole number from 1 to 10, or \"full\" (every frame)", "scale": "1 or 2",
-    "lines": "a list of console commands, as text", "count": "a whole number from 1 to 20",
+    "lines": "a list of console commands, as text", "theme": ThemeChoice.said, "count": "a whole number from 1 to 20",
   ]
 
   private static func kind(_ type: Any.Type) -> String {
@@ -273,6 +273,7 @@ extension ControlRequest {
       return ("relativeHeight", Ranges.said(Ranges.relativeHeight) + " percent")
     }
     if let scale, !Ranges.scale.contains(scale) { return ("scale", "1 or 2") }
+    if let theme, ThemeChoice(rawValue: theme) == nil { return ("theme", ThemeChoice.said) }
     if let sweeps, sweeps < 0 { return ("sweeps", "0 or more") }
     if let every, every < 0 { return ("every", "0 or more seconds") }
     if let wait, wait < 0 { return ("wait", "0 or more seconds") }
@@ -324,8 +325,35 @@ extension ControlRequest {
     if command == "peaks", labelOverflow != nil, output == nil {
       return ("labelOverflow", "goes with output, the peaks' picture")
     }
-    if command == "peaks", light != nil, output == nil { return ("light", "goes with output, the peaks' picture") }
+    if command == "peaks", theme != nil, output == nil { return ("theme", "goes with output, the peaks' picture") }
     return nil
+  }
+
+  /// The themes a program can ask for its GIF or picture in, for every way in. The picture's alone: the window's never
+  /// changes with it.
+  public enum ThemeChoice: String, CaseIterable, Sendable {
+    /// Dark words and traces on light grey.
+    case light
+    /// The analyzer's own colours on black.
+    case dark
+    /// As the app's own GIFs are made now: Settings › GIFs › Theme, the window's unless another is chosen there.
+    case window
+
+    public static let said = "light, dark or window"
+  }
+
+  /// Whether the request makes a GIF or a picture, which has a theme.
+  public var makesPicture: Bool {
+    Self.takes[command]?.contains("theme") == true && (command != "peaks" || output != nil)
+  }
+
+  /// The theme of the GIF or picture it makes: as it asks, `window` being the app's own now, and dark without.
+  public func theme(window: PictureTheme) -> PictureTheme {
+    switch theme.flatMap(ThemeChoice.init) {
+    case .light: return .light
+    case .window: return window
+    case .dark, nil: return .dark
+    }
   }
 
   /// The numbers requests take, for every way in (the command line's options and help, sessions, the MCP server's
@@ -377,6 +405,8 @@ public struct ControlReply: Codable, Equatable, Sendable {
   public var bytes: Int?
   public var width: Int?
   public var height: Int?
+  /// The GIF's or picture's theme, "light" or "dark".
+  public var theme: String?
   public var seconds: Double?
   /// Frames of the screen in a GIF (one a sweep), and images in it (frames, and the time ticking on).
   public var frames: Int?

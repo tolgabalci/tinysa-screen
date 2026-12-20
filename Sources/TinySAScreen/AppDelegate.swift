@@ -5662,21 +5662,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// What a screenshot saves or copies: the analyzer's screen, with the peak hold over it as the window shows it while
   /// it's on (at twice the screen's size then, so its words can be read), unless Settings leaves it out.
-  /// Light or dark as Settings › GIFs › Appearance has it, as the window is unless another is chosen.
+  /// Light or dark as Settings › GIFs › Theme has it, as the window is unless another is chosen.
   private func screenshot() -> CGImage? {
     guard let image else { return nil }
-    let appearance = Preferences.pictureAppearance()
+    let theme = Preferences.pictureTheme()
     guard Preferences.screenshotPeaks, Preferences.peakHold, status.instrument != .nanoVNA, !markersInTheWay,
       let state = peakHold.state, let screen = Snapshot(image)
     else {
-      guard appearance == .light, let screen = Snapshot(image) else { return image }
+      guard theme == .light, let screen = Snapshot(image) else { return image }
       var options = GIFOptions(showsDate: false, showsTime: false)
-      options.appearance = .light
+      options.theme = .light
       return GIF.still(screen, at: Date(), options: options).image() ?? image
     }
     var options = GIFOptions(
-      scale: 2, showsDate: false, showsTime: false, peaks: Preferences.peakLook(in: appearance))
-    options.appearance = appearance
+      scale: 2, showsDate: false, showsTime: false, peaks: Preferences.peakLook(in: theme))
+    options.theme = theme
     // With the room above the picture the window's labels take now.
     return GIF.still(screen, caption: Caption(clock: Date()), options: options, peaks: state, above: view.labelsAbove)
       .image() ?? image

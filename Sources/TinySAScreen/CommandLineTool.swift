@@ -174,8 +174,11 @@ enum CommandLineTool {
       case "--no-elapsed": request.elapsed = false
       case "--label-overflow": request.labelOverflow = true
       case "--no-label-overflow": request.labelOverflow = false
-      case "--light": request.light = true
-      case "--dark": request.light = false
+      case "--theme":
+        guard let text = value(), ControlRequest.ThemeChoice(rawValue: text) != nil else {
+          return fail("--theme needs \(ControlRequest.ThemeChoice.said)")
+        }
+        request.theme = text
       case "--no-progress": request.progress = false
       case "--no-speed-label", "--no-speed": request.speedIndicator = false
       case "--no-strip":
@@ -397,7 +400,13 @@ enum CommandLineTool {
       let encoder = JSONEncoder()
       encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
       let line = String(decoding: (try? encoder.encode(shown)) ?? Data(), as: UTF8.self)
-      print(json ? "{\"dryRun\":true,\"ok\":true,\"request\":\(line)}" : "Would send: \(line)")
+      // The theme its GIF or picture would have now, as the reply says it once it's made.
+      let theme = shown.makesPicture ? shown.theme(window: Preferences.programTheme()).rawValue : nil
+      if json {
+        print("{\"dryRun\":true,\"ok\":true,\"request\":\(line)" + (theme.map { ",\"theme\":\"\($0)\"" } ?? "") + "}")
+      } else {
+        print("Would send: \(line)" + (theme.map { "\nTheme: \($0)" } ?? ""))
+      }
       return 0
     }
     // The window opened first when asked (without the focus), so the request goes through it.
@@ -1106,7 +1115,7 @@ enum CommandLineTool {
     "closeAtEnd": "--close-after", "keepGoing": "--keep-going", "cleanStart": "--clean-start",
     "quietFor": "--quiet-for", "quietBelow": "--quiet-below", "quietWait": "--quiet-wait",
     "minHeight": "--min-height", "relativeHeight": "--relative-height",
-    "labelOverflow": "--label-overflow or --no-label-overflow", "light": "--light or --dark",
+    "labelOverflow": "--label-overflow or --no-label-overflow", "theme": "--theme",
   ]
 
   /// Options that take a value (the word after them is theirs, not a command): every one the help shows with a value.
@@ -1114,7 +1123,7 @@ enum CommandLineTool {
     "-s", "--seconds", "-o", "--output", "--name", "--start", "--stop", "--count", "--purpose", "--wait", "--speed",
     "--fps", "--min-playing", "--caption", "--id", "--peak-hold", "--sweeps", "--trace", "--scale", "--above",
     "--until-above", "--timeout", "--every", "--save-to", "--quiet-for", "--quiet-below", "--quiet-wait",
-    "--min-height", "--relative-height",
+    "--min-height", "--relative-height", "--theme",
   ]
 
   /// Where the command is among the arguments: the first that isn't an option or an option's value (-h, --help and

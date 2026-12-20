@@ -728,6 +728,43 @@ final class IntegrationTests: XCTestCase {
     XCTAssertGreaterThan(cyan.count, 50, "the hold's line drawn")
   }
 
+  /// A program's pictures and GIFs in the theme it asks for, and their replies saying which: a screenshot, with peaks and
+  /// without, the picture of peaks, and a capture. Dark unless asked, whatever the app's own are.
+  func testAProgramsPicturesInTheThemeItAsksFor() throws {
+    let session = try feeding("screen-915-burst.png")
+    defer { session.stop() }
+    session.recorder.keepRecent = 10
+    let automation = Automation(session: session, isApp: false, version: "test")
+    automation.peakSettings = { .init(window: 60, count: 5, look: PeakLook(readouts: .labels), theme: .light) }
+    let deadline = Date().addingTimeInterval(10)
+    while session.recorder.recentSeconds() < 1.2, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+    // The sheet, or the analyzer's black, at the top left of the screen, where nothing is drawn.
+    func corner(_ file: String) throws -> UInt8 {
+      let source = try XCTUnwrap(CGImageSourceCreateWithURL(home.appendingPathComponent(file) as CFURL, nil))
+      let picture = try XCTUnwrap(Snapshot(try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))))
+      return Snapshot.rgb(picture.pixels[0]).r
+    }
+    for (asked, used) in [(nil, "dark"), ("light", "light"), ("window", "light")] as [(String?, String)] {
+      for (command, name, peaks) in [
+        ("screenshot", "s.png", true), ("screenshot", "n.png", false), ("capture", "c.gif", true),
+      ] {
+        var request = ControlRequest(command: command, output: home.appendingPathComponent(name).path)
+        request.peaks = peaks
+        request.theme = asked
+        let reply = automation.handle(request)
+        XCTAssertTrue(reply.ok, reply.error ?? "")
+        XCTAssertEqual(reply.theme, used, "\(command) asked for \(asked ?? "none")")
+        XCTAssertEqual(try corner(name), used == "light" ? LightPicture.sheetLevel : 0, "\(command) \(name)")
+      }
+    }
+    var peaks = ControlRequest(command: "peaks", seconds: 1, output: home.appendingPathComponent("p.png").path)
+    peaks.theme = "light"
+    let reply = automation.handle(peaks)
+    XCTAssertTrue(reply.ok, reply.error ?? "")
+    XCTAssertEqual(reply.theme, "light")
+    XCTAssertEqual(try corner("p.png"), LightPicture.sheetLevel)
+  }
+
   /// With Peaks › tinySA Markers, a program's screenshot draws no peaks over the tinySA's markers, and makes no hold of
   /// the screen's own for them (it labelled a peak beside the markers).
   func testAScreenshotDrawsNoPeaksWithTinySAMarkersChosen() throws {

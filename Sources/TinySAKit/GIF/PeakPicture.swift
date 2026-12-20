@@ -294,9 +294,9 @@ struct PeakPicture {
     var arrow: UInt32
     var box: UInt32
 
-    static func of(_ appearance: PictureAppearance, _ look: PeakLook) -> Inks {
+    static func of(_ theme: PictureTheme, _ look: PeakLook) -> Inks {
       let mark = look.labelColor.pixel(alpha: look.labelColor.markAlpha)
-      guard appearance == .light else {
+      guard theme == .light else {
         return Inks(
           ground: black, line: look.color.pixel, words: white, fill: black, faint: nil, edge: mark, arrow: mark,
           box: look.color.pixel)
@@ -313,16 +313,16 @@ struct PeakPicture {
     }
   }
   /// Light or dark (`Inks`).
-  let appearance: PictureAppearance
+  let theme: PictureTheme
 
   /// For a picture `width` by `height` pixels, `scale` of them to each of the screen's, the screen `above` rows down
   /// from its top (room for labels above it).
   init(
     width: Int, height: Int, scale: Int, look: PeakLook, locale: Locale = .current, timeZone: TimeZone = .current,
-    above: Int = 0, appearance: PictureAppearance = .dark
+    above: Int = 0, theme: PictureTheme = .dark
   ) {
-    self.appearance = appearance
-    inks = .of(appearance, look)
+    self.theme = theme
+    inks = .of(theme, look)
     self.width = width
     self.height = height
     self.above = max(0, above)
@@ -860,7 +860,7 @@ struct PeakPicture {
 
   /// A label's background in this picture, and how opaque, with `amount` of the look's wash.
   private func labelBackground(wash amount: Double) -> (PeakLook.Color, Double) {
-    guard appearance == .light else { return Self.labelBackground(wash: amount, look.wash) }
+    guard theme == .light else { return Self.labelBackground(wash: amount, look.wash) }
     let made = LabelColours.background(washed: look.wash == nil ? 0 : amount, in: (look.wash?.color ?? .orange).rgb)
     return (PeakLook.Color(made.color), made.opacity)
   }

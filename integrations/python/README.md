@@ -11,7 +11,9 @@ next to your script, or add this folder to `PYTHONPATH`. It also comes with the 
   - `sweeps(count)`: each sweep's levels, with its times. `sweep(start, stop)` reads the span, or sets it.
   - `record_start` and `record_stop` (or `record_stop_later`, its GIF made beside the work that follows), `record`,
     `capture`, `screenshot`, `peaks`, `follow` and `unfollow`, `clear_peaks`. `clean_start=True` starts a recording
-    with nothing from before ([Starting clean](../../docs/COMMAND-LINE.md#starting-clean)).
+    with nothing from before ([Starting clean](../../docs/COMMAND-LINE.md#starting-clean)). `theme='light'` makes a light
+    GIF or screenshot, as in `s.screenshot('screen.png', theme='light')`: `'light'`, `'dark'` (the default) or
+    `'window'` ([Light or dark](../../docs/COMMAND-LINE.md#light-or-dark)).
   - `take_hold` and `let_go`, `on_end`, `set_purpose`, `mark`, `picture`, `escape`, `status`, `version`.
   - `request(command, ...)`: any request, and its reply. `submit` sends one and gives its reply to come, a `Future`.
   - Failures are exceptions named by their code (`Busy`, `Held`, `Keypad`, `Refused`…; `retry` says whether to try

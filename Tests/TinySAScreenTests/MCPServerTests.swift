@@ -159,6 +159,22 @@ final class MCPServerTests: XCTestCase {
     XCTAssertEqual(((reply["result"] as? [String: Any])?["resourceTemplates"] as? [Any])?.count, 0)
   }
 
+  /// Every tool that returns or saves a GIF or a picture takes a theme, the three of the command line's, and says when
+  /// to ask for light. Another value is refused, named.
+  func testTheThemeOfEveryGIFAndPicture() throws {
+    let all = server { $0.allowSend = true; $0.allowHold = true }
+    for name in ["screenshot", "peaks", "record", "record_start", "capture_last"] {
+      let tool = tool(name, in: all)
+      let theme = try XCTUnwrap(tool.properties["theme"], name)
+      XCTAssertEqual(theme["enum"] as? [String], ["light", "dark", "window"])
+      XCTAssertTrue((theme["description"] as? String)?.contains("light or white") == true, name)
+      let needed: [String: Any] = name == "record" ? ["seconds": 5] : [:]
+      XCTAssertNil(MCPServer.problem(with: needed.merging(["theme": "light"]) { a, _ in a }, for: tool))
+      XCTAssertEqual(
+        MCPServer.problem(with: needed.merging(["theme": "white"]) { a, _ in a }, for: tool), "theme: light, dark or window")
+    }
+  }
+
   func testTheArgumentsEachToolTakes() {
     let all = server { $0.allowSend = true; $0.allowHold = true }
     XCTAssertEqual(MCPServer.problem(with: ["x": 1], for: tool("screenshot", in: all)), "x: screenshot doesn't take it")

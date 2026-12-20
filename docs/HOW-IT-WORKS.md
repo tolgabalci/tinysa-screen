@@ -859,7 +859,7 @@ until a GIF is saved.
 - **Colours**: the GIF's colour table holds the screen's own colours in the order they first appear, so nothing is
   dithered. A tinySA's screen uses well under the 256 a GIF holds, waterfall included; a colour beyond those (only a
   feeding program's pictures could have one) takes the nearest.
-- **Light or dark** (`GIFOptions.appearance`): a dark GIF has the analyzer's own pixels. A light one has each picture in
+- **Light or dark** (`GIFOptions.theme`): a dark GIF has the analyzer's own pixels. A light one has each picture in
   the light window's colours as it's made (`LightPicture.Painter`), each colour worked out once, over the light sheet's
   plain grey, with the light labels (`LabelColours`) and a light strip. Everything else is the same: the moments, the rows
   that changed, where each label goes. Last recording's small picture and preview tell a light GIF by that grey and read

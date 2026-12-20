@@ -33,7 +33,7 @@ public struct GIFOptions: Hashable, Sendable {
   public var labelsAbove = true
   /// Light or dark: the analyzer's own colours on its black, or the light window's on its plain sheet (`LightPicture`),
   /// the labels and the strip with it. The recording has the analyzer's own pictures, so it can be made either way.
-  public var appearance = PictureAppearance.dark
+  public var theme = PictureTheme.dark
   /// The formats of the date and time: the Mac's own, by default.
   public var locale: Locale
   public var timeZone: TimeZone
@@ -358,7 +358,7 @@ public enum GIF {
       func layouts(above: Int) -> (picture: PeakPicture, memory: LabelMemory) {
         let picture = PeakPicture(
           width: width * scale, height: above + screenHeight, scale: scale, look: look, locale: options.locale,
-          timeZone: options.timeZone, above: above, appearance: options.appearance)
+          timeZone: options.timeZone, above: above, theme: options.theme)
         let memory = LabelMemory()
         if let window = clip.labels(at: clip.start) { memory.seed(window, scale: CGFloat(scale), above: CGFloat(above)) }
         return (picture, memory)
@@ -385,8 +385,8 @@ public enum GIF {
     started(canvasWidth)
 
     // The room above the screen, and each picture as it comes, in the GIF's own colours.
-    let ground = Self.ground(options.appearance)
-    let light = options.appearance == .light ? LightPicture.Painter() : nil
+    let ground = Self.ground(options.theme)
+    let light = options.theme == .light ? LightPicture.Painter() : nil
     var palette = Palette()
     var lzw = LZWEncoder()
     var shown: [UInt32]?
@@ -397,7 +397,7 @@ public enum GIF {
       clip.hasPeaks
         ? PeakPicture(
           width: canvasWidth, height: band + screenHeight, scale: scale, look: look, locale: options.locale,
-          timeZone: options.timeZone, above: band, appearance: options.appearance) : nil
+          timeZone: options.timeZone, above: band, theme: options.theme) : nil
     }
     var peaks:
       (state: PeakHold.State?, pixels: [UInt32]?, drawing: Int, washes: [Int: Double], leaving: [PeakPicture.Leaving]) =
@@ -435,7 +435,7 @@ public enum GIF {
       ? options.speedMark.map {
         CaptionStrip.badge(
           $0, scale: scale, width: canvasWidth, right: corner.right * scale, top: corner.top * scale + band,
-          appearance: options.appearance)
+          theme: options.theme)
       } : nil
     for (k, event) in events.enumerated() {
       if k % 16 == 0, stop() { return nil }
@@ -662,8 +662,8 @@ public enum GIF {
   }
 
   /// What a picture has where the screen has nothing: the analyzer's black, or the light sheet.
-  static func ground(_ appearance: PictureAppearance) -> UInt32 {
-    appearance == .light ? LightPicture.sheetPixel : PeakPicture.black
+  static func ground(_ theme: PictureTheme) -> UInt32 {
+    theme == .light ? LightPicture.sheetPixel : PeakPicture.black
   }
 
   /// The hold's drawing `pixels` left clear where it shows only the `ground` in the room above the screen, its top
@@ -702,8 +702,8 @@ public enum GIF {
     let band = peaks != nil ? options.labelRoom(above) * scale : 0
     let picked = band + screenHeight
     var unused = keeping == .all ? 0 : band
-    let ground = Self.ground(options.appearance)
-    let drawn = options.appearance == .light ? LightPicture.Painter().picture(of: screen) : screen
+    let ground = Self.ground(options.theme)
+    let drawn = options.theme == .light ? LightPicture.Painter().picture(of: screen) : screen
     var pixels = [UInt32](repeating: ground, count: width * (picked + (strip?.height ?? 0)))
     for y in 0..<screenHeight {
       let row = (y / scale) * screen.width
@@ -713,7 +713,7 @@ public enum GIF {
     if let look = options.peaks, let peaks, across > 0 {
       let hold = PeakPicture(
         width: width, height: picked, scale: scale, look: look, locale: options.locale, timeZone: options.timeZone,
-        above: band, appearance: options.appearance)
+        above: band, theme: options.theme)
       // None over a keypad, and only the graph left of a menu, as the window draws it.
       let drawn = hold.pixels(for: peaks, memory: labels)
       for (i, pixel) in drawn.enumerated() where pixel != 0 && i % width < across {
@@ -735,7 +735,7 @@ public enum GIF {
       let corner = CaptionStrip.badgeCorner(on: screen)
       CaptionStrip.badge(
         mark, scale: scale, width: width, right: corner.right * scale, top: corner.top * scale + band,
-        appearance: options.appearance
+        theme: options.theme
       )
         .cover(&pixels, rows: 0..<picked, width: width) { $0 }
     }
