@@ -457,7 +457,7 @@ yellow handles:
   changes the size noticeably: the trim, Theme, Resolution, Speed, Frames a second, the peaks shown or not, Number of peaks,
   and the strip under the screen there or not.
 - **Theme**: Light or Dark, for this GIF. The window's own theme stays as it is. It starts as the window is, light while the window is light (the Light
-  theme, or Auto on a light Mac) and dark otherwise, and the picture follows as you change it. A light GIF has the light
+  theme, or Auto on a light Mac) and dark otherwise, and the picture and the filmstrip follow as you change it. A light GIF has the light
   window's colours on a plain light grey. The recording itself keeps the analyzer's own picture, so it can be either.
 - **Resolution**: Large (twice the screen, every pixel a 2 × 2 square, so the GIF isn't blurred where it's shown
   larger) or Actual (the screen's own size, a smaller file).

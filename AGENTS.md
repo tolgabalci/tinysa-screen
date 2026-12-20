@@ -298,7 +298,9 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   pictures by their colours. It's the picture's theme, never the window's. A light GIF is the light window with nothing behind it: the plain
   sheet (`LightPicture.sheet`), the same colours, the same labels. Both take them from TinySAKit (`LightPicture`,
   `LabelColours`), so change a colour there and never in one of them. A dark GIF doesn't change with any of it, byte for
-  byte. Anything that reads a saved GIF back by its colours reads both (`ThumbnailPicture.Pixels.readable`).
+  byte. The editor's filmstrip is in the GIF's theme too: each tile is made in both from one frame, so a change of theme
+  only shows the other (`Filmstrip.Tile`), and what's over light pictures has its own colours (`TrimStrip.Colours`).
+  Anything that reads a saved GIF back by its colours reads both (`ThumbnailPicture.Pixels.readable`).
   `LightGIFTests` checks it.
 - **No overflow menu in the toolbar.** As room runs out, `ToolbarFit` shortens Clear Peaks to Clear, then Max Decay to
   Decay, then the trace buttons to T1 to T4, then shortens the window's title to "tinySA Screen" over its version

@@ -116,7 +116,7 @@ struct RecordingEditor: View {
         .onChange(of: captionRows) { _ in arrange(area.size) }
       }
       VStack(spacing: 8) {
-        TrimStrip(model: model)
+        TrimStrip(model: model, theme: options.theme)
         transport
       }
       bottomBar
@@ -989,9 +989,12 @@ final class EditorWindow: NSObject, NSWindowDelegate {
 
 /// The filmstrip of the whole recording: the part the GIF keeps framed in yellow between two handles, the rest dimmed,
 /// the playhead across it, and above it where Record was pressed. A handle dragged moves that end (⌥ for finer steps),
-/// the playhead with it; a drag anywhere else moves the playhead.
+/// the playhead with it; a drag anywhere else moves the playhead. Its pictures are in the GIF's theme, and on light ones
+/// the dimming, the handles' edges and the playhead are dark enough to be seen (`Colours`).
 struct TrimStrip: View {
   @ObservedObject var model: TrimModel
+  /// The GIF's, light or dark, as it's chosen.
+  var theme = PictureTheme.dark
   @StateObject private var filmstrip = Filmstrip()
   @State private var drag: Drag?
   /// The presses: a second on the same handle as soon after as a double click is one.
@@ -1011,6 +1014,25 @@ struct TrimStrip: View {
   static let handle: CGFloat = 13
   static let border: CGFloat = 3
   static let yellow = Color(red: 1, green: 0.8, blue: 0.04)
+
+  /// What's over the pictures, for dark ones and for light ones.
+  struct Colours {
+    /// Behind the pictures, and where one isn't made yet.
+    var ground: Color
+    /// Over the parts the GIF leaves out.
+    var shade: Color
+    var playhead: Color
+    var playheadShadow: Color
+    /// Along the yellow of the handles and the frame, which a light picture is too near to: none on a dark one.
+    var edge: Color?
+
+    static let dark = Colours(
+      ground: .black, shade: .black.opacity(0.62), playhead: .white, playheadShadow: .black.opacity(0.7), edge: nil)
+    static let light = Colours(
+      ground: Color(nsColor: Frost.lightSheet), shade: .black.opacity(0.42), playhead: Color(white: 0.1),
+      playheadShadow: .white.opacity(0.9), edge: Color(red: 0.62, green: 0.43, blue: 0))
+  }
+  private var colours: Colours { theme == .light ? .light : .dark }
 
   var body: some View {
     VStack(spacing: 1) {
@@ -1058,7 +1080,8 @@ struct TrimStrip: View {
     let end = x(model.trim.end, width)
     let head = x(model.playhead, width)
     let height = Self.height
-    let shade = Color.black.opacity(0.62)
+    let colours = colours
+    let shade = colours.shade
     return ZStack(alignment: .topLeading) {
       thumbnails(width: width)
       // The parts the GIF leaves out.
@@ -1075,15 +1098,23 @@ struct TrimStrip: View {
       Self.yellow
         .frame(width: max(end - start, 0), height: Self.border)
         .offset(x: start, y: height - Self.border)
+      if let edge = colours.edge {
+        // Along the frame's inside and its outside, a point each.
+        ForEach([0, Self.border - 1, height - Self.border, height - 1], id: \.self) { y in
+          edge
+            .frame(width: max(end - start, 0), height: 1)
+            .offset(x: start, y: y)
+        }
+      }
       handle(.start)
         .offset(x: start - Self.handle)
       handle(.end)
         .offset(x: end)
       // The playhead, over the frame the picture shows.
       Capsule()
-        .fill(Color.white)
+        .fill(colours.playhead)
         .frame(width: 3, height: height + 8)
-        .shadow(color: .black.opacity(0.7), radius: 1.5)
+        .shadow(color: colours.playheadShadow, radius: 1.5)
         .offset(x: head - 1.5, y: -4)
         .allowsHitTesting(false)
         .accessibilityElement()
@@ -1131,19 +1162,19 @@ struct TrimStrip: View {
     return HStack(spacing: 0) {
       ForEach(filmstrip.tiles.indices, id: \.self) { i in
         Group {
-          if let image = filmstrip.tiles[i] {
+          if let image = filmstrip.tiles[i].image(theme) {
             Image(decorative: image, scale: 2)
               .resizable()
               .interpolation(.medium)
           } else {
-            Color.black
+            colours.ground
           }
         }
         .frame(width: tile, height: Self.height)
       }
     }
     .frame(width: max(width - 2 * Self.handle, 0), height: Self.height, alignment: .leading)
-    .background(Color.black)
+    .background(colours.ground)
     .clipped()
     .offset(x: Self.handle)
     .accessibilityHidden(true)
@@ -1154,6 +1185,9 @@ struct TrimStrip: View {
     let moment = isStart ? model.trim.start : model.trim.end
     return HandleShape(leading: isStart)
       .fill(Self.yellow)
+      .overlay {
+        if let edge = colours.edge { HandleShape(leading: isStart).inset(by: 0.5).stroke(edge, lineWidth: 1) }
+      }
       .overlay {
         Image(isStart ? .chevronLeft : .chevronRight, or: isStart ? "chevron.compact.left" : "chevron.compact.right",
           size: 22, weight: 2.25)
@@ -1238,10 +1272,20 @@ struct HandlePresses<Part: Equatable> {
 }
 
 /// A trim handle: rounded on its outer side, square where it meets the frame.
-struct HandleShape: Shape {
+struct HandleShape: InsettableShape {
   let leading: Bool
+  private var inset: CGFloat = 0
+
+  init(leading: Bool) { self.leading = leading }
+
+  func inset(by amount: CGFloat) -> HandleShape {
+    var shape = self
+    shape.inset += amount
+    return shape
+  }
 
   func path(in rect: CGRect) -> Path {
+    let rect = rect.insetBy(dx: inset, dy: inset)
     let radius = min(6, rect.width / 2)
     var path = Path()
     if leading {
@@ -1825,10 +1869,20 @@ final class StillCache: ObservableObject {
   }
 }
 
-/// The strip's pictures: the recording's frames, one a tile across it, made small in the background.
+/// The strip's pictures: the recording's frames, one a tile across it, made small in the background. Each is made light
+/// and dark from the same frame, so a change of the GIF's theme only shows the other: nothing is made again, and the
+/// strip never goes blank. There are only as many as fit across the strip, however long the recording.
 @MainActor
 final class Filmstrip: ObservableObject {
-  @Published private(set) var tiles: [CGImage?] = []
+  /// A tile's picture in both themes, made in the background and not changed after. Nil where there's no frame.
+  struct Tile: @unchecked Sendable {
+    var dark: CGImage?
+    var light: CGImage?
+
+    func image(_ theme: PictureTheme) -> CGImage? { theme == .light ? light : dark }
+  }
+
+  @Published private(set) var tiles: [Tile] = []
   private var made: Int?
   /// Pictures asked for: those of an older ask (a width the window was resized through) are let go.
   private var asked = 0
@@ -1840,29 +1894,35 @@ final class Filmstrip: ObservableObject {
     let ask = asked
     let frames = (0..<count).map { clip.frame(at: clip.start.addingTimeInterval((Double($0) + 0.5) * tileSeconds)) }
     DispatchQueue.global(qos: .userInitiated).async {
-      var images: [CGImage?] = []
-      var last: (time: Date, image: CGImage?)?
-      for frame in frames {
-        if let frame, let last, last.time == frame.time {
-          images.append(last.image)  // the screen kept still: the same picture
-          continue
-        }
-        let image = frame?.snapshot()?.image().flatMap { Self.scaled($0, to: pixels) }
-        if let frame { last = (frame.time, image) }
-        images.append(image)
-      }
-      let made = Tiles(images: images)
+      let made = Self.tiles(of: frames, pixels: pixels)
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
           guard ask == self.asked else { return }
-          self.tiles = made.images
+          self.tiles = made
         }
       }
     }
   }
 
-  /// Pictures handed from the background to the main thread, made and not changed after.
-  private struct Tiles: @unchecked Sendable { let images: [CGImage?] }
+  /// The tiles of `frames`, each `pixels` in size. A frame that's the one before has its pictures.
+  nonisolated static func tiles(of frames: [RecordedFrame?], pixels: (width: Int, height: Int)) -> [Tile] {
+    let light = LightPicture.Painter()
+    var tiles: [Tile] = []
+    var last: (time: Date, tile: Tile)?
+    for frame in frames {
+      if let frame, let last, last.time == frame.time {
+        tiles.append(last.tile)  // the screen kept still: the same picture
+        continue
+      }
+      let screen = frame?.snapshot()
+      let tile = Tile(
+        dark: screen?.image().flatMap { scaled($0, to: pixels) },
+        light: screen.flatMap { light.picture(of: $0).image() }.flatMap { scaled($0, to: pixels) })
+      if let frame { last = (frame.time, tile) }
+      tiles.append(tile)
+    }
+    return tiles
+  }
 
   private nonisolated static func scaled(_ image: CGImage, to size: (width: Int, height: Int)) -> CGImage? {
     guard

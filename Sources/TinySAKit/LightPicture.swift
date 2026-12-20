@@ -105,13 +105,15 @@ public enum LightPicture {
   /// Screens in light colours on the plain sheet, every pixel opaque: the light window with nothing behind it. Each
   /// colour is worked out once and kept for the next screen. One with too many colours to be the analyzer's screen, a
   /// photo a program feeds, keeps its own, as in the window (`WindowPicture`). Used from one thread at a time.
-  final class Painter {
+  public final class Painter {
     /// A colour and its inks (`inked`'s key), and its pixel on the sheet.
     private var table: [UInt32: UInt32] = [:]
     /// The most colours a screen of the analyzer's has, and many more.
     static let most = 2048
 
-    func picture(of screen: Snapshot) -> Snapshot {
+    public init() {}
+
+    public func picture(of screen: Snapshot) -> Snapshot {
       var out = [UInt32](repeating: LightPicture.sheetPixel, count: screen.pixels.count)
       let floor = UInt32(LightPicture.blackFloor)
       screen.pixels.withUnsafeBufferPointer { pixels in
