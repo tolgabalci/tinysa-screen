@@ -57,7 +57,7 @@ final class LabelLookTests: XCTestCase {
   }
 
   private let sheets = [
-    LabelLook.sheet, NSColor(srgbRed: 125 / 255, green: 125 / 255, blue: 125 / 255, alpha: 1),  // Reduce transparency
+    LabelLook.light.sheet, NSColor(srgbRed: 125 / 255, green: 125 / 255, blue: 125 / 255, alpha: 1),  // Reduce transparency
   ]
 
   /// Light only in the app's own look, in a light window, over its frosted sheet.
@@ -87,18 +87,22 @@ final class LabelLookTests: XCTestCase {
   }
 
   /// An edge and an arrow's colour stand 3 to 1 against the grey sheet or against the white beside them, in every
-  /// colour the labels can have.
-  func testEdgesAndArrowsReadOnTheGreySheet() throws {
-    for named in ThemeColor.allCases.compactMap(\.fixed) + PeakColor.fixed.map(\.color) {
-      var mark = LabelLook.light.mark(.white)
-      light.performAsCurrentDrawingAppearance { mark = LabelLook.light.mark(named) }
-      do {
-        let seen = try over(mark.color.withAlphaComponent(mark.opacity).cgColor, LabelLook.sheet)
-        let best = max(Look.contrast(seen, LabelLook.sheet), Look.contrast(seen, .white))
-        XCTAssertGreaterThanOrEqual(best, 2.99, "\(named)")
+  /// colour the labels can have. On a white sheet, where the edge alone gives a label its shape, against white.
+  func testEdgesAndArrowsReadOnTheSheet() throws {
+    for sheet in [LabelLook.light.sheet, .white, NSColor(srgbRed: 0.93, green: 0.93, blue: 0.93, alpha: 1)] {
+      let look = LabelLook.light(on: sheet)
+      for named in ThemeColor.allCases.compactMap(\.fixed) + PeakColor.fixed.map(\.color) {
+        var mark = look.mark(.white)
+        light.performAsCurrentDrawingAppearance { mark = look.mark(named) }
+        let seen = try over(mark.color.withAlphaComponent(mark.opacity).cgColor, sheet)
+        let best = max(Look.contrast(seen, sheet), Look.contrast(seen, .white))
+        XCTAssertGreaterThanOrEqual(best, 2.99, "\(named) on \(sheet)")
+        if sheet != LabelLook.light.sheet {
+          XCTAssertGreaterThanOrEqual(Look.contrast(seen, .white), 2.99, "\(named) on \(sheet)")
+        }
         XCTAssertGreaterThanOrEqual(mark.opacity, 0.8)
         // The arrow on the sheet is the colour of the edge it starts at, its glow not seen through it.
-        let arrow = try over(mark.arrow.color.withAlphaComponent(mark.arrow.opacity).cgColor, LabelLook.sheet)
+        let arrow = try over(mark.arrow.color.withAlphaComponent(mark.arrow.opacity).cgColor, sheet)
         XCTAssertLessThan(Look.contrast(arrow, seen), 1.02, "\(named)")
         if mark.halo == .white { XCTAssertEqual(mark.arrow.opacity, 1) }
       }

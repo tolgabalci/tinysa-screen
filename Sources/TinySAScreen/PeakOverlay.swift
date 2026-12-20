@@ -1292,7 +1292,8 @@ final class PeakOverlay {
   private func readoutBox(scale: CGFloat, edge: NSColor, width: CGFloat = 1) -> CALayer {
     let box = CALayer()
     box.backgroundColor = look.background.cgColor
-    box.borderColor = (look.light ? look.mark(edge).color : edge).withAlphaComponent(0.8).cgColor
+    let mark = look.light ? look.mark(edge) : LabelLook.Mark(color: edge, opacity: 0.8, halo: .black)
+    box.borderColor = mark.color.withAlphaComponent(mark.opacity).cgColor
     box.borderWidth = width
     box.cornerRadius = 3 * scale
     return box
