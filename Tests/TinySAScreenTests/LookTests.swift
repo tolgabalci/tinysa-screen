@@ -178,6 +178,97 @@ final class LookTests: XCTestCase {
     XCTAssertEqual(target.chosen, ["Labels"])
   }
 
+  /// Accessibility can press a row and read its name, its checkmark and whether it can be used, as a system row's. A
+  /// press does what a click does, once. The menu closed with nothing chosen before (1.8.1).
+  func testAccessibilityPressesARow() throws {
+    _ = NSApplication.shared
+    let target = Target()
+    let menu = NSMenu()
+    menu.autoenablesItems = false
+    func item(_ title: String, _ item: NSMenuItem? = nil) -> NSMenuItem {
+      let item = item ?? NSMenuItem(title: title, action: #selector(Target.choose(_:)), keyEquivalent: "")
+      item.target = target
+      return item
+    }
+    let (plain, on, off, inner) = (item("Labels"), item("Box"), item("Off"), item("Freeze"))
+    on.state = .on
+    off.isEnabled = false
+    let dot = item("Trace 1", DotMenuItem(title: "Trace 1", action: nil, keyEquivalent: ""))
+    dot.submenu = NSMenu()
+    dot.submenu?.addItem(inner)
+    for item in [plain, on, off, dot] { menu.addItem(item) }
+    MenuLook.adopt(menu)
+    // What another program is told, which has no newer names in AppKit.
+    func actions(_ item: NSMenuItem) -> [String] {
+      item.perform(NSSelectorFromString("accessibilityActionNames"))?.takeUnretainedValue() as? [String] ?? []
+    }
+    func value(_ item: NSMenuItem, _ attribute: String) -> Any? {
+      item.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: attribute)?.takeUnretainedValue()
+    }
+    for item in [plain, on, off, dot, inner] {
+      XCTAssertTrue(item.view is MenuRow, item.title)
+      XCTAssertTrue(actions(item).contains(kAXPressAction), "\(item.title) offers a press")
+      XCTAssertEqual(item.accessibilityTitle(), item.title)
+      XCTAssertEqual(item.isAccessibilityEnabled(), item !== off, item.title)
+      XCTAssertEqual(value(item, kAXEnabledAttribute) as? Bool, item !== off, item.title)
+      XCTAssertEqual(value(item, kAXMenuItemMarkCharAttribute) != nil, item === on, "\(item.title): its checkmark")
+    }
+    for item in [on, off, inner] {
+      _ = item.accessibilityPerformPress()
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    }
+    XCTAssertEqual(target.chosen, ["Box", "Freeze"], "each once, and not the one that's off")
+    // With no row, as in macOS 26's look and the menu bar, the item is the system's.
+    plain.view = nil
+    let system = NSMenuItem(title: "Labels", action: nil, keyEquivalent: "")
+    XCTAssertEqual(actions(plain), actions(system))
+  }
+
+  /// Return, Enter and Space on the highlighted row choose it, once, as the menu closes. Escape, a click elsewhere and
+  /// a key from before the row was highlighted choose nothing. The calls come as AppKit makes them: the highlight taken
+  /// off while the key, or already its release, is the event being handled, then the menu closed.
+  func testTheKeyboardChoosesTheHighlightedRow() throws {
+    _ = NSApplication.shared
+    func key(_ type: NSEvent.EventType, _ code: UInt16, at time: TimeInterval) throws -> NSEvent {
+      try XCTUnwrap(
+        NSEvent.keyEvent(
+          with: type, location: .zero, modifierFlags: [], timestamp: time, windowNumber: 0, context: nil, characters: "",
+          charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
+    }
+    let click = try XCTUnwrap(
+      NSEvent.mouseEvent(
+        with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 2, windowNumber: 0, context: nil,
+        eventNumber: 0, clickCount: 1, pressure: 1))
+    let cases: [(String, NSEvent, [String])] = [
+      ("Return", try key(.keyDown, 36, at: 2), ["Box"]), ("Return let go", try key(.keyUp, 36, at: 2), ["Box"]),
+      ("Enter", try key(.keyDown, 76, at: 2), ["Box"]), ("Space", try key(.keyDown, 49, at: 2), ["Box"]),
+      ("Escape", try key(.keyDown, 53, at: 2), []), ("a click elsewhere", click, []),
+      ("an older Return", try key(.keyDown, 36, at: 0.5), []),
+    ]
+    for (how, event, chosen) in cases {
+      let target = Target()
+      let menu = NSMenu()
+      menu.autoenablesItems = false
+      for title in ["Labels", "Box"] {
+        let item = NSMenuItem(title: title, action: #selector(Target.choose(_:)), keyEquivalent: "")
+        item.target = target
+        menu.addItem(item)
+      }
+      MenuLook.adopt(menu)
+      let keeper = try XCTUnwrap(MenuLook.keeper(of: menu))
+      var now = try key(.keyDown, 125, at: 1)
+      keeper.event = { now }
+      keeper.menuWillOpen(menu)
+      keeper.menu(menu, willHighlight: menu.items[1])
+      now = event
+      keeper.menu(menu, willHighlight: nil)
+      XCTAssertEqual(target.chosen, [], "\(how): not before the menu has closed")
+      keeper.menuDidClose(menu)
+      keeper.menuDidClose(menu)
+      XCTAssertEqual(target.chosen, chosen, how)
+    }
+  }
+
   /// The keeper remembers the row the pointer or the keyboard is on, for the row to draw itself chosen.
   func testTheKeeperKnowsTheRowToDrawChosen() throws {
     let menu = NSMenu()

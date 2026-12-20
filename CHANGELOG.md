@@ -8,6 +8,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 - Last recording's preview goes away when a window manager or another program moves the window, as it does when you drag
   it. It was carried along with the window, and at a display's edge it ran onto the next display.
+- With the Dark, Light and Auto themes, Return, Enter and Space choose the highlighted row in the window's own menus, such
+  as Settings' popups, Band and Traces, and so does a press by VoiceOver or another accessibility tool. The menu closed
+  with nothing chosen. A row that can't be used now says so to accessibility too.
 
 ### For contributors
 

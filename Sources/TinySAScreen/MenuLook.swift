@@ -53,6 +53,7 @@ enum MenuLook {
         let row = MenuRow(frame: NSRect(x: 0, y: 0, width: 120, height: rowHeight))
         row.autoresizingMask = [.width]
         item.view = row
+        RowMenuItem.take(item)
       }
       guard let row = item.view as? MenuRow else { continue }
       row.toolTip = item.toolTip
@@ -198,13 +199,19 @@ enum MenuLook {
   }
 }
 
-/// A menu's delegate in its own delegate's place: it lets that one fill the menu, then dresses the items, and keeps
-/// which row is the one to draw as chosen.
+/// A menu's delegate in its own delegate's place: it lets that one fill the menu, then dresses the items, keeps which
+/// row is the one to draw as chosen, and chooses that row for Return, Enter and Space.
 @MainActor
 final class MenuKeeper: NSObject, NSMenuDelegate {
   weak var inner: NSMenuDelegate?
   /// The item the pointer or the keyboard is on.
   private(set) weak var highlighted: NSMenuItem?
+  /// The item Return, Enter or Space was pressed on, until the menu has closed.
+  private weak var keyed: NSMenuItem?
+  /// When the event came that the highlight last moved to an item with.
+  private var moved: TimeInterval = 0
+  /// The event the app is handling: tests give their own.
+  var event: () -> NSEvent? = { NSApp.currentEvent }
 
   func menuNeedsUpdate(_ menu: NSMenu) {
     inner?.menuNeedsUpdate?(menu)
@@ -214,18 +221,34 @@ final class MenuKeeper: NSObject, NSMenuDelegate {
   func menuWillOpen(_ menu: NSMenu) {
     inner?.menuWillOpen?(menu)
     highlighted = nil
+    keyed = nil
     // Again: the delegate may have changed its items' words as it opens (a Trace menu's note).
     MenuLook.dress(menu)
   }
 
   func menuDidClose(_ menu: NSMenu) {
-    inner?.menuDidClose?(menu)
+    let item = keyed
     highlighted = nil
+    keyed = nil
+    // As with a click, what the item does comes before its menu's delegate hears that the menu closed.
+    (item?.view as? MenuRow)?.choose()
+    inner?.menuDidClose?(menu)
+  }
+
+  /// Whether the event being handled is Return, Enter or Space, pressed since the highlight last moved. Its release
+  /// counts too, since a quick press is let go before the menu has faded out.
+  private var isChoosing: Bool {
+    guard let event = event(), event.type == .keyDown || event.type == .keyUp else { return false }
+    return [36, 49, 76].contains(event.keyCode) && event.timestamp > moved
   }
 
   func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
     inner?.menu?(menu, willHighlight: item)
     let was = highlighted
+    // AppKit hands the key that chooses an item to the item's view, when it has one, then takes the highlight off and
+    // closes the menu with nothing chosen. The choice is made here instead, as the menu closes.
+    keyed = item == nil && isChoosing ? was : nil
+    if item != nil { moved = event()?.timestamp ?? 0 }
     highlighted = item
     for changed in [was, item] { changed?.view?.needsDisplay = true }
   }
@@ -241,10 +264,45 @@ final class MenuKeeper: NSObject, NSMenuDelegate {
   }
 }
 
+/// A menu item drawn by a `MenuRow`, for accessibility. AppKit leaves an item with a view to the view: it offers no
+/// press, calls every item enabled, and a press closes the menu with nothing chosen. This one is pressed as the
+/// system's are, and does what a click on its row does. With no row (macOS 26's look, the menu bar) it's the system's.
+class RowMenuItem: NSMenuItem {
+  /// A plain item becomes one of these in place, since the menus' owners make their items and keep hold of them. It
+  /// has nothing stored of its own, so it's the same size. Another kind of item (a header) is left as it is.
+  static func take(_ item: NSMenuItem) {
+    guard object_getClass(item) === NSMenuItem.self else { return }
+    object_setClass(item, RowMenuItem.self)
+  }
+
+  // What another program is told and asks for still comes through these three, which AppKit calls deprecated.
+  @available(macOS, deprecated: 10.10)
+  override func accessibilityActionNames() -> [NSAccessibility.Action] {
+    view is MenuRow ? [.cancel, .press, .pick] : super.accessibilityActionNames()
+  }
+
+  /// The press is answered before it's done, as AppKit's is: what the item does may keep the app busy, as an alert does.
+  @available(macOS, deprecated: 10.10)
+  override func accessibilityPerformAction(_ action: NSAccessibility.Action) {
+    guard let row = view as? MenuRow, [.press, .pick].contains(action), isEnabled, !hasSubmenu else {
+      return super.accessibilityPerformAction(action)
+    }
+    DispatchQueue.main.async { row.choose() }
+  }
+
+  override func isAccessibilityEnabled() -> Bool { view is MenuRow ? isEnabled : super.isAccessibilityEnabled() }
+
+  @available(macOS, deprecated: 10.10)
+  override func accessibilityAttributeValue(_ attribute: NSAccessibility.Attribute) -> Any? {
+    if attribute == .enabled, view is MenuRow { return isEnabled }
+    return super.accessibilityAttributeValue(attribute)
+  }
+}
+
 /// A menu item whose mark while it's on is a small dot in the theme colour (`MenuLook.dot`), where a checkmark goes:
 /// in the system's state column in macOS 26's look, beside a submenu's chevron in the app's own. Its state is the
 /// item's own, so VoiceOver hears it checked. The one Traces button's traces that show.
-final class DotMenuItem: NSMenuItem {}
+final class DotMenuItem: RowMenuItem {}
 
 /// A menu item's row, drawn by the app: an icon if the item has one, its words, its shortcut in the lighter ink, and at
 /// the right a checkmark in the accent while it's on, or a chevron for a submenu. The row under the pointer, or the
@@ -342,7 +400,10 @@ final class MenuRow: NSView {
 
   /// Let go over the row: the menu closes and the item does what it does. (A row with a submenu opens it instead, as
   /// the menu does by itself.)
-  override func mouseUp(with event: NSEvent) {
+  override func mouseUp(with event: NSEvent) { choose() }
+
+  /// The menu closes and the item does what it does, for a click, a key and an accessibility press alike.
+  func choose() {
     guard let item = enclosingMenuItem, item.isEnabled, !item.hasSubmenu, let menu = item.menu else { return }
     // The top menu, when this one is a submenu: all of them close.
     var top = menu
