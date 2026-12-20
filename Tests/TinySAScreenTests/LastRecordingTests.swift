@@ -109,6 +109,40 @@ final class LastRecordingTests: XCTestCase {
     XCTAssertEqual(screen.height, 640)
   }
 
+  /// A real recording whose labels took room above the picture, 94 pixels of it: its hover picture is the room and the
+  /// analyzer's whole screen, down to its frequency line, and its small picture the same part of the screen as without
+  /// room, its labels' marks those in the room too.
+  func testARealRecordingsPictureWithRoomAbove() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent()
+    let url = root.appendingPathComponent("Tests/TinySAKitTests/Fixtures/recording-915mhz-room.gif")
+    let frame = try XCTUnwrap(RecordingPicture.busiest(of: url)).image
+    XCTAssertEqual(frame.height, 94 + 640 + 32, "the room, the screen and the caption")
+    let screen = RecordingPicture.screen(of: frame)
+    XCTAssertEqual(screen.width, 960)
+    XCTAssertEqual(screen.height, 94 + 640, "without the caption alone")
+    guard screen.height == 94 + 640 else { return }
+    // The frequency line's words, START and STOP: the screen's last nine rows.
+    let whole = try XCTUnwrap(RecordingPicture.pixels(screen))
+    let words = (94 + 622..<94 + 640).reduce(0) { count, y in
+      count + (0..<960).filter { whole.rgba[(y * 960 + $0) * 4] > 200 }.count
+    }
+    XCTAssertGreaterThan(words, 500)
+    // In the preview it's as wide as any recording's and that much taller, never squashed.
+    let content = RecordingPreview.Content(url: url, frame: screen, recorded: nil, viewer: nil)
+    for (room, size) in [
+      (NSSize(width: 960, height: 700), NSSize(width: 480, height: 367)),
+      (NSSize(width: 960, height: 300), NSSize(width: 392, height: 300)),
+    ] {
+      XCTAssertEqual(RecordingPreviewController(content, screen: nil, backing: 2, room: room).pictureSize, size)
+    }
+    let prepared = try XCTUnwrap(RecordingPicture.prepared(frame))
+    XCTAssertEqual(prepared.crop, ThumbnailPicture.Crop(x: 60, y: 94, width: 900, height: 551, waterfallTop: 574))
+    let above = prepared.labels.boxes.filter { $0.y < 94 }
+    XCTAssertGreaterThan(above.count, 4, "the labels in the room are found")
+    XCTAssertGreaterThan(prepared.labels.boxes.count, above.count, "and those on the graph")
+  }
+
   /// The thumbnail in each look: the picture with room around it for the glow, no taller than the look's button.
   /// Three to one while the title bar has the room, and the size it had before where it's short of it.
   func testTheThumbnailsSizeInEachLook() throws {

@@ -125,12 +125,13 @@ enum RecordingPicture {
     }
   }
 
-  /// The analyzer's screen in a frame: the frame without the caption a GIF has under it. The frame itself where
-  /// it's of another shape.
+  /// The analyzer's screen in a frame, with the room its labels took above it: the frame without the caption a GIF has
+  /// under it. The frame itself where it's of another shape.
   static func screen(of frame: CGImage) -> CGImage {
     guard let height = ThumbnailPicture.screenHeight(width: frame.width, height: frame.height), height < frame.height
     else { return frame }
-    return frame.cropping(to: CGRect(x: 0, y: 0, width: frame.width, height: height)) ?? frame
+    let room = pixels(frame).flatMap(ThumbnailPicture.room(of:)) ?? 0
+    return frame.cropping(to: CGRect(x: 0, y: 0, width: frame.width, height: room + height)) ?? frame
   }
 }
 

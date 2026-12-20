@@ -3,7 +3,8 @@ import Foundation
 /// The small picture of a recording (the toolbar's Last recording): which part of a frame it shows, and how that
 /// part is made small without its traces fading.
 ///
-/// A frame is the analyzer's screen, 3 wide to 2 tall, at one or more pixels a pixel, with a GIF's caption under it.
+/// A frame is the analyzer's screen, 3 wide to 2 tall, at one or more pixels a pixel, with a GIF's caption under it
+/// and the room its labels took above it (`room`).
 /// The picture shows the graph and the top half of the waterfall: the panel at the left, the frequency line at the
 /// bottom and the waterfall's older half say nothing at this size.
 public enum ThumbnailPicture {
@@ -46,10 +47,47 @@ public enum ThumbnailPicture {
   }
 
   /// How tall the screen is in a frame `width` wide and `height` tall: two thirds of its width, the analyzer's 480
-  /// by 320, with whatever caption under it. Nil for a frame of another shape.
+  /// by 320, with whatever room above it and caption under it. Nil for a frame of another shape.
   public static func screenHeight(width: Int, height: Int) -> Int? {
     guard width >= 480, width % 480 == 0, height >= width * 2 / 3 else { return nil }
     return width * 2 / 3
+  }
+
+  /// A GIF's caption, in the analyzer's rows: none, a line, or two with a program's notes (`CaptionStrip`).
+  static let captions = [0, 16, 32]
+  /// The rows between the graph's grid lines, by the waterfall's size (none, small, big, biggest). The first line is
+  /// the screen's first row, and there are ten (firmware v1.4).
+  static let gridSteps = [31, 24, 18, 9]
+  /// How many of the ten must show for the screen to be there, the rest under labels, traces or a menu.
+  static let leastLines = 4
+
+  /// How far down `frame` the analyzer's screen starts, in its pixels: the room its labels took above the picture
+  /// (`LabelRoom`), which a GIF is taller by. The frame's height leaves three places for it, one for each caption, and
+  /// the graph's grid lines fit one of them. 0 where the screen is at the top, or no grid shows where it is. Nil for a
+  /// frame that isn't the analyzer's screen.
+  public static func room(of frame: Pixels) -> Int? {
+    guard let screen = screenHeight(width: frame.width, height: frame.height) else { return nil }
+    let scale = frame.width / 480
+    let rest = frame.height - screen
+    let starts = Set([0] + captions.map { rest - $0 * scale }.filter { $0 > 0 })
+    guard starts.count > 1 else { return 0 }
+    // A grid line: dots of grey across the graph, a pixel in two or three, where a keypad's keys are grey all over.
+    func isLine(_ y: Int) -> Bool {
+      var (grey, seen) = (0, 0)
+      for x in stride(from: 30 * scale, to: frame.width, by: scale) {
+        let p = frame.at(x, y)
+        seen += 1
+        let (high, low) = (max(p.r, p.g, p.b), min(p.r, p.g, p.b))
+        if low >= 0x70, high < 0xF0, high - low < 24 { grey += 1 }
+      }
+      return grey * 4 > seen && grey * 5 < seen * 3
+    }
+    let found = starts.map { start -> (start: Int, lines: Int) in
+      let lines = gridSteps.map { step in (0..<10).filter { isLine(start + $0 * step * scale) }.count }
+      return (start: start, lines: lines.max() ?? 0)
+    }.sorted { $0.lines > $1.lines }
+    guard found[0].lines >= leastLines, found[0].lines > found[1].lines else { return 0 }
+    return found[0].start
   }
 
   /// A row of the screen is the waterfall's when this share of it, right of the panel, isn't black: the graph's
@@ -58,17 +96,17 @@ public enum ThumbnailPicture {
   /// The rows a waterfall begins at, by its size: the graph above it is 90, 180 or 240 rows.
   static let waterfallTops = [90, 180, 240]
 
-  /// The part of `frame` its small picture shows: from the graph's left edge to the right, from the top down to
-  /// the middle of the waterfall, or to the frequency line where there's no waterfall. Nil for a frame that isn't
-  /// the analyzer's screen.
+  /// The part of `frame` its small picture shows: from the graph's left edge to the right, from the screen's top, under
+  /// any room above it, down to the middle of the waterfall, or to the frequency line where there's no waterfall. Nil
+  /// for a frame that isn't the analyzer's screen.
   public static func crop(of frame: Pixels) -> Crop? {
-    guard let screen = screenHeight(width: frame.width, height: frame.height) else { return nil }
+    guard let room = room(of: frame) else { return nil }
     let scale = frame.width / 480
     let left = 30 * scale
     // The waterfall ends where the frequency line begins, whatever its size (rows 310 and 311 of 320).
     let bottom = 311 * scale
     func isFilled(_ row: Int) -> Bool {
-      let y = row * scale
+      let y = room + row * scale
       var (lit, seen) = (0, 0)
       for x in stride(from: left, to: frame.width, by: scale) {
         let p = frame.at(x, y)
@@ -90,9 +128,8 @@ public enum ThumbnailPicture {
         }
       }
     }
-    _ = screen
     let height = top.map { $0 + (bottom - $0) / 2 } ?? bottom
-    return Crop(x: left, y: 0, width: frame.width - left, height: height, waterfallTop: top)
+    return Crop(x: left, y: room, width: frame.width - left, height: height, waterfallTop: top.map { room + $0 })
   }
 
   /// `crop` of `frame` made `width` by `height`. A pixel of the result stands for a block of the frame. Averaging
@@ -253,15 +290,15 @@ extension ThumbnailPicture {
   /// half there.
   static let solid = 0.8
 
-  /// The labels in `frame`'s graph (`crop`'s rows above its waterfall), found by their boxes alone, so a GIF of any
-  /// version is read the same: a line of one colour along a box's top, with lines down from it at its sides and a
-  /// line across its bottom, and none of that colour inside. Labels side by side share one top, and one that covers
-  /// another's side leaves the top's end as that side. The analyzer draws no such thing on its graph: its traces
-  /// wander, its grid is dotted and its menu's buttons are filled. Of boxes in more than one colour, the colour most
-  /// have is the labels'.
+  /// The labels in `frame`'s graph (`crop`'s rows above its waterfall) and in the room above it, found by their boxes
+  /// alone, so a GIF of any version is read the same: a line of one colour along a box's top, with lines down from it
+  /// at its sides and a line across its bottom, and none of that colour inside. Labels side by side share one top, and
+  /// one that covers another's side leaves the top's end as that side. The analyzer draws no such thing on its graph:
+  /// its traces wander, its grid is dotted and its menu's buttons are filled. Of boxes in more than one colour, the
+  /// colour most have is the labels'.
   public static func labels(in frame: Pixels, crop c: Crop) -> Labels {
     let s = max(frame.width / 480, 1)
-    let (left, top) = (c.x, c.y)
+    let (left, top) = (c.x, 0)
     let right = min(c.x + c.width, frame.width)
     let bottom = min(c.y + c.graphRows, frame.height)
     // The graph at the analyzer's own size, each of its pixels the brightest of the frame's pixels on its diagonal:
