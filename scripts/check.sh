@@ -1,12 +1,12 @@
 #!/bin/bash
-# Runs every test and what CI runs, on a clean checkout of one commit: the tests (swift test, the on-demand suite's
+# Runs the tests and what CI runs, on a clean checkout of one commit: the tests (swift test, the on-demand suite's
 # areas and the Python helpers' tests), then each `run:` step of .github/workflows/ci.yml as of that commit, in order,
 # then looks for the artifact CI uploads and for the release notes a tag would publish from CHANGELOG.md. CI only
 # builds, so the tests run here. Uncommitted changes aren't checked. Exits 0 only when everything passed.
 #
 #   scripts/check.sh [COMMIT]    a branch, tag or hash of this repository (default: HEAD)
 #   CHECK_DIR=<folder> scripts/check.sh    where the throwaway checkout goes (default: the temporary folder)
-#   CHECK_SCENARIOS=all scripts/check.sh   the whole on-demand suite (scripts/scenarios.sh), as CI runs it; by default
+#   CHECK_SCENARIOS=all scripts/check.sh   the whole on-demand suite (scripts/scenarios.sh); by default
 #                                          only the areas the commit's changes since main touch
 #
 # The checkout is a git worktree, removed afterwards. A failed step's log stays beside it, and the last lines say
@@ -69,8 +69,8 @@ failed=0
 n=0
 for step in "${STEPS[@]}"; do
   n=$((n + 1))
-  # The on-demand suite CI runs whole: here only the areas the commit's changes since main touch (CHECK_SCENARIOS=all
-  # for all of it, as before a release).
+  # The on-demand suite: only the areas the commit's changes since main touch, unless CHECK_SCENARIOS=all asks for all
+  # of it.
   if [ "$step" = "scripts/scenarios.sh --all" ] && [ "${CHECK_SCENARIOS:-changed}" != all ]; then
     step="scripts/scenarios.sh --changed"
   fi

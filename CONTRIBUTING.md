@@ -219,8 +219,9 @@ line and its MCP server. The files, by part (`.swift` left out):
 
 - One change per pull request, with a line in `CHANGELOG.md` under a heading for the next version, in its part: In the
   window, For programs and scripts, For AI agents, Documentation or For contributors.
-- What CI runs passes: `swift test`, `python3 -m unittest discover -s integrations/python -v`,
-  `scripts/build-app.sh --zip`. `scripts/check.sh` runs all three from a clean checkout of your commit.
+- The tests pass on your Mac: `swift test`, `python3 -m unittest discover -s integrations/python -v`, and the on-demand
+  areas your change touches (`scripts/scenarios.sh --changed`). CI only builds the app (`scripts/build-app.sh --zip`).
+  `scripts/check.sh` runs all of it from a clean checkout of your commit.
 - Match the code around you: Swift's standard style, two spaces, lines up to 120 characters (long strings and log lines
   may run over), a doc comment on what isn't obvious.
 - New behavior goes in `docs/GUIDE.md`, and a main feature in the README too. Formats and protocols go in
@@ -231,10 +232,10 @@ line and its MCP server. The files, by part (`.swift` left out):
 
 ## Releasing (maintainers)
 
-1. Set `VERSION`, date the version's heading in `CHANGELOG.md`, commit, run `CHECK_SCENARIOS=all scripts/check.sh` (the
-   on-demand suite whole, as CI runs it), push, and see the CI pass.
-2. Push a tag `v<VERSION>`: the Release workflow tests, builds the app (signed ad hoc) and creates the release as a
-   draft, with the changelog's section as its notes. Only maintainers see a draft, so nobody downloads that build.
+1. Set `VERSION`, date the version's heading in `CHANGELOG.md`, commit, run `scripts/check.sh`, push, and see CI
+   build it. Run the check before you merge into main: it picks the on-demand areas by what changed since main.
+2. Push a tag `v<VERSION>`: the Release workflow builds the app (signed ad hoc) and creates the release as a draft, with
+   the changelog's section as its notes. It runs no tests. Only maintainers see a draft, so nobody downloads that build.
    The workflow's Xcode 16 builds the app's own look alone, so the draft's zip has no Liquid Glass.
 3. On a Mac with Xcode 26 or later (the macOS 26 SDK, for the Liquid Glass copy: `scripts/release.sh` refuses a
    build without it), a "Developer ID Application" certificate, an App Store Connect API key (`NOTARY_KEY_ID`,

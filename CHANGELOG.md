@@ -2,6 +2,13 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.8.1 (unreleased)
+
+### For contributors
+
+- CONTRIBUTING.md's release steps and the test scripts' comments say what runs where: the tests on your Mac, and only the
+  build on CI and for a release's tag.
+
 ## 1.8.0 (2026-12-20)
 
 - **A new look.** On macOS 26 and later the window takes the system's Liquid Glass. Elsewhere, or with another theme,

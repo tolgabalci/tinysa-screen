@@ -1,10 +1,10 @@
 #!/bin/bash
 # The on-demand suite, which `swift test` skips: the scenario tests (ScenarioRig), the real-analyzer corpus, and slow
 # tests moved out of the ordinary run (the side list's every text size, long replays, the freeze watch, the feeders'
-# real waits). check.sh runs it with --changed, so an area's tests run whenever its files change; CI and a release run
-# --all.
+# real waits). check.sh runs it with --changed, so an area's tests run whenever its files change. CI never runs it: it
+# only builds the app.
 #
-#   scripts/scenarios.sh [--all]        every area (CI and before a release)
+#   scripts/scenarios.sh [--all]        every area
 #   scripts/scenarios.sh peaks menu     those areas
 #   scripts/scenarios.sh --changed      the areas the files changed since main touch (committed or not)
 #   scripts/scenarios.sh --long …       longer random runs: 20 seeds of 200 steps, the menu pictured
