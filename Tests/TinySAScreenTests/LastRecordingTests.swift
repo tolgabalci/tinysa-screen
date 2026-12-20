@@ -80,12 +80,12 @@ final class LastRecordingTests: XCTestCase {
     XCTAssertNil(RecordingPicture.busiest(of: URL(fileURLWithPath: "/tmp/no-such-recording.gif")))
   }
 
-  /// A real recording, the guide's 915 MHz inventory: the part its picture shows, and the frame picked for where
-  /// its labels are, not for the most standing.
-  func testTheGuides915RecordingsPicture() throws {
+  /// A real recording of a 915 MHz inventory: the part its picture shows, and the frame picked for where its labels
+  /// are, not for the most standing. The GIF is the test's own, as the guide's pictures are taken again.
+  func testARealRecordingsPicture() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent()
-    let url = root.appendingPathComponent("docs/images/gif-915mhz-inventory.gif")
+    let url = root.appendingPathComponent("Tests/TinySAKitTests/Fixtures/recording-915mhz.gif")
     let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
     let count = CGImageSourceGetCount(source)
     let middle = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, count / 2, nil))
