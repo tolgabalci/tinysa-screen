@@ -58,8 +58,8 @@ enum Help {
     "--caption": "--caption TEXT      a caption under the screen with this text",
     "--caption-purpose": "--caption-purpose   a caption showing the session's purpose as it changes",
     "--no-strip": "--no-strip          nothing under the screen. To turn off one part: --no-date, --no-time, --no-elapsed\n                    (0:10 / 2:30), --no-progress (the bar), --no-speed-label (20×)",
-    "--label-overflow": "--label-overflow    labels can go above the screen, the GIF taller for them\n"
-      + "                    --no-label-overflow keeps the GIF the screen's height. Without either,\n"
+    "--label-overflow": "--label-overflow    labels can go above the screen, the GIF or picture taller for them\n"
+      + "                    --no-label-overflow keeps it the screen's height. Without either,\n"
       + "                    Settings › GIFs › Allow label overflow (on by default)",
     "--id": "--id ID             the recording's id (made up by record-start if not given)",
     "--count":
@@ -155,8 +155,8 @@ enum Help {
       summary: "save the screen as it is now",
       about: "Saves the analyzer's screen as the commands before it left it, with the held peaks drawn over it.",
       options: [
-        "--output", "--scale", "--no-peaks", "--min-height", "--relative-height", "--no-reset", "--show", "--dry-run",
-        "--json",
+        "--output", "--scale", "--no-peaks", "--label-overflow", "--min-height", "--relative-height", "--no-reset",
+        "--show", "--dry-run", "--json",
       ],
       examples: ["tinysa-screen screenshot -o screen.png"]),
     Command(
@@ -178,7 +178,7 @@ enum Help {
         + "in that range without changing the span.",
       options: [
         "--seconds", "--count", "--above", "--until-above", "--timeout", "--peaks-range", "--peaks-output", "--scale",
-        "--follow", "--events", "--peak-hold", "--min-height", "--relative-height", "--no-reset", "--show", "--dry-run",
+        "--label-overflow", "--follow", "--events", "--peak-hold", "--min-height", "--relative-height", "--no-reset", "--show", "--dry-run",
         "--json",
       ],
       examples: [

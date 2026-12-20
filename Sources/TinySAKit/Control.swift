@@ -62,8 +62,8 @@ public struct ControlRequest: Codable, Equatable, Sendable {
   public var speedIndicator: Bool?
   /// For recordings: a line in the strip: "purpose", the session's purpose as it changes; any other words, those.
   public var caption: String?
-  /// For recordings: labels above the screen, the GIF taller for them (`GIFOptions.labelsAbove`): as Settings › GIFs
-  /// has it unless given.
+  /// For recordings, screenshots and a `peaks` picture: labels above the screen, the GIF or picture taller for them
+  /// (`GIFOptions.labelsAbove`): as Settings › GIFs has it unless given.
   public var labelOverflow: Bool?
   /// For peaks: followed, a line each time they change (`follow`), or one a peak appearing, rising or leaving the hold
   /// (`events` too); in a session, as its events until it asks to stop (follow false) or ends.
@@ -139,11 +139,11 @@ extension ControlRequest {
     "record-stop": ["id"],
     "clear-peaks": ["id"],
     "capture": strip.union(["seconds"]),
-    "screenshot": ["output", "scale", "peaks", "reset", "minHeight", "relativeHeight"],
+    "screenshot": ["output", "scale", "peaks", "reset", "minHeight", "relativeHeight", "labelOverflow"],
     "sweep": ["start", "stop"],
     "peaks": [
       "seconds", "count", "above", "start", "stop", "output", "scale", "follow", "events", "peakHold", "reset",
-      "minHeight", "relativeHeight",
+      "minHeight", "relativeHeight", "labelOverflow",
     ],
     "send": ["lines", "keepGoing"],
     "escape": [],
@@ -318,6 +318,9 @@ extension ControlRequest {
     }
     if command == "peaks", follow != nil, output != nil { return ("output", "a picture goes with peaks over seconds, not followed") }
     if command == "peaks", scale != nil, output == nil { return ("scale", "goes with output, the peaks' picture") }
+    if command == "peaks", labelOverflow != nil, output == nil {
+      return ("labelOverflow", "goes with output, the peaks' picture")
+    }
     return nil
   }
 

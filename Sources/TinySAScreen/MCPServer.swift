@@ -369,6 +369,13 @@ final class MCPServer: @unchecked Sendable {
       maximum: R.relativeHeight.upperBound),
   ]
 
+  /// Labels above the screen in a GIF or a picture (`what`).
+  static func labelOverflowOption(_ what: String) -> [String: Any] {
+    boolean(
+      "Lets labels that crowd near the top go above the screen, the \(what) taller for them. False keeps the \(what) "
+        + "the screen's height. Settings › GIFs › Allow label overflow by default (on).")
+  }
+
   static let gifOptions: [String: [String: Any]] = [
     "speed": number(
       "Playback speed as a multiple of real time (\(R.said(R.speed)), 1 by default).", minimum: R.speed.lowerBound,
@@ -378,9 +385,7 @@ final class MCPServer: @unchecked Sendable {
       maximum: R.fps.upperBound),
     "min_playing": number("Minimum playing time in seconds, slowing the speed if needed.", minimum: 0),
     "peaks": boolean("Draws the held peaks over the screen (true by default)."),
-    "label_overflow": boolean(
-      "Lets labels that crowd near the top go above the screen, the GIF taller for them. False keeps the GIF the "
-        + "screen's height. Settings › GIFs › Allow label overflow by default (on)."),
+    "label_overflow": labelOverflowOption("GIF"),
     "caption_purpose": boolean("Shows the session's purpose (set_purpose) in a caption under the screen as it changes."),
     "caption": string("A fixed caption under the screen. To follow the purpose instead, use caption_purpose."),
     "reset": resetOption,
@@ -452,6 +457,7 @@ final class MCPServer: @unchecked Sendable {
           "scale": Self.integer(
             "1 for the screen's own size, 2 for twice it (the default).", minimum: R.scale.lowerBound,
             maximum: R.scale.upperBound),
+          "label_overflow": Self.labelOverflowOption("picture"),
           "reset": Self.resetOption,
         ].merging(Self.ruleOptions) { a, _ in a },
         readOnly: true),
@@ -478,6 +484,7 @@ final class MCPServer: @unchecked Sendable {
           "image": Self.boolean(
             "Also returns a picture of the screen with these peaks labelled, held over the same seconds. The analyzer's "
               + "own green trace in it, Trace 2 in Max Decay, can still show signals from before the call."),
+          "label_overflow": Self.labelOverflowOption("picture"),
           "reset": Self.resetOption,
         ].merging(Self.ruleOptions) { a, _ in a }, readOnly: true),
       Tool(
@@ -770,6 +777,7 @@ final class MCPServer: @unchecked Sendable {
       let file = newFile("screenshot", "png")
       var request = ControlRequest(command: "screenshot", output: file.path, scale: int("scale") ?? 2)
       request.peaks = bool("peaks") ?? true
+      request.labelOverflow = bool("label_overflow")
       request.reset = bool("reset")
       rule(&request)
       let reply = withProgress(progress, total: nil, every: 2) { ask(request, cancelled: cancelled) }
@@ -806,6 +814,7 @@ final class MCPServer: @unchecked Sendable {
       if let picture {
         request.output = picture.path
         request.scale = 2
+        request.labelOverflow = bool("label_overflow")
       }
       var reply = withProgress(progress, total: seconds, every: 1) { ask(request, cancelled: cancelled) }
       if !reply.ok, reply.code == ControlReply.Code.usage.rawValue, reply.error?.contains("doesn't go with peaks") == true {
@@ -814,6 +823,7 @@ final class MCPServer: @unchecked Sendable {
         request.above = nil
         request.output = nil
         request.scale = nil
+        request.labelOverflow = nil
         reply = withProgress(progress, total: seconds, every: 1) { ask(request, cancelled: cancelled) }
       }
       guard reply.ok else { return failed(reply) }

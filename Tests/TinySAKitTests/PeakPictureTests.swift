@@ -1101,6 +1101,50 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertEqual(kept.height, flat.height)
   }
 
+  /// A program's picture has the room its own labels want above the screen and use, with no window's labels to go by,
+  /// and the screen whole under it. Where the labels want none, or may not have it, it's the screen's own size.
+  func testAProgramsPictureHasTheRoomItsLabelsUse() throws {
+    let crowd = (0..<9).map { (column: 120 + $0 * 22, row: 6 + $0 % 3) }
+    let shown = screen(peaks: crowd)
+    let state = try held([(shown, 0)])
+    for scale in [1, 2] {
+      let options = GIFOptions(
+        scale: scale, showsDate: false, showsTime: false, peaks: PeakLook(readouts: .labels), locale: us, timeZone: utc)
+      let picture = GIF.stillWithRoom(shown, caption: Caption(clock: start), options: options, peaks: state)
+      let room = picture.height - 320 * scale
+      XCTAssertGreaterThan(room, 0)
+      XCTAssertLessThanOrEqual(room, LabelRoom.steps * Int(LabelRoom.step) * scale)
+      XCTAssertEqual(room % scale, 0)
+      XCTAssertTrue(
+        picture.pixels.prefix(scale * picture.width).contains { $0 != PeakPicture.black }, "no empty row on top")
+      // The screen under it, where nothing's drawn over it: its bottom row.
+      let bottom = picture.pixels.suffix(picture.width)
+      XCTAssertEqual(
+        stride(from: 0, to: picture.width, by: scale).map { bottom[bottom.startIndex + $0] }, Array(shown.pixels.suffix(480)))
+      // Fewer labels smaller than on the screen's own height, or as few.
+      func smaller(_ above: Int) -> Int {
+        PeakPicture(
+          width: 480 * scale, height: 320 * scale + above, scale: scale, look: PeakLook(readouts: .labels), locale: us,
+          timeZone: utc, above: above
+        ).labelNeed(state).need.smaller
+      }
+      XCTAssertLessThanOrEqual(smaller(room), smaller(0))
+      // Allow label overflow off, the peaks in a box, none at all: the screen's own height.
+      var off = options
+      off.labelsAbove = false
+      var box = options
+      box.peaks = PeakLook(readouts: .box)
+      XCTAssertEqual(GIF.stillWithRoom(shown, caption: Caption(clock: start), options: off, peaks: state).height, 320 * scale)
+      XCTAssertEqual(GIF.stillWithRoom(shown, caption: Caption(clock: start), options: box, peaks: state).height, 320 * scale)
+      XCTAssertEqual(GIF.stillWithRoom(shown, caption: Caption(clock: start), options: options, peaks: nil).height, 320 * scale)
+      // A peak with room on the screen wants none above it.
+      let low = screen(peaks: [(200, 120)])
+      XCTAssertEqual(
+        GIF.stillWithRoom(low, caption: Caption(clock: start), options: options, peaks: try held([(low, 0)])).height,
+        320 * scale)
+    }
+  }
+
   /// A GIF's third row of room is a last resort to labels drawn smaller (the owner): the window's labels took the
   /// third, but two rows hold every label whole, so the GIF has two.
   func testAGIFTakesTheThirdRowOnlyForALabelDrawnSmaller() throws {

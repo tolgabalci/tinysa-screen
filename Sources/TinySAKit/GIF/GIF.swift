@@ -543,6 +543,59 @@ public enum GIF {
     _ screen: Snapshot, caption: Caption, options: GIFOptions, peaks: PeakHold.State? = nil,
     labels: LabelMemory? = nil, above: Int = 0
   ) -> Snapshot {
+    still(screen, caption: caption, options: options, peaks: peaks, labels: labels, above: above, trimmed: false)
+  }
+
+  /// A frame as a program's picture shows it (`screenshot`, `peaks`): a still with the room above the screen its own
+  /// labels want (`labelRoomWanted`), as much of it as they use. It goes by no window's labels, so the picture is the
+  /// same with the window hidden, minimized or showing the tinySA's markers. None wanted, the screen's own height.
+  public static func stillWithRoom(
+    _ screen: Snapshot, caption: Caption, options: GIFOptions, peaks: PeakHold.State?
+  ) -> Snapshot {
+    let room = labelRoomWanted(screen, options: options, peaks: peaks)
+    return still(screen, caption: caption, options: options, peaks: peaks, labels: nil, above: room, trimmed: true)
+  }
+
+  /// The room above `screen` the labels of `peaks` want in a picture of their own, in its pixels: the steps the window
+  /// would take for them, laid out afresh (`LabelRoom.stepsWanted`), the third only to spare a label drawn smaller, as
+  /// it makes the picture taller. None without labels, with Allow label overflow off, or over a keypad, where no peaks
+  /// are drawn.
+  static func labelRoomWanted(_ screen: Snapshot, options: GIFOptions, peaks: PeakHold.State?) -> Int {
+    let step = Int(LabelRoom.step)
+    guard let peaks, let look = options.peaks, options.labelRoom(step) > 0,
+      ScreenState.of(screen).peaksWidth(screen.width) > 0
+    else { return 0 }
+    let scale = min(max(options.scale, 1), 4)
+    func layout(_ steps: Int) -> (need: LabelRoom.Need, highest: CGFloat) {
+      let above = steps * step * scale
+      return PeakPicture(
+        width: screen.width * scale, height: above + screen.height * scale, scale: scale, look: look,
+        locale: options.locale, timeZone: options.timeZone, above: above
+      ).labelNeed(peaks)
+    }
+    let now = layout(0)
+    guard now.need.weight > 0 else { return 0 }
+    // A step whose layout puts no label in the room above is no use.
+    let more = (1...LabelRoom.steps).map { steps -> LabelRoom.Need? in
+      let tried = layout(steps)
+      return tried.highest < 0 ? tried.need : nil
+    }
+    return LabelRoom.stepsWanted(now.need, more, lastResort: LabelRoom.steps - 1) * step
+  }
+
+  /// How many of the top `band` rows of a hold's drawing `pixels` show nothing, in whole pixels of the screen
+  /// (`scale`): the room above the screen its labels leave unused.
+  static func unusedRows(_ pixels: [UInt32], band: Int, width: Int, scale: Int) -> Int {
+    let lit = (0..<band).first { y in
+      pixels[(y * width)..<((y + 1) * width)].contains { PeakPicture.shown($0, over: PeakPicture.black) != PeakPicture.black }
+    }
+    return (lit ?? band) / scale * scale
+  }
+
+  private static func still(
+    _ screen: Snapshot, caption: Caption, options: GIFOptions, peaks: PeakHold.State?, labels: LabelMemory?, above: Int,
+    trimmed: Bool
+  ) -> Snapshot {
     let scale = min(max(options.scale, 1), 4)
     let width = screen.width * scale
     var strip = CaptionStrip(width: width, scale: scale, options: options)
@@ -550,6 +603,7 @@ public enum GIF {
     // `above`: room for the labels above the screen, in its pixels, black (`LabelRoom`): with labels only.
     let band = peaks != nil ? options.labelRoom(above) * scale : 0
     let picked = band + screenHeight
+    var unused = trimmed ? band : 0
     var pixels = [UInt32](repeating: PeakPicture.black, count: width * (picked + (strip?.height ?? 0)))
     for y in 0..<screenHeight {
       let row = (y / scale) * screen.width
@@ -565,6 +619,7 @@ public enum GIF {
       for (i, pixel) in drawn.enumerated() where pixel != 0 && i % width < across {
         pixels[i] = PeakPicture.shown(pixel, over: pixels[i])
       }
+      if trimmed { unused = unusedRows(pixels, band: band, width: width, scale: scale) }
     }
     if let words = strip?.words(caption), let colors = strip?.pixels(for: words) {
       for (i, color) in colors.enumerated() { pixels[picked * width + i] = color }
@@ -574,6 +629,7 @@ public enum GIF {
       CaptionStrip.badge(mark, scale: scale, width: width, right: corner.right * scale, top: corner.top * scale + band)
         .cover(&pixels, rows: 0..<picked, width: width) { $0 }
     }
+    if unused > 0 { pixels.removeFirst(unused * width) }
     return Snapshot(width: width, height: pixels.count / width, pixels: pixels)
   }
 

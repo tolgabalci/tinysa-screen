@@ -590,6 +590,23 @@ struct PeakPicture {
     return chosen.filter { $0 != forms.first }.count
   }
 
+  /// What `state`'s labels give up laid out afresh in this picture (`LabelRoom.need`), and how far down from the
+  /// screen's top the highest of them starts, in this picture's pixels: under 0 in the room above it.
+  func labelNeed(_ state: PeakHold.State) -> (need: LabelRoom.Need, highest: CGFloat) {
+    let labelled = PeakHold.forLabels(state)
+    let labels = labelled.peaks.map {
+      $0.label(locale: locale, timeZone: timeZone, hours24: look.hours24, unit: labelled.unit)
+    }
+    let forms = PeakLabels.forms
+    let placed = place(labelSizes(labels, forms: forms), forms, for: labelled, gap: PeakLabels.labelGap, memory: nil)
+    let around = labelSurroundings(labelled)
+    let need = LabelRoom.need(
+      zip(placed.places, placed.forms).map { ($0, $1) }, tops: placed.tops, whole: forms.first ?? .full,
+      gap: CGFloat(PeakLabels.labelGap * scale), trace: around.trace, within: around.bounds)
+    let highest = placed.places.filter { $0.rect != .zero }.map(\.rect.minY).min() ?? CGFloat(height)
+    return (need, highest - CGFloat(above))
+  }
+
   /// Each label's size in every form it may take: whole, and smaller where it doesn't fit whole near its peak.
   func labelSizes(_ labels: [[String]], forms: [PeakLabels.Form]) -> [[CGSize]] {
     let padding = 2 * scale + (labelEdge - 1)

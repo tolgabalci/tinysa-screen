@@ -11,6 +11,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - With the Dark, Light and Auto themes, Return, Enter and Space choose the highlighted row in the window's own menus, such
   as Settings' popups, Band and Traces, and so does a press by VoiceOver or another accessibility tool. The menu closed
   with nothing chosen. A row that can't be used now says so to accessibility too.
+- `tinysa-screen screenshot`, the picture of `peaks`, and the same over MCP are taller where their labels need room
+  above the screen, as GIFs are, also while the window is hidden or minimized or shows tinySA Markers. They follow
+  Settings › GIFs › Allow label overflow, or `--label-overflow` and `--no-label-overflow` (`label_overflow` over MCP).
+  Without peaks or overflow, a picture is the size it was.
 
 ### For contributors
 

@@ -106,7 +106,7 @@ The same choices as the app's editor. The strip under the screen shows each of i
 
 | Option | |
 | --- | --- |
-| `--scale 1\|2` | At the screen's own size (480 × 320 for a tinySA Ultra), or twice that, every pixel kept sharp. GIFs default to 2, screenshots to 1. `--actual` is `--scale 1`, `--large` is `--scale 2` (`--small` and `--sharp` still work). |
+| `--scale 1\|2` | At the screen's own size (480 × 320 for a tinySA Ultra), or twice that, every pixel kept sharp, and taller for labels above the screen (`--label-overflow`). GIFs default to 2, screenshots to 1. `--actual` is `--scale 1`, `--large` is `--scale 2` (`--small` and `--sharp` still work). |
 | `--speed N` | Plays N times faster than it happened (1 to 20). It says so on the GIF ("20×", left of the date). |
 | `--fps N\|full` | A faster GIF's frames a second at most (1 to 10); `full`, or without it, every frame (every picture that came). |
 | `--min-playing S` | Plays at least S seconds: slower than `--speed` if need be, never under 1×. |
@@ -117,7 +117,7 @@ The same choices as the app's editor. The strip under the screen shows each of i
 | `--caption TEXT` | A line under the screen with these words. |
 | `--caption-purpose` | A line under the screen saying the session's purpose, changing where it changed. |
 | `--no-date`, `--no-time`, `--no-elapsed`, `--no-progress`, `--no-speed-label` | One part of the strip off: the date, the time, the elapsed time (0:10 / 2:30), the progress bar, the speed (20×). `--no-strip`: all of them, nothing under the screen. |
-| `--label-overflow`, `--no-label-overflow` | Labels can go above the screen, the GIF taller for them, or the GIF stays the screen's height with its labels on it. Without either, as Settings › GIFs › Allow label overflow has it (on by default). |
+| `--label-overflow`, `--no-label-overflow` | Labels can go above the screen, the GIF taller for them, or the GIF stays the screen's height with its labels on it. Without either, as Settings › GIFs › Allow label overflow has it (on by default). `screenshot` and the picture of `peaks` take them too (since 1.8.1). The screen is always whole at the picture's bottom, so a program that wants its pixels where the tinySA has them asks for `--no-label-overflow`, or `--no-peaks` for the screen alone. |
 
 ### Starting clean
 
@@ -493,6 +493,7 @@ version, so a program looks for the one it needs rather than a version number. W
 | `record-start` | `record-start` and `record-stop`: a recording until it's stopped |
 | `record-peaks` | a recording's reply lists each peak it held |
 | `screenshot-peaks` | a screenshot with tinySA Screen's peaks over it, held as the window holds them |
+| `screenshot-label-overflow` | `screenshot` and the picture of `peaks` are taller where their labels need room above the screen, and take `labelOverflow` (false: the screen's height) |
 | `speed` | GIFs played faster than they happened (`speed`), the speed shown under the screen |
 | `caption-purpose` | a GIF's caption follows the session's purpose as it changes |
 | `long-recordings` | recordings with no time limit, written as they're made, never all in memory |
@@ -564,9 +565,9 @@ Requests are read strictly: a field no request has, or one a command doesn't tak
 | `record-start` | `id`, the clean start's and the GIF's |
 | `record-stop`, `clear-peaks` | `id` |
 | `capture` | `seconds` and the GIF's |
-| `screenshot` | `output`, `scale`, `peaks`, `minHeight`, `relativeHeight` |
+| `screenshot` | `output`, `scale`, `peaks`, `minHeight`, `relativeHeight`, `labelOverflow` (since 1.8.1) |
 | `sweep` | `start`, `stop` (hertz) |
-| `peaks` | `seconds`, `count`, `above` (dBm: only peaks at or above it), `start` and `stop` (hertz: only peaks from one to the other, the span left as it is, not with `follow`; since 1.6.5), `output` and `scale` (a PNG of the screen labelled with the peaks the reply lists, not with `follow`), `follow`, `events`, `peakHold`, `minHeight` (dB) and `relativeHeight` (percent): which peaks count, Settings › Peaks' otherwise |
+| `peaks` | `seconds`, `count`, `above` (dBm: only peaks at or above it), `start` and `stop` (hertz: only peaks from one to the other, the span left as it is, not with `follow`; since 1.6.5), `output`, `scale` and `labelOverflow` (a PNG of the screen labelled with the peaks the reply lists, not with `follow`; `labelOverflow` since 1.8.1), `follow`, `events`, `peakHold`, `minHeight` (dB) and `relativeHeight` (percent): which peaks count, Settings › Peaks' otherwise |
 | `trace` | `sweeps`, `seconds`, `follow`, `trace`, `peaks`, `count`, `peakHold`, `minHeight`, `relativeHeight` |
 | `send` | `lines`, `keepGoing` |
 | `session` | `hold`, `purpose`, `closeAtEnd`, `cwd` |

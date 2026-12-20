@@ -384,7 +384,9 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   Peaks › Allow label overflow (on by default) keeps labels on the picture when off, and Settings › GIFs has its own,
   which `record` and `capture` follow (`GIFOptions.labelsAbove`, `--no-label-overflow`). `LABELS_NO_ROOM` turns the
   room off for a replay or a comparison of layouts, whatever Settings say. A GIF is as tall as the most room the window's labels took in it, two
-  rows at most unless the third spares a label drawn smaller, a screenshot as the room they take then.
+  rows at most unless the third spares a label drawn smaller, a screenshot as the room they take then. A program's
+  picture (`screenshot`, the picture of `peaks`) has the room its own labels want and use (`GIF.stillWithRoom`), never
+  the window's, which may be hidden.
 - **Settings never clear the hold.** Another Peak hold time or Number of peaks keeps what's held (`PeakHold.window`,
   `peakCount`). Only Clear Peaks, another span, another unit or the Peaks choice start it over.
 - **A raised floor isn't held.** As the app connects, and just after the attenuation is set, the session marks its
