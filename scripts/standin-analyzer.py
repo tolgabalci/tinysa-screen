@@ -103,7 +103,8 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
   `attenuate N` sets N dB by hand when it isn't the value in use (so on AUTO at N it does nothing), `attenuate auto`
   turns AUTO on at 30 dB (set_auto_attenuation), and `attenuate` alone answers its usage and the value. On AUTO, after
   a sweep, at most once a second, it moves the attenuation to bring the strongest level at the mixer to -35 dBm when
-  that's more than 5 dB off (0 to 30 dB). --attenuation auto|N is where it starts (0 by hand by default). The levels
+  that's more than 5 dB off (0 to 30 dB). A sweep is drawn as it was measured, and the attenuation set since counts
+  from the next. --attenuation auto|N is where it starts (0 by hand by default). The levels
   `data 2` gives and its screen draws follow it (with --trace, the two peaks above on its band too), as the tinySA takes its attenuation off what it shows: the noise floor
   rises with the attenuation (the tinySA's own noise is after the attenuator), a signal on air keeps its level until
   its level at the mixer (shown, plus --ext-gain, less the attenuation) passes -2 dBm, where it stops (1 dB compressed
@@ -614,6 +615,7 @@ def main() -> None:
     inside = {int(x.split(':')[0]) for x in args.origins.split(',') if x.endswith(':inside')}
     attenuator = {'auto': args.attenuation == 'auto', 'db': 30.0 if args.attenuation == 'auto' else float(args.attenuation),
                   'moved': 0.0}
+    attenuator['measured'] = attenuator['db']  # in the latest whole sweep: its levels are drawn and given as measured
 
     def attenuator_noted(why: str) -> None:
         if not args.attenuator:
@@ -627,7 +629,7 @@ def main() -> None:
         """Levels as shown with the attenuator (--attenuator): from what they'd be at 0 dB attenuation."""
         if not args.attenuator:
             return levels
-        a = attenuator['db']
+        a = attenuator['measured']
         floor = sorted(levels)[len(levels) // 2]
         if band:  # the made-up band with the two peaks every sweep has, at their exact levels
             levels = list(levels)
@@ -651,7 +653,7 @@ def main() -> None:
         when more than 5 dB off."""
         if not args.attenuator or not attenuator['auto'] or time.time() - attenuator['moved'] < 1.0:
             return
-        actual = max(levels) - attenuator['db'] + args.ext_gain
+        actual = max(levels) - attenuator['measured'] + args.ext_gain
         delta = actual - (-35)
         if abs(delta) > 5:
             db = min(max(attenuator['db'] + round(delta), 0.0), 30.0)
@@ -1460,6 +1462,7 @@ def main() -> None:
             whole = state.pop('whole_next', False)
             fresh = state.pop('scandirty', False)
             if args.attenuator:
+                attenuator['measured'] = attenuator['db']
                 attenuator_after_sweep(seen(band.levels(state['sweep'])) if band else
                                        [float(x) for x in data_reply_dbm().split()])
             if scene and not whole:

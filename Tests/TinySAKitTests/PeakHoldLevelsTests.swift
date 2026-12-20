@@ -128,6 +128,90 @@ final class PeakHoldLevelsTests: XCTestCase {
     XCTAssertEqual(state.since, at(5))
   }
 
+  /// A picture taken while the floor may come down (`Snapshot.floorMaySettle`): connecting, or the attenuation just set.
+  private func settling(_ screen: Snapshot) -> Snapshot {
+    var screen = screen
+    screen.floorMaySettle = true
+    return screen
+  }
+
+  /// AUTO attenuation starts at 30 dB: its first sweep's noise, 30 dB up, goes from the hold with the first sweep at
+  /// the floor again, also where the reference level came down meanwhile. A signal clear of that noise keeps its number
+  /// and time, one held since before it stays, and a weak one still there isn't timed again.
+  func testARaisedFloorGoesWithTheFirstSweepBackDown() throws {
+    for lower in [false, true] {
+      let hold = PeakHold(readsLabels: false)
+      hold.window = 60
+      let scale = lower ? top20 : top10
+      // −78 dBm, and a weak signal before the floor rises.
+      let first = settling(screen(floor: lower ? 235 : 211, peaks: [(60, 150)], labels: 1))
+      hold.know(scale, for: first)
+      hold.add(first, at: at(0))
+      hold.add(settling(screen(floor: 139, peaks: [(200, 60), (300, 120)], labels: 1)), at: at(1))
+      let up = try XCTUnwrap(hold.state)
+      XCTAssertEqual(up.rows[350 - 30], 139, "held at the raised floor")
+      let number = try XCTUnwrap(numbers(up)[200])
+      // Down again: 72 rows, and 24 more where the reference level went from +20 to +10 dBm.
+      let shift = lower ? -24 : 0
+      let down = settling(screen(floor: 211, peaks: [(300, 120 + shift)], labels: lower ? 2 : 1))
+      hold.know(top10, for: down)
+      hold.add(down, at: at(2))
+      let state = try XCTUnwrap(hold.state)
+      XCTAssertEqual(state.rows[350 - 30], 211, "the line down with the sweep")
+      XCTAssertEqual(state.rows[200 - 30], 60 + shift, "a signal clear of the noise stays")
+      XCTAssertEqual(state.rows[60 - 30], 150 + shift, "one held since before the floor rose, too")
+      let peak = try XCTUnwrap(state.peaks.first { $0.column == 200 })
+      XCTAssertEqual(peak.number, number)
+      XCTAssertEqual(peak.time, at(1))
+      XCTAssertEqual(state.times[300 - 30], at(1), "within the noise's reach, still there: not timed again")
+    }
+  }
+
+  /// Only as the floor may come down with the attenuation: at any other time a floor that falls is a signal gone (a
+  /// wideband one, over most of the span), and it's held as any other. And a floor that comes down a little, as one
+  /// does from sweep to sweep, lets go of nothing.
+  func testAFloorThatFallsOtherwiseIsHeld() throws {
+    let hold = PeakHold(readsLabels: false)
+    hold.add(screen(floor: 139, peaks: [], labels: 1), at: at(0))
+    hold.add(screen(floor: 211, peaks: [], labels: 1), at: at(1))
+    XCTAssertEqual(hold.state?.rows[100], 139, "no attenuation set")
+    let little = PeakHold(readsLabels: false)
+    little.add(settling(screen(floor: 200, peaks: [], labels: 1)), at: at(0))
+    little.add(settling(screen(floor: 211, peaks: [], labels: 1)), at: at(1))
+    XCTAssertEqual(little.state?.rows[100], 200, "4.6 dB")
+  }
+
+  /// A hopping reader fills the held line over the whole band while each sweep's own floor stays down: nothing of it
+  /// goes, however recently the app connected.
+  func testAHoppingReadersHeldLineStays() throws {
+    let hold = PeakHold(readsLabels: false)
+    for k in 0..<15 {
+      let peaks = (0..<30).map { (column: 30 + 30 * k + $0, row: 60) }
+      hold.add(settling(screen(floor: 211, peaks: peaks, labels: 1)), at: at(Double(k)))
+    }
+    XCTAssertEqual(hold.state?.rows.compactMap { $0 }.filter { $0 == 60 }.count, 450)
+  }
+
+  /// A recording begun while the floor is raised starts from the window's hold, and lets go of it as the window does.
+  /// Its frames keep the mark, in memory and in a file, so a GIF or the editor's preview does too.
+  func testARecordingBegunOnARaisedFloorLetsGoOfIt() throws {
+    let window = PeakHold(readsLabels: false)
+    window.window = 60
+    window.add(settling(screen(floor: 139, peaks: [(200, 60)], labels: 1)), at: at(0))
+    let recording = PeakHold(readsLabels: false)
+    recording.window = 60
+    recording.seed(try XCTUnwrap(window.state), at: at(0.5))
+    let down = RecordedFrame(settling(screen(floor: 211, peaks: [], labels: 1)), at: at(1))
+    let file = try XCTUnwrap(SpillFile())
+    for frame in [down, down.spilled(to: file)] {
+      recording.add(try XCTUnwrap(frame.snapshot()), at: at(1))
+      let state = try XCTUnwrap(recording.state)
+      XCTAssertEqual(state.rows[350 - 30], 211)
+      XCTAssertEqual(state.rows[200 - 30], 60)
+      recording.seed(try XCTUnwrap(window.state), at: at(0.5))
+    }
+  }
+
   /// The waterfall's size changed (the grid's rows elsewhere, the columns the same): with both layouts' labels read,
   /// what's held moves to where its levels are; to a layout not read yet, the hold starts over.
   func testTheWaterfallsSizeMovesWhatsHeld() throws {

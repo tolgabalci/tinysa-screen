@@ -534,6 +534,12 @@ final class ControlTests: XCTestCase {
     for other in ["sweep", "frequencies", "data 2", "sweeptime 0.1", "marker 1 off", "status"] {
       XCTAssertFalse(AnalyzerConsole.setsSpan(other), other)
     }
+    for set in ["attenuate auto", "attenuate 0", "ATTENUATE 10"] {
+      XCTAssertTrue(AnalyzerConsole.setsAttenuation(set), set)
+    }
+    for other in ["attenuate", "trace reflevel auto", "sweep 1 2"] {
+      XCTAssertFalse(AnalyzerConsole.setsAttenuation(other), other)
+    }
     // A menu's button, another mode, a keypad's value or a preset may change the span or its points: read back too,
     // so `status` doesn't keep the span from before (a tinySA Ultra+ on v1.4-345 swept 0–900 MHz after `mode input`
     // and 25 points after `menu 6 6 1`, with the 902–928 MHz span and 450 points still said). PAUSE turns over.

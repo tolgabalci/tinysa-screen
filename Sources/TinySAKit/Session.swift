@@ -1096,6 +1096,7 @@ public final class Session {
         connected = facts
         lastSpan = nil
       }
+      floorMoves(for: Self.floorSettlesAfterConnecting)
       analyzerPaused = false
       streamWorks = nil  // this connection's firmware: the live screen looked for afresh
       streamOff = false
@@ -1775,6 +1776,10 @@ public final class Session {
     // 10 dB high on a tinySA Ultra+: the frame is marked, and what reads levels from pictures passes it over. Shown and
     // recorded as any other.
     var snapshot = screen.snapshot()
+    if floorSettles.pictures > 0 || Date() < floorSettles.until {
+      snapshot.floorMaySettle = true
+      if drawing != nil || mode != .stream { floorSettles.pictures -= 1 }  // a sweep drawn whole
+    }
     if let until = copyStaleUntil {
       if Date() < until {
         snapshot.levelsMayBeStale = true
@@ -1808,6 +1813,18 @@ public final class Session {
   /// (`resumeStream`), and cleared as a whole capture lands on the copy (`copyStaleLongest` at most).
   private var copyStaleUntil: Date?
   static let copyStaleLongest: TimeInterval = 20
+
+  /// The noise floor may come down soon (`Snapshot.floorMaySettle`): for `seconds`, and for the next few sweeps however
+  /// long they take.
+  private func floorMoves(for seconds: TimeInterval) {
+    floorSettles = (max(floorSettles.until, Date().addingTimeInterval(seconds)), Self.floorSettlesPictures)
+  }
+  private var floorSettles: (until: Date, pictures: Int) = (.distantPast, 0)
+  /// AUTO's 30 dB may be from before this connection (the app put AUTO back on as it last quit), and the attenuation
+  /// hold takes AUTO over once the set-up is read, some 6 s after connecting on an idle Mac.
+  static let floorSettlesAfterConnecting: TimeInterval = 30
+  static let floorSettlesAfterSetting: TimeInterval = 15
+  static let floorSettlesPictures = 4
 
   #if DEBUG
     /// Frames stored and handed out on the thread reading the analyzer, as before the frames queue
@@ -3251,6 +3268,7 @@ public final class Session {
     guard let port else { throw Failure.noAnswer }
     pending.removeAll()
     lastCommandAt = Date()
+    if AnalyzerConsole.setsAttenuation(line) { floorMoves(for: Self.floorSettlesAfterSetting) }
     try port.write(line + "\r")
     let end = try readUntil(Self.prompt, timeout: timeout, gaveUp: true)
     // A sweep-thread command breaks off the sweep under way, and the analyzer sweeps afresh once it's done.

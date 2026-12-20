@@ -13,7 +13,8 @@ final class InputStandInTests: XCTestCase {
     let state: URL
     let log: URL
     let process = Process()
-    let session = Session()
+    private(set) var session = Session()
+    private let port: String
 
     init(_ arguments: [String]) throws {
       let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -26,7 +27,8 @@ final class InputStandInTests: XCTestCase {
       process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
       process.arguments =
         ["-I", repo.appendingPathComponent("scripts/standin-analyzer.py").path, portFile, log.path, "--trace", "quiet",
-         "--rate", "600000", "--measure", "0.3", "--attenuator", state.path] + arguments
+         "--rate", "600000", "--attenuator", state.path] + (arguments.contains("--measure") ? [] : ["--measure", "0.3"])
+        + arguments
       process.standardOutput = FileHandle.nullDevice
       try process.run()
       var path: String?
@@ -38,12 +40,26 @@ final class InputStandInTests: XCTestCase {
           Thread.sleep(forTimeInterval: 0.05)
         }
       }
-      guard let port = path else { throw XCTSkip("the stand-in didn't start") }
-      session.devices = { [Device(path: port, product: "tinySA4", serialNumber: "stand-in")] }
+      guard let path else { throw XCTSkip("the stand-in didn't start") }
+      port = path
+      connect()
+    }
+
+    private func connect(_ prepare: (Session) -> Void = { _ in }) {
+      session.devices = { [port] in [Device(path: port, product: "tinySA4", serialNumber: "stand-in")] }
       session.portUsers = { _ in [] }
+      prepare(session)
       session.start()
       let connected = Date() + 15
       while !session.status.controllable, Date() < connected { Thread.sleep(forTimeInterval: 0.05) }
+    }
+
+    /// The app quit and opened again: the session stopped (its `beforeLetGo` sent), and another on the same analyzer,
+    /// which went on sweeping meanwhile. `prepare` sets the new one up before it connects.
+    func reopen(_ prepare: (Session) -> Void) {
+      session.stop()
+      session = Session()
+      connect(prepare)
     }
 
     func stop() {
@@ -135,6 +151,125 @@ final class InputStandInTests: XCTestCase {
     XCTAssertEqual(
       auto.attenuations().filter { $0 != "auto" }.suffix(4),
       ["attenuate \(a + 1)", "attenuate \(a)", "attenuate \(a + 10)", "attenuate auto"])
+  }
+
+  /// What a hold had at each picture: the live sweep's floor and the held line's (the middle of their rows).
+  private final class Seen: @unchecked Sendable {
+    struct Picture {
+      var time: Date
+      var live: Int
+      var held: Int
+      var peaks: [PeakHold.Peak]
+    }
+    private let lock = NSLock()
+    private var pictures: [Picture] = []
+    var all: [Picture] { lock.withLock { pictures } }
+
+    func add(_ state: PeakHold.State?, at time: Date) {
+      guard let state, let live = state.liveFloor else { return }
+      let held = state.rows.compactMap { $0 }.sorted()
+      guard !held.isEmpty else { return }
+      lock.withLock {
+        pictures.append(Picture(time: time, live: live, held: held[held.count / 2], peaks: state.peaks))
+      }
+    }
+  }
+
+  /// AUTO turned on starts at 30 dB (firmware `set_auto_attenuation`), so its first sweep has the noise 30 dB up. The
+  /// app puts AUTO back on as it quits, and opened again right after, it took that sweep for its first levels: the held
+  /// line stood 30 dB over the floor for the whole Peak hold time (on a tinySA Ultra+ with v1.4-345).
+  /// The same on the first launch after 1.7.1, which left 0 dB set by hand: the check at launch turns AUTO on. The
+  /// held line is back at the floor with the first sweep that is, in the window, in a recording begun while it was up,
+  /// and in the frames played again, and a signal held meanwhile keeps its label and its time.
+  func testOpenedAgainNoRaisedFloorIsHeld() throws {
+    try onlyOnDemand("input")
+    for launch in ["again", "after 1.7.1"] {
+      // Behind a 20 dB pad: nothing strong enough to keep AUTO up. Sweeps of 2 s, so however long a busy Mac takes to
+      // open it again, the sweep at 30 dB is still to come or on its screen.
+      let standIn = try StandIn(
+        ["--attenuation", launch == "again" ? "auto" : "0", "--ext-gain", "-20", "--measure", "2"])
+      defer { standIn.stop() }
+      XCTAssertTrue(standIn.session.status.controllable)
+      func held(by session: Session) -> AttenuationHold {
+        let hold = AttenuationHold()
+        hold.holdSeconds = { 30 }
+        hold.mayAct = { true }
+        hold.send = { commands in _ = session.send(commands, timeout: 10) }
+        return hold
+      }
+      func sweeps(_ hold: AttenuationHold, for seconds: TimeInterval, until done: () -> Bool) -> Bool {
+        let end = Date() + seconds
+        while Date() < end {
+          if let sweep = standIn.sweep(externalGain: -20) { hold.seen(sweep) }
+          if done() { return true }
+        }
+        return false
+      }
+      if launch == "again" {
+        let before = held(by: standIn.session)
+        XCTAssertTrue(sweeps(before, for: 40) { before.held == 0 && standIn.setting()?.auto == false }, "0 dB held")
+        standIn.session.beforeLetGo = { send in before.lettingGo(send) }
+      }
+
+      let window = PeakHold(readsLabels: false)
+      let (windowSeen, recordingSeen) = (Seen(), Seen())
+      let recording = PeakHold(readsLabels: false)
+      let seeded = LockedValue(false)
+      // When a picture with the raised floor came, off its own pixels: the hold reads some of them only with the next
+      // (`Snapshot.levelsMayBeStale`). −48 dBm is row 139 and −78 dBm row 211, at 10 dB a division of 24 rows.
+      let raised = LockedValue<[Date]>([])
+      standIn.reopen { session in
+        session.recorder.keepRecent = 60
+        _ = session.onFrame { snapshot, time in
+          if let rows = Graph.find(on: snapshot)?.traceRows(on: snapshot).compactMap({ $0 }).sorted(), !rows.isEmpty,
+            rows[rows.count / 2] < 160
+          {
+            raised.value.append(time)
+          }
+          window.add(snapshot, at: time)
+          // One marked as maybe stale is read with the next that isn't.
+          let read = !snapshot.levelsMayBeStale
+          if read { windowSeen.add(window.state, at: time) }
+          session.recorder.notePeaks(window.state, at: time)
+          // A recording begun with the first raised sweep held, its hold from the window's.
+          if seeded.value {
+            recording.add(snapshot, at: time)
+            if read { recordingSeen.add(recording.state, at: time) }
+          } else if let state = window.state, let floor = state.liveFloor, floor < 160 {
+            recording.seed(state, at: time)
+            seeded.value = true
+          }
+        }
+      }
+      XCTAssertTrue(standIn.session.status.controllable, "opened again")
+      if launch != "again" {
+        guard case .success = standIn.session.send(["attenuate auto"], timeout: 10) else { return XCTFail("AUTO on") }
+      }
+      let hold = held(by: standIn.session)
+      XCTAssertTrue(sweeps(hold, for: 40) { hold.held == 0 && standIn.setting()?.auto == false }, "\(launch): taken over")
+      let settled = Date()
+      _ = sweeps(hold, for: 40) { windowSeen.all.filter { $0.time > settled }.count >= 3 }
+
+      let last = try XCTUnwrap(raised.value.last, "\(launch): a raised sweep came, or this tests nothing")
+      let clip = try XCTUnwrap(standIn.session.recorder.recent())
+      let replayed = Seen()
+      for moment in clip.peaksReplayed(window: nil, fresh: true, count: 10).peaks {
+        replayed.add(moment.state, at: moment.time)
+      }
+      for (name, seen) in [("window", windowSeen.all), ("recording", recordingSeen.all), ("replay", replayed.all)] {
+        let after = seen.filter { $0.time > last }
+        // After 1.7.1 the raised sweeps may all be read at once with the next: no hold was raised to begin one from.
+        if name != "recording" || seeded.value { XCTAssertFalse(after.isEmpty, "\(launch), \(name): nothing after it") }
+        XCTAssertEqual(
+          after.filter { $0.live - $0.held > 14 }.count, 0,
+          "\(launch), \(name): of \(after.count) pictures at the floor again, the held line 6 dB or more over it")
+      }
+      // The signal at −20 dBm, there from the first sweep to the last: one label all along.
+      let marks = windowSeen.all.compactMap { picture in picture.peaks.first { abs($0.column - 130) < 4 } }
+      XCTAssertGreaterThan(marks.count, 3, "\(launch): the signal at point 100")
+      XCTAssertEqual(Set(marks.map(\.number)).count, 1, "\(launch): its number")
+      XCTAssertEqual(Set(marks.map(\.time)).count, 1, "\(launch): its time")
+    }
   }
 
   /// The attenuation hold on the stand-in: AUTO taken over by hand at what the signals need, raised within a few sweeps

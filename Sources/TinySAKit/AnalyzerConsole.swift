@@ -64,6 +64,14 @@ public enum AnalyzerConsole {
     return words.count == 3 && words[0] == "trace" && words[1] == "reflevel"
   }
 
+  /// Whether a command sets the attenuation (`attenuate` with a level or `auto`), which the noise floor moves with: the
+  /// tinySA takes its attenuation off what it shows, its own noise too. AUTO starts at 30 dB (firmware v1.4-345's
+  /// `set_auto_attenuation`) and comes down after a sweep.
+  public static func setsAttenuation(_ line: String) -> Bool {
+    let words = line.lowercased().split(separator: " ")
+    return words.count > 1 && words[0] == "attenuate"
+  }
+
   /// Whether a command sets the span (`sweep` with frequencies, `span`, `center`, `start`, `stop`, `points`, `scan`):
   /// after it the span is what the analyzer made of it, read back with `sweep`.
   public static func setsSpan(_ line: String) -> Bool {

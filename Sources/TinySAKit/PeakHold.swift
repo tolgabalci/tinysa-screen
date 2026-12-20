@@ -639,6 +639,8 @@ public final class PeakHold: @unchecked Sendable {
       numbered = state.peaks
       ruleNumbers = Set(state.peaks.map(\.number))
       hand = state.peaks.filter(\.byHand).map { Top(column: $0.column, row: $0.row) }
+      // Its last sweep's floor: up with the attenuation as a recording begins, it comes down in the recording.
+      if let row = state.liveFloor { floorSeen = Floor(row: row, from: state.since, through: state.sweep ?? now ?? .distantFuture) }
       current = state
     }
   }
@@ -749,8 +751,63 @@ public final class PeakHold: @unchecked Sendable {
     lock.locked { lastUnmarked = screen }
   }
 
+  /// The live trace's own floor (the middle of a sweep's rows) as high as it has lately stood: its row under
+  /// `rowsScale`, and the first and the last sweep it stood there.
+  private struct Floor {
+    var row: Int
+    var from: Date
+    var through: Date
+  }
+  private var floorSeen: Floor?
+  /// How far a sweep's floor comes down to be another attenuation's: AUTO moves it by more than 5 dB at a time, and a
+  /// floor's own middle stays within 2 dB from sweep to sweep.
+  static let floorStep = 6.0
+  /// How far over its floor a sweep's noise reaches, with room: 9.9 dB at most in 281 sweeps of noise alone on a tinySA
+  /// Ultra+. What stands higher is a signal's, its level the same at any attenuation.
+  static let floorNoise = 15.0
+
+  /// A sweep's floor, `row`: where it's down with the attenuation (`mayHaveMoved`, `Snapshot.floorMaySettle`), the
+  /// noise held at the floor before goes, so the line is down with it. AUTO attenuation's first sweep has the noise
+  /// 30 dB up, and opened again right after quitting, the app held that sweep's as its line for the whole Peak hold
+  /// time (on a tinySA Ultra+ with v1.4-345). Signals stay, with their numbers and times: what
+  /// stands clear of that noise, what came in before it, and what `rows`, this sweep's, still reach. Under the lock.
+  private func floorCame(_ row: Int, rows: [Int?], mayHaveMoved: Bool, at time: Date, graph: Graph) -> String? {
+    let division = graph.gridRows.count > 1 ? Double(graph.gridRows[1] - graph.gridRows[0]) : 10
+    let perDecibel = rowsScale.flatMap { $0.perRow != 0 ? 1 / abs($0.perRow) : nil } ?? division / 10
+    let step = Int((Self.floorStep * perDecibel).rounded())
+    guard var seen = floorSeen else {
+      floorSeen = Floor(row: row, from: time, through: time)
+      return nil
+    }
+    let down = row - seen.row
+    guard down >= step, mayHaveMoved else {
+      if down <= -step || down >= step { seen.from = time }  // another floor, up, or down with no attenuation set
+      seen.row = mayHaveMoved && down < step ? min(seen.row, row) : row
+      seen.through = time
+      floorSeen = seen
+      return nil
+    }
+    let highest = seen.row - Int((Self.floorNoise * perDecibel).rounded())
+    var columns = Set<Int>()
+    for b in buckets.indices where buckets[b].rows.count == rows.count {
+      for i in rows.indices {
+        guard let held = buckets[b].rows[i], held > highest, let came = buckets[b].times[i], came >= seen.from,
+          came <= seen.through, rows[i].map({ $0 - held >= step }) ?? true
+        else { continue }
+        buckets[b].rows[i] = nil
+        buckets[b].times[i] = nil
+        if i < reached.count { reached[i] = nil }
+        columns.insert(i)
+      }
+    }
+    floorSeen = Floor(row: row, from: time, through: time)
+    guard !columns.isEmpty else { return nil }
+    return "The floor came down \(Int((Double(down) / perDecibel).rounded())) dB with the attenuation: the noise held at it let go, \(columns.count) of \(rows.count) columns"
+  }
+
   /// Nothing held; the labels read again from the next frame (their fingerprint forgotten, the spans read kept).
   private func startOver() {
+    floorSeen = nil
     staleWaiting.removeAll()
     buckets.removeAll()
     apart.removeAll()
@@ -798,6 +855,7 @@ public final class PeakHold: @unchecked Sendable {
         "Another span, \(Self.span(scale)) (was \(Self.span(rowsScale))): starting over"
           + (apartSince.map { ", from \(Self.clock($0))" } ?? ""))
       buckets = apart
+      floorSeen = nil
       heldSince = apartSince ?? time
       numbered.removeAll()  // another span's peaks aren't the ones before
       hand.removeAll()
@@ -808,6 +866,10 @@ public final class PeakHold: @unchecked Sendable {
         + "\(Self.span(scale)) as before")
     let from = rowsGraph ?? graph
     buckets = buckets.map { Self.move($0, from: rowsScale, to: scale, on: graph, from: from) } + apart
+    if var seen = floorSeen {
+      seen.row = Self.moved(seen.row, from: rowsScale, to: scale, on: graph)
+      floorSeen = seen
+    }
     hand = hand.map { top in
       // Measured again at its next look, in the new scale's rows.
       Top(column: top.column, row: Self.moved(top.row, from: rowsScale, to: scale, on: graph), placed: top.placed)
@@ -1161,6 +1223,13 @@ public final class PeakHold: @unchecked Sendable {
       lastSweep = time
       latestRows = rows
       let second = Int(time.timeIntervalSinceReferenceDate.rounded(.down))
+      let live = rows.compactMap { $0 }.sorted()
+      let liveFloor = live.isEmpty ? nil : live[live.count / 2]
+      if apartSince == nil, let liveFloor,
+        let said = floorCame(liveFloor, rows: rows, mayHaveMoved: screen.floorMaySettle, at: time, graph: graph)
+      {
+        note(said)
+      }
       if apartSince == nil {
         Self.add(rows, at: time, window: holdWindow, to: &buckets)
         if holdWindow == nil, let held = buckets.last, held.rows.count == rows.count {
@@ -1216,8 +1285,7 @@ public final class PeakHold: @unchecked Sendable {
         }
       }
       state.minimumRows = Self.minimumRows(labelRule, in: state)
-      let live = rows.compactMap { $0 }.sorted()
-      state.liveFloor = live.isEmpty ? nil : live[live.count / 2]
+      state.liveFloor = liveFloor
       current = state
       return state
     }

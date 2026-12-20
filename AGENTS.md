@@ -205,6 +205,8 @@ version string (after `-g`). The repository's default branch is far older than t
 - With attenuation on AUTO at 0 dB, `attenuate 0` does nothing. `attenuate 1` and then `attenuate 0` sets 0 dB by hand.
   A reset or a change of mode turns AUTO on again. The panel's Atten value is green when set by hand, white on AUTO at
   0 dB and red on AUTO above it.
+- `attenuate auto` starts AUTO at 30 dB (`set_auto_attenuation`), and only a whole sweep brings it down, so one sweep or
+  more has the noise up to 30 dB high. The app sends it as it quits.
 - On AUTO, the reference level goes up a division when a peak comes within half a division of the top and back down when
   the peaks are a division and a half under it (5 and 15 dB at 10 dB a division), with no hold. The app's Ref level hold
   (Settings › Recommended Setup) keeps the raised level.
@@ -381,6 +383,12 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   rows at most unless the third spares a label drawn smaller, a screenshot as the room they take then.
 - **Settings never clear the hold.** Another Peak hold time or Number of peaks keeps what's held (`PeakHold.window`,
   `peakCount`). Only Clear Peaks, another span, another unit or the Peaks choice start it over.
+- **A raised floor isn't held.** As the app connects, and just after the attenuation is set, the session marks its
+  pictures (`Snapshot.floorMaySettle`, kept in recorded frames). Where a sweep's own floor comes down meanwhile, the
+  hold lets go of the noise held at the floor before (`PeakHold.floorCame`) and keeps the signals, with their numbers
+  and times. Without it, the app opened again right after quitting held AUTO's 30 dB sweep as its line. At any other
+  time a floor that falls is a wideband signal gone, and is held. `scripts/scenarios.sh input` opens the app again on
+  the stand-in.
 - **A GIF lets go when the window did.** A level is let go a hold time after it was last reached. A hold begun
   from another's state, as a GIF's is from the window's (`PeakHold.seed`), goes by when the state says each level
   was last reached (`State.lastReached`, left out of `==`; the recorder's note of an unchanged state keeps the
