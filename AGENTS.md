@@ -163,9 +163,10 @@ put a window on the screen and never open a USB port. A feature or a bug is chec
 - Take each one from a real moment with peaks on the screen, at the window's own size (scale 1), in Liquid Glass (Dark)
   with Theme Color Orange unless the picture is of another theme or colour. Glass can only be pictured on the screen, so
   the window's pictures are screen captures. The editor's GIFs and Custom Span come from the showcase.
-- The hero is a GIF of a real recording, `tinysa-screen record` at `--speed 20` with the peaks labeled, under the
-  window's toolbar. Labels may take room above the analyzer's picture, so a GIF can be taller than 960 × 640. Keep a
-  GIF's time strip true. Record or capture the stretch you show instead of cutting it from a longer GIF.
+- The hero is a GIF of a real recording, `tinysa-screen record` at `--speed 10` with the peaks labeled, under the
+  window's toolbar. It shows a few signals that come and go with empty grid between them, not a crowded band. Labels may
+  take room above the analyzer's picture, so a GIF can be taller than 960 × 640. Keep a GIF's time strip true. Record
+  or capture the stretch you show instead of cutting it from a longer GIF.
 - Before committing a GIF, make it smaller without changing it with `gifsicle -O3 --batch <file>`
   (`brew install gifsicle`), which only packs each frame better. Check that every frame still decodes the same, for
   example by comparing `ffmpeg -i <file> -f framemd5 -` before and after. Don't drop frames or use lossy settings. The
