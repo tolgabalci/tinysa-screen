@@ -123,6 +123,35 @@ final class CopyShortcutsTests: XCTestCase {
     XCTAssertEqual(image.size, NSSize(width: 960, height: CGFloat(frame.height)), "the frame, pixel for pixel")
     XCTAssertEqual(RecordingEditor.frameCopied, "Frame copied.")
   }
+
+  /// The picture and Copy Frame have the GIF's height: the room above the screen the window's labels took till the GIF
+  /// made in the background says what its own use, and never more than the window's took in the part kept.
+  func testThePictureHasTheRoomTheGIFsLabelsUse() throws {
+    var clip = try self.model().clip
+    clip.labelPlaces = [
+      LabelPlaces(time: start, since: nil, graph: nil, boxes: [1: CGRect(x: 80, y: -50, width: 40, height: 24)], columns: [1: 100])
+    ]
+    let hold = PeakHold()
+    hold.add(
+      try XCTUnwrap(clip.frame(at: start)?.snapshot()), at: start,
+      labels: GraphScale(level0: -10, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000))
+    let places = clip.labelPlaces
+    clip = clip.with(peaks: [PeakMoment(time: start, state: hold.state)])
+    clip.labelPlaces = places
+    let model = TrimModel(clip: clip, began: start, trim: Trim(clip, began: start, leadIn: 0))
+    var options = GIFOptions(scale: 2, showsDate: false, showsTime: false, peaks: PeakLook(readouts: .labels))
+    func height() throws -> Int { try XCTUnwrap(RecordingEditor.frame(model, options: options, fresh: false)).height }
+    XCTAssertEqual(model.labelRoom(options), 50, "not made yet: the window's")
+    XCTAssertEqual(try height(), 640 + 100)
+    model.gifRoom = 20
+    XCTAssertEqual(model.labelRoomAtMost(options), 50, "laid out with as much as the GIF's")
+    XCTAssertEqual(try height(), 640 + 40)
+    model.gifRoom = 70
+    XCTAssertEqual(model.labelRoom(options), 50, "another part's: never more than the window's took in this one")
+    model.gifRoom = 20
+    options.labelsAbove = false
+    XCTAssertEqual(try height(), 640, "Allow label overflow off")
+  }
 }
 
 /// Where "Saving before quitting" shows when it can't be a sheet (the app hidden, the window closing): over the main

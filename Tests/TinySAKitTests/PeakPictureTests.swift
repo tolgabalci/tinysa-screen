@@ -1058,10 +1058,10 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertLessThan(took, shared ? 1.0 : 0.25)
   }
 
-  /// A GIF is as tall as the most room above the picture the window's labels took in the part it covers, black there,
-  /// its labels laid out with that room (`LabelRoom`); none taken, the picture's own height. A screenshot's room is
-  /// the window's at that moment.
-  func testAGIFIsAsTallAsTheRoomTheWindowsLabelsTook() throws {
+  /// A GIF's labels are laid out with the most room above the picture the window's labels took in the part it covers
+  /// (`LabelRoom`), and the GIF is as tall as the most of it they use, black there; none taken, the picture's own height.
+  /// Made in memory or written to a file, the same GIF. A screenshot's room is the window's at that moment.
+  func testAGIFIsAsTallAsTheRoomItsLabelsUse() throws {
     // Peaks near the top: room above them is what the labels want.
     let state = try held([(screen(peaks: [(100, 6), (300, 8), (420, 5)]), 0)])
     let recorder = FrameRecorder()
@@ -1080,8 +1080,37 @@ final class PeakPictureTests: XCTestCase {
     ]
     XCTAssertEqual(clip.labelRoom(), 25)
     let roomy = try XCTUnwrap(GIF.make(clip, options: options))
-    XCTAssertEqual(roomy.height - plain.height, 50, "25 of the screen's pixels at twice its size")
+    let used = roomy.height - plain.height
+    XCTAssertGreaterThan(used, 0)
+    XCTAssertLessThanOrEqual(used, 50, "25 of the screen's pixels at twice its size")
+    XCTAssertEqual(roomy.labelRoom * 2, used)
     XCTAssertEqual(roomy.width, plain.width)
+    let source = try XCTUnwrap(CGImageSourceCreateWithData(roomy.data as CFData, nil))
+    let pictures = (0..<CGImageSourceGetCount(source)).compactMap {
+      CGImageSourceCreateImageAtIndex(source, $0, nil).flatMap { Snapshot($0) }
+    }
+    XCTAssertEqual(pictures.count, roomy.images)
+    XCTAssertTrue(
+      pictures.contains { $0.pixels.prefix(2 * $0.width).contains { $0 != PeakPicture.black } },
+      "a label at the top in one of them")
+    // With the window's label higher than any of the GIF's goes, every picture is the same: the room it left unused
+    // isn't there.
+    var higher = clip
+    higher.labelPlaces = [
+      LabelPlaces(
+        time: start, since: state.since, graph: state.graph,
+        boxes: [99: CGRect(x: 80, y: -55, width: 40, height: 24)], columns: [99: 100])
+    ]
+    XCTAssertEqual(higher.labelRoom(), 55)
+    let trimmed = try XCTUnwrap(GIF.make(higher, options: options))
+    XCTAssertLessThan(trimmed.height - plain.height, 110)
+    // Written as it's made, its images moved up in the file: the same bytes.
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("room-\(UUID().uuidString).gif")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let written = try XCTUnwrap(try GIF.write(higher, options: options, to: file))
+    XCTAssertEqual(try Data(contentsOf: file), trimmed.data)
+    XCTAssertEqual(written.height, trimmed.height)
+    XCTAssertEqual(written.bytes, trimmed.data.count)
     // The same in a still, as a screenshot or the editor's preview draws it, with labels in the room above.
     let still = GIF.still(
       screen(peaks: [(100, 6), (300, 8), (420, 5)]), caption: Caption(clock: start), options: options, peaks: state,
@@ -1165,7 +1194,7 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertEqual(clip.labelRoom(), 85)
     let gif = try XCTUnwrap(GIF.make(clip, options: options))
     let two = (LabelRoom.steps - 1) * Int(LabelRoom.step)
-    XCTAssertEqual(gif.height - plain.height, 2 * two, "two rows at twice the screen's size, not the 85 pixels taken")
+    XCTAssertLessThanOrEqual(gif.height - plain.height, 2 * two, "two rows at twice the screen's size, not the 85 taken")
   }
 
   /// The third row is kept only where it spares a label that two rows draw smaller, never where three rows leave it

@@ -340,8 +340,8 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
      where that's far, on the line or in a crowd, the window makes more room: the smallest of three fixed steps that
      spares the most, and only one whose room a label uses. The picture slides down first, then shrinks to fit as a
      window resize does, and the third step, where it shrinks the picture, is only for a label that would be drawn
-     smaller. The room goes back in one move once it's gone unused for a minute. A GIF is as tall as the most room used
-     in it.
+     smaller. The room goes back in one move once it's gone unused for a minute. A GIF is as tall as the most room its
+     own labels use in it.
   6. Only then smaller, and never less than the 3-digit frequency.
 
   Labels stay put while their spot stays clean, unless they can come nearer or grow whole, and a label is kept from
@@ -383,8 +383,11 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   where it spares a label that two rows would draw smaller (`GIF.render`). Settings ›
   Peaks › Allow label overflow (on by default) keeps labels on the picture when off, and Settings › GIFs has its own,
   which `record` and `capture` follow (`GIFOptions.labelsAbove`, `--no-label-overflow`). `LABELS_NO_ROOM` turns the
-  room off for a replay or a comparison of layouts, whatever Settings say. A GIF is as tall as the most room the window's labels took in it, two
-  rows at most unless the third spares a label drawn smaller, a screenshot as the room they take then. A program's
+  room off for a replay or a comparison of layouts, whatever Settings say. A GIF's labels are laid out with the most room the window's
+  labels took in it, two rows at most unless the third spares a label drawn smaller, and the GIF is as tall as the most
+  of it they use in any picture, the same from the first to the last (`GIF.Rendered.unused`). The editor's preview and
+  copied frame are laid out and cut the same way (`TrimModel.labelRoom`). `scripts/scenarios.sh gif-room` checks both on
+  raw captures. A screenshot is as tall as the room the window's labels take then. A program's
   picture (`screenshot`, the picture of `peaks`) has the room its own labels want and use (`GIF.stillWithRoom`), never
   the window's, which may be hidden.
 - **Settings never clear the hold.** Another Peak hold time or Number of peaks keeps what's held (`PeakHold.window`,

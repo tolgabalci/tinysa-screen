@@ -124,7 +124,9 @@ struct RecordingEditor: View {
     )
     .background(KeyCatcher(model: model))
     .task(id: estimateKey) {
-      estimate.update(model.clip, trim: model.trim, options: options, hold: model.hold)
+      estimate.update(model.clip, trim: model.trim, options: options, hold: model.hold, size: estimateKey.size) {
+        model.gifRoom = $0
+      }
     }
     .task(id: holdKey) { model.makeHeldPeaks(wanted: options.peaks != nil) }
     .onDisappear {
@@ -237,8 +239,7 @@ struct RecordingEditor: View {
   /// click plays or pauses.
   private var preview: some View {
     GeometryReader { area in
-      // The room the window's labels took above the picture in the part kept, as the GIF has it (`Clip.labelRoom`).
-      let room = options.labelRoom(model.clip.labelRoom(from: model.trim.start, to: model.trim.end))
+      let room = model.labelRoom(options)
       let rows = screen.height + room + captionRows
       let fit = min(area.size.width / CGFloat(screen.width), area.size.height / CGFloat(rows))
       let shown = Self.crisp(fit, displayScale: displayScale)
@@ -253,7 +254,8 @@ struct RecordingEditor: View {
       let image = stills.image(
         of: model.clip.frame(at: moment), caption: caption, options: still,
         peaks: still.peaks == nil ? nil : (model.heldPeaks ?? (freshWanted ? nil : model.clip))?.peaks(at: moment),
-        playing: model.isPlaying, dragging: model.isDragging, window: model.clip.labels(at: moment), above: room)
+        playing: model.isPlaying, dragging: model.isDragging, window: model.clip.labels(at: moment),
+        above: model.labelRoomAtMost(options), room: room)
       let width = CGFloat(screen.width) * shown
       let height = CGFloat(rows) * shown
       // On whole display pixels, so a picture shown at its own pixels isn't blurred by half a pixel.
@@ -748,9 +750,9 @@ struct RecordingEditor: View {
       at: moment, from: model.trim.start, to: model.trim.end, window: max(1, options.stepOfRecording),
       ended: model.pausing && options.pauseAtEnd > 1 || model.playedThrough && model.playhead >= model.trim.end)
     let peaks = options.peaks == nil ? nil : (model.heldPeaks ?? (fresh ? nil : model.clip))?.peaks(at: moment)
-    let above = options.labelRoom(model.clip.labelRoom(from: model.trim.start, to: model.trim.end))
+    let (above, shown) = (model.labelRoomAtMost(options), model.labelRoom(options))
     return model.clip.frame(at: moment)?.snapshot().map {
-      GIF.still($0, caption: caption, options: options, peaks: peaks, above: above)
+      GIF.still($0, caption: caption, options: options, peaks: peaks, above: above, shown: shown)
     }
   }
 
@@ -783,15 +785,25 @@ struct RecordingEditor: View {
     done(.save)
   }
 
-  private var estimateKey: SizeKey {
-    SizeKey(start: model.trim.start, end: model.trim.end, options: options, hold: model.hold)
+  private var estimateKey: EstimateKey {
+    EstimateKey(
+      size: SizeKey(start: model.trim.start, end: model.trim.end, options: options, hold: model.hold),
+      hold: model.hold, labelsAbove: options.labelsAbove)
+  }
+
+  /// What the GIF is made again for in the background: its size's (`SizeKey`), and what moves its labels, whose room
+  /// above the screen the preview has (`TrimModel.labelRoom`).
+  struct EstimateKey: Equatable {
+    let size: SizeKey
+    let hold: GIFHold
+    let labelsAbove: Bool
   }
 
   /// What the estimated size is measured again for: the part kept, the resolution, the speed and frames a second,
   /// whether there's a strip under the screen, how the peaks are drawn and how many of them are labeled (past ten, the
   /// box lists them in two columns). Not the peak hold time or New peak capture, a label more or less in a strip that
-  /// stays, the speed shown, Loop or the pause at the end: they change the size a little at most, and measuring again
-  /// (the spinner) would say otherwise.
+  /// stays, the speed shown, Loop or the pause at the end: they change the size a little at most, and the spinner would
+  /// say otherwise.
   struct SizeKey: Equatable {
     let start: Date
     let end: Date
@@ -1284,6 +1296,22 @@ final class TrimModel: ObservableObject {
   /// How the GIF holds the peaks.
   var hold: GIFHold { choices.hold }
 
+  /// The room above the screen the GIF's labels used when it was last made in the background (`SizeEstimate`), in the
+  /// screen's pixels: nil before the first.
+  @Published var gifRoom: Int?
+
+  /// The room above the screen the picture has, as the GIF's: what its labels used when it was last made, and till it's
+  /// made, or over what the window's labels took in the part kept now (`Clip.labelRoom`), the window's.
+  func labelRoom(_ options: GIFOptions) -> Int {
+    let most = labelRoomAtMost(options)
+    return min(gifRoom ?? most, most)
+  }
+
+  /// The room above the screen the GIF's labels are laid out with: the most the window's took in the part kept.
+  func labelRoomAtMost(_ options: GIFOptions) -> Int {
+    options.labelRoom(clip.labelRoom(from: trim.start, to: trim.end))
+  }
+
   /// The recording with its peak hold made again as the GIF will have it, for the picture: made in the background a
   /// moment after the period, the choice or (for New peak capture) the start stops changing; nil until then, or
   /// without a hold.
@@ -1689,7 +1717,7 @@ final class StillCache: ObservableObject {
   private var key:
     (
       frame: Date, words: Caption, options: GIFOptions, peaks: PeakHold.State?, playing: Bool, dragging: Bool,
-      above: Int
+      above: Int, room: Int?
     )?
   /// Where the labels went in the frame shown before, carried to the next while playing or stepping on, as the GIF
   /// saved carries them; a scrub or a jump elsewhere starts afresh.
@@ -1707,23 +1735,26 @@ final class StillCache: ObservableObject {
   /// it's ready, the one before shows, and it's shown as it's ready (`objectWillChange`). A busy Mac shows the frames
   /// later, never with smaller labels: a time limit while playing made them smaller with room to spare (1.8.0).
   /// `dragging` (an end of the part kept): the labels start afresh, as for a scrub. Afresh, they start from where the
-  /// window had them then (`window`), where the preview's hold goes on from the window's.
+  /// window had them then (`window`), where the preview's hold goes on from the window's. `above`: the room above the
+  /// screen they're laid out with, and `room`, how much of it the picture keeps (`GIF.still`).
   func image(
     of frame: RecordedFrame?, caption: Caption, options: GIFOptions, peaks: PeakHold.State?, playing: Bool = false,
-    dragging: Bool = false, window: LabelPlaces? = nil, above: Int = 0
+    dragging: Bool = false, window: LabelPlaces? = nil, above: Int = 0, room: Int? = nil
   ) -> CGImage? {
     guard let frame else { return nil }
     // The same words make the same picture: the clock to the second, the count, the ink, the end.
     var words = caption
     words.clock = Date(timeIntervalSinceReferenceDate: caption.clock.timeIntervalSinceReferenceDate.rounded(.down))
     if key?.frame != frame.time || key?.words != words || key?.options != options || key?.peaks != peaks
-      || key?.playing != playing || key?.dragging != dragging || key?.above != above
+      || key?.playing != playing || key?.dragging != dragging || key?.above != above || key?.room != room
     {
-      key = (frame.time, words, options, peaks, playing, dragging, above)
+      // Another room above, or the same at another scale: where the labels went was measured from the old room's top.
+      let roomChanged = key.map { $0.above * $0.options.scale != above * options.scale } ?? false
+      key = (frame.time, words, options, peaks, playing, dragging, above, room)
       // The frame after the one shown (playing, or a step on): the labels go on from where they were. Otherwise, as
       // a scrub or a drag, they start afresh.
       let next = shownBefore.map { frame.time >= $0 && frame.time.timeIntervalSince($0) <= 2 } ?? false
-      if !next || dragging {
+      if !next || dragging || roomChanged {
         labels = LabelMemory()
         let scale = min(max(options.scale, 1), 4)
         if let window { labels.seed(window, scale: CGFloat(scale), above: CGFloat(above * scale)) }
@@ -1735,7 +1766,9 @@ final class StillCache: ObservableObject {
       let labels = labels
       let make: @Sendable () -> CGImage? = {
         frame.snapshot().flatMap {
-          GIF.still($0, caption: caption, options: options, peaks: peaks, labels: labels, above: above).image()
+          GIF.still(
+            $0, caption: caption, options: options, peaks: peaks, labels: labels, above: above, shown: room
+          ).image()
         }
       }
       if Self.inline {
@@ -1827,10 +1860,12 @@ final class Filmstrip: ObservableObject {
 }
 
 /// The size of the GIF the editor would make, measured by making it in the background a moment after the choices stop
-/// changing; a measurement no longer wanted stops.
+/// changing; a measurement no longer wanted stops. The GIF made says the room its labels use too.
 @MainActor
 final class SizeEstimate: ObservableObject {
   @Published private(set) var bytes: Int?
+  /// What `bytes` is of.
+  private var size: RecordingEditor.SizeKey?
   private var current: Ticket?
   private static let queue = DispatchQueue(label: "GIF size", qos: .userInitiated)
 
@@ -1852,20 +1887,28 @@ final class SizeEstimate: ObservableObject {
     }
   }
 
-  /// The GIF of the part of `clip` that `trim` keeps, its peak hold made again as `hold` says, as Save makes it.
-  func update(_ clip: Clip, trim: Trim, options: GIFOptions, hold: GIFHold) {
+  /// The GIF of the part of `clip` that `trim` keeps, its peak hold made again as `hold` says, as Save makes it. The
+  /// size before shows till this one's ready where `size` is the same. `room` is given the room above the screen the
+  /// GIF's labels use, where they may have some.
+  func update(
+    _ clip: Clip, trim: Trim, options: GIFOptions, hold: GIFHold, size: RecordingEditor.SizeKey,
+    room: @escaping @MainActor (Int) -> Void
+  ) {
     current?.stop()
     let ticket = Ticket()
     current = ticket
-    bytes = nil
+    if self.size != size { bytes = nil }
+    self.size = size
     Self.queue.asyncAfter(deadline: .now() + 0.25) { [weak self] in
       guard !ticket.isStopped else { return }
       let part = options.peaks == nil || !clip.hasPeaks ? clip.part(trim) : hold.apply(to: clip, trim: trim)
-      let bytes = GIF.make(part, options: options, stop: { ticket.isStopped })?.data.count
+      let made = GIF.make(part, options: options, stop: { ticket.isStopped })
+      let (bytes, used) = (made?.data.count, made?.labelRoom)
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
           guard let self, !ticket.isStopped else { return }
           self.bytes = bytes
+          if let used, options.labelRoom(1) > 0 { room(used) }
         }
       }
     }

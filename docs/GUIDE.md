@@ -526,8 +526,9 @@ Record (1 to 10 minutes; 5 unless you change it), so a GIF can be up to 20 minut
 
 **Settings › GIFs** has the strip's labels (Date, Time, Elapsed and total time, Progress bar, Speed), Allow label
 overflow, Resolution, Loop and Pause at the end. Stop & Save and Stop & Copy use them, and the editor starts with them.
-With Allow label overflow on (the default), a GIF is as tall as the room the window's labels took above the screen;
-off, it's the screen's height and its labels stay on it.
+With Allow label overflow on (the default), a GIF is as tall as the most room its labels use above the screen, from its
+first picture to its last; off, it's the screen's height and its labels stay on it. The screenshots and peaks' pictures
+programs ask for go by it too, each as tall as its own labels need.
 
 ### Where files go
 

@@ -19,7 +19,8 @@
 # and 20 peaks counted into the file SIGNALS_OUT names, with the pictures where the held line is under the live
 # trace the picture drew (LABELS_COUNTS for other counts, LABELS_ZERO=1 to fail on any).
 # TINYSA_SCREEN_CHURN=<folder> plays the raw captures in it through the window's own labels (label-churn): no label
-# moves with nothing new, nor goes and comes back from a spot still clean.
+# moves with nothing new, nor goes and comes back from a spot still clean. The same captures are made into GIFs
+# (gif-room): as tall as the room their labels use, and the editor's preview the same picture.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 
@@ -36,6 +37,7 @@ AREAS=(
   "setup;TinySAKitTests.AnalyzerSetupTests/testThePanelsReadingsOnTheBandCaptures;TinySAKitTests.AnalyzerSetupTests/testThePanelsReadingsFromPictures;Sources/TinySAKit/AnalyzerSetup\.swift"
   "leaving-replay;TinySAScreenTests.LeavingLinesReplayTests;Sources/TinySAScreen/(PeakOverlay|PeakSounds)\.swift;Sources/TinySAKit/(PeakSoundQueue|LabelWash)\.swift;Tests/TinySAScreenTests/LeavingLinesReplayTests\.swift"
   "label-churn;TinySAScreenTests.LabelChurnReplayTests;Sources/TinySAKit/(PeakLabels|LabelSolver|LabelRoom)\.swift;Sources/TinySAScreen/(PeakOverlay|LabelFlight)\.swift;Tests/TinySAScreenTests/LabelChurnReplayTests\.swift"
+  "gif-room;TinySAScreenTests.GIFRoomReplayTests;Sources/TinySAKit/(GIF/GIF|GIF/PeakPicture|LabelRoom)\.swift;Tests/TinySAScreenTests/GIFRoomReplayTests\.swift"
   "label-states;TinySAScreenTests.LabelStatesPictureTests;TinySAScreenTests.LabelsComeLateTests;Sources/TinySAScreen/(PeakOverlay|ScreenView|LabelFlight)\.swift;Tests/TinySAScreenTests/(LabelStatesPictureTests|LabelsComeLateTests)\.swift"
   "settings;TinySAScreenTests.SettingsThemeColorTests;Sources/TinySAScreen/(SettingsView|ThemeColor|Look)\.swift;Tests/TinySAScreenTests/SettingsThemeColorTests\.swift"
   "bands;TinySAKitTests.BandsTests;Tests/TinySAKitTests/BandsTests\.swift"

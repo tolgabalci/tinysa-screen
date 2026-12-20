@@ -873,6 +873,11 @@ until a GIF is saved.
   moments. Each image stays up until the next one that differs, in hundredths of a second counted from the start so
   nothing drifts, and none is shorter than two hundredths, which players take as they are (one they take as ten). A
   pause at the end is one more image, held.
+- **Room above the screen**: the labels are laid out with the most room the window's took in the recording
+  (`Clip.labelRoom`), over the GIF's own pictures, so they can use less of it than the window's did. The most any
+  picture uses is known only once all are made. Only the first image covers the rows above it, as they never change, so
+  that one is compressed again without them and the others move up by as many rows. Every label is where it was, for no
+  more layouts. The editor makes the GIF in the background for its estimated size, and its preview has that GIF's room.
 - **The strip**: the text drawn with the Mac's system font in eight shades, white on black like the analyzer's: the day,
   date and time at its right ("FRI, Nov 27, 2026", the day in capitals), the time into the GIF of its length at its
   left, counted on the clock's seconds so both tick together, in a bar that fills a step each tick (square but for its

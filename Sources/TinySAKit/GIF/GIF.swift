@@ -27,9 +27,9 @@ public struct GIFOptions: Hashable, Sendable {
   public var framesPerSecond: Int?
   /// The peak hold drawn over the screen as the window draws it, for a clip recorded with it on; nil, none.
   public var peaks: PeakLook?
-  /// Allow label overflow: the GIF as tall as the most room the window's labels took above the picture
-  /// (`Clip.labelRoom`), its labels laid out with it. Off, the GIF is never taller than the screen and its labels stay
-  /// on it.
+  /// Allow label overflow: the GIF's labels laid out with the most room the window's labels took above the picture
+  /// (`Clip.labelRoom`), and the GIF as tall as the most of it they use in any of its pictures, from its first to its
+  /// last. Off, the GIF is never taller than the screen and its labels stay on it.
   public var labelsAbove = true
   /// The formats of the date and time: the Mac's own, by default.
   public var locale: Locale
@@ -154,8 +154,13 @@ public struct GIFResult: Sendable {
   public let duration: TimeInterval
   /// The file's size.
   public var bytes: Int
+  /// The room above the screen, in the screen's pixels: the most its labels use in any picture of it.
+  public let labelRoom: Int
 
-  init(data: Data, width: Int, height: Int, images: Int, duration: TimeInterval, bytes: Int? = nil) {
+  init(
+    data: Data, width: Int, height: Int, images: Int, duration: TimeInterval, labelRoom: Int, bytes: Int? = nil
+  ) {
+    self.labelRoom = labelRoom
     self.data = data
     self.width = width
     self.height = height
@@ -189,10 +194,19 @@ public enum GIF {
     guard let made = render(clip, options: options, progress: progress, stop: stop, each: { images.append($0) }) else {
       return nil
     }
+    // The room above that no label used taken off the top: the first picture without it, the others that much higher.
+    if made.unused > 0, let first = made.first {
+      for k in images.indices {
+        images[k].rows = images[k].rows.lowerBound - made.unused..<images[k].rows.upperBound - made.unused
+      }
+      images[0] = first
+    }
     let data = file(
       images, palette: made.palette, width: made.width, height: made.height, duration: made.duration,
       loops: options.loops, comment: options.comment)
-    return GIFResult(data: data, width: made.width, height: made.height, images: images.count, duration: made.duration)
+    return GIFResult(
+      data: data, width: made.width, height: made.height, images: images.count, duration: made.duration,
+      labelRoom: made.labelRoom)
   }
 
   /// The GIF of a clip written to `file` as it's made, an image at a time: an hours-long recording's never all in
@@ -218,12 +232,21 @@ public enum GIF {
     var count = 0
     var width = 0
     var failure: Error?
+    // Each image's place in the file, to move them up by the room above no label used, known at the end.
+    var places: [(at: UInt64, row: Int)] = []
+    var at: UInt64 = 0
+    var firstBytes = 0
+    var firstUntil: TimeInterval = 0
     // Each write, and each piece read back below, in a pool of its own: Foundation's copies are let go of as they're
     // written, not when the caller's pool drains (until then they took as much again as the file).
     func put(_ image: Image, next: TimeInterval) {
       guard failure == nil else { return }
       do {
-        try autoreleasepool { try sink.write(contentsOf: bytes(of: image, next: next, width: width)) }
+        let bytes = bytes(of: image, next: next, width: width)
+        if places.isEmpty { (firstBytes, firstUntil) = (bytes.count, next) }
+        places.append((at, image.rows.lowerBound))
+        at += UInt64(bytes.count)
+        try autoreleasepool { try sink.write(contentsOf: bytes) }
       } catch { failure = error }
     }
     let made = render(clip, options: options, progress: progress, stop: stop) { image in
@@ -236,6 +259,13 @@ public enum GIF {
       return nil
     }
     if let last = pending { put(last, next: made.duration) }
+    if failure == nil, made.unused > 0 {
+      for place in places.dropFirst() {
+        let row = place.row - made.unused
+        try sink.seek(toOffset: place.at + UInt64(Self.rowInImage))
+        try sink.write(contentsOf: [UInt8(row & 0xFF), UInt8(row >> 8 & 0xFF)])
+      }
+    }
     try sink.close()
     if let failure { throw failure }
     // The file: its header and colours, then the images, then its end.
@@ -252,6 +282,10 @@ public enum GIF {
       let out = try FileHandle(forWritingTo: partial)
       try out.seekToEnd()
       let source = try FileHandle(forReadingFrom: images)
+      if made.unused > 0, let first = made.first {
+        try out.write(contentsOf: bytes(of: first, next: firstUntil, width: width))
+        try source.seek(toOffset: UInt64(firstBytes))
+      }
       while try autoreleasepool(invoking: {
         guard let chunk = try source.read(upToCount: 1 << 20), !chunk.isEmpty else { return false }
         try out.write(contentsOf: chunk)
@@ -270,15 +304,23 @@ public enum GIF {
     }
     let size = (try? FileManager.default.attributesOfItem(atPath: output.path)[.size] as? Int) ?? 0
     return GIFResult(
-      data: Data(), width: made.width, height: made.height, images: count, duration: made.duration, bytes: size)
+      data: Data(), width: made.width, height: made.height, images: count, duration: made.duration,
+      labelRoom: made.labelRoom, bytes: size)
   }
 
   /// What `render` made: the colours the images use, the size, how long it plays.
   struct Rendered {
     var palette: [UInt32]
     var width: Int
+    /// Without the rows `unused`.
     var height: Int
     var duration: TimeInterval
+    /// The room above the screen its labels use, in the screen's pixels.
+    var labelRoom: Int
+    /// Rows at the top of the images as they came that no label used in any of them, known only at the end: only the
+    /// first image covers them. They come off the file, with `first` in its place and the others' rows that much higher.
+    var unused: Int
+    var first: Image?
   }
 
   /// Whether a GIF's third row of room spares a picture's labels: fewer drawn smaller with the room the window's labels
@@ -296,8 +338,10 @@ public enum GIF {
     let (width, height) = (last.width, last.height)
     let scale = min(max(options.scale, 1), 4)
     var caption = CaptionStrip(width: width * scale, scale: scale, options: options)
-    // Room for labels above the screen, as much as the window's labels took anywhere in the clip (`LabelRoom`): the
-    // GIF's that much taller, black there, its labels laid out with that room as the window's were.
+    // Room for labels above the screen, as much as the window's labels took anywhere in the clip (`LabelRoom`), black,
+    // its labels laid out with that room as the window's were. They're laid out afresh over the GIF's own pictures, so
+    // the label that took the most room in the window may go lower here (54 pixels above the screen there, 22 here, in
+    // one inventory): what none of them used comes off the top at the end (`Rendered.unused`).
     var band = clip.hasPeaks ? options.labelRoom(clip.labelRoom()) * scale : 0
     let screenHeight = height * scale
     let events = timeline(clip, frames: frames, options: options)
@@ -370,6 +414,9 @@ public enum GIF {
     // The frame's state over the graph (a keypad, a menu): how far across the hold is drawn over it.
     var covered = (frame: -1, across: canvasWidth)
     var drawnPeaks: (drawing: Int, across: Int, pixels: [UInt32]?) = (0, canvasWidth, nil)
+    // The first row of the room above any label used, and the first image's pixels, to encode again without the rest.
+    var highest = band
+    var firstOwn: (pixels: [UInt8], time: TimeInterval)?
     let labels = LabelMemory()  // a label stays where it was from one moment to the next, where it can
     // Where the window had them as the clip starts, its hold going on from the window's: the first picture as the screen
     // showed it, not laid out afresh (a hold captured afresh is another hold, and finds none of them).
@@ -457,6 +504,7 @@ public enum GIF {
       let across = peaks.pixels == nil ? 0 : covered.across
       if (peaks.drawing, across) != (drawnPeaks.drawing, drawnPeaks.across) {
         drawnPeaks = (peaks.drawing, across, Self.cut(peaks.pixels, across: across, width: canvasWidth))
+        highest = min(highest, Self.clearBlack(&drawnPeaks.pixels, band: band, width: canvasWidth))
       }
 
       // The rows that changed: the room above, the screen's at the GIF's size, and the strip's under it.
@@ -519,6 +567,7 @@ public enum GIF {
         }
       }
       if let badge { badge.cover(&own, rows: rows, width: canvasWidth) { palette.index($0) } }
+      if shown == nil, band > 0 { firstOwn = (own, event.time) }
       each(encode(own, rows: rows, time: event.time, lzw: &lzw))
       shown = pixels
       shownFrame = event.frame
@@ -529,7 +578,16 @@ public enum GIF {
 
     // As long as the clip plays, or the last picture's shortest image if that's added past it.
     let duration = max(options.playingTime(of: clip.duration), (events.last?.time ?? 0) + GIFOptions.shortest)
-    return Rendered(palette: palette.colors, width: canvasWidth, height: canvasHeight, duration: duration)
+    let unused = firstOwn == nil ? 0 : highest / scale * scale  // whole pixels of the screen
+    let first = firstOwn.flatMap { first in
+      unused > 0
+        ? encode(
+          Array(first.pixels.dropFirst(unused * canvasWidth)), rows: 0..<(canvasHeight - unused), time: first.time, lzw: &lzw)
+        : nil
+    }
+    return Rendered(
+      palette: palette.colors, width: canvasWidth, height: canvasHeight - unused, duration: duration,
+      labelRoom: (band - unused) / scale, unused: unused, first: first)
   }
 
   /// A frame as the GIF shows it, the strip under it saying the date and time of `moment`.
@@ -538,12 +596,25 @@ public enum GIF {
   }
 
   /// A frame as the GIF shows it, the strip under it saying `caption`, the peak hold over it as `options.peaks` say:
-  /// for a preview, or a screenshot.
+  /// for a preview, or a screenshot. `above`: the room above the screen its labels are laid out with, in its pixels.
+  /// `shown`: how much of it the picture keeps, for the editor's, whose labels are laid out with as much as the GIF's
+  /// and whose height is the GIF's. A label that would go higher, as one can where a scrub lays them out afresh, has
+  /// them laid out again within that.
   public static func still(
     _ screen: Snapshot, caption: Caption, options: GIFOptions, peaks: PeakHold.State? = nil,
-    labels: LabelMemory? = nil, above: Int = 0
+    labels: LabelMemory? = nil, above: Int = 0, shown: Int? = nil
   ) -> Snapshot {
-    still(screen, caption: caption, options: options, peaks: peaks, labels: labels, above: above, trimmed: false)
+    still(
+      screen, caption: caption, options: options, peaks: peaks, labels: labels, above: above,
+      keeping: shown.map { .rows($0) } ?? .all)
+  }
+
+  /// How much of the room above the screen a still keeps: all of it, what its labels use, or so many of the screen's
+  /// rows.
+  private enum Keeping: Equatable {
+    case all
+    case used
+    case rows(Int)
   }
 
   /// A frame as a program's picture shows it (`screenshot`, `peaks`): a still with the room above the screen its own
@@ -553,7 +624,7 @@ public enum GIF {
     _ screen: Snapshot, caption: Caption, options: GIFOptions, peaks: PeakHold.State?
   ) -> Snapshot {
     let room = labelRoomWanted(screen, options: options, peaks: peaks)
-    return still(screen, caption: caption, options: options, peaks: peaks, labels: nil, above: room, trimmed: true)
+    return still(screen, caption: caption, options: options, peaks: peaks, labels: nil, above: room, keeping: .used)
   }
 
   /// The room above `screen` the labels of `peaks` want in a picture of their own, in its pixels: the steps the window
@@ -583,6 +654,23 @@ public enum GIF {
     return LabelRoom.stepsWanted(now.need, more, lastResort: LabelRoom.steps - 1) * step
   }
 
+  /// The hold's drawing `pixels` left clear where it shows black in the room above the screen, its top `band` rows, black
+  /// already (a line's dark edge): the first row of them with anything drawn, `band` when none has.
+  static func clearBlack(_ pixels: inout [UInt32]?, band: Int, width: Int) -> Int {
+    guard band > 0, pixels != nil else { return band }
+    var first = band
+    for y in 0..<band {
+      for i in (y * width)..<((y + 1) * width) where pixels![i] != 0 {
+        if PeakPicture.shown(pixels![i], over: PeakPicture.black) == PeakPicture.black {
+          pixels![i] = 0
+        } else if first == band {
+          first = y
+        }
+      }
+    }
+    return first
+  }
+
   /// How many of the top `band` rows of a hold's drawing `pixels` show nothing, in whole pixels of the screen
   /// (`scale`): the room above the screen its labels leave unused.
   static func unusedRows(_ pixels: [UInt32], band: Int, width: Int, scale: Int) -> Int {
@@ -594,7 +682,7 @@ public enum GIF {
 
   private static func still(
     _ screen: Snapshot, caption: Caption, options: GIFOptions, peaks: PeakHold.State?, labels: LabelMemory?, above: Int,
-    trimmed: Bool
+    keeping: Keeping
   ) -> Snapshot {
     let scale = min(max(options.scale, 1), 4)
     let width = screen.width * scale
@@ -603,7 +691,7 @@ public enum GIF {
     // `above`: room for the labels above the screen, in its pixels, black (`LabelRoom`): with labels only.
     let band = peaks != nil ? options.labelRoom(above) * scale : 0
     let picked = band + screenHeight
-    var unused = trimmed ? band : 0
+    var unused = keeping == .all ? 0 : band
     var pixels = [UInt32](repeating: PeakPicture.black, count: width * (picked + (strip?.height ?? 0)))
     for y in 0..<screenHeight {
       let row = (y / scale) * screen.width
@@ -619,7 +707,14 @@ public enum GIF {
       for (i, pixel) in drawn.enumerated() where pixel != 0 && i % width < across {
         pixels[i] = PeakPicture.shown(pixel, over: pixels[i])
       }
-      if trimmed { unused = unusedRows(pixels, band: band, width: width, scale: scale) }
+      if keeping != .all { unused = unusedRows(pixels, band: band, width: width, scale: scale) }
+    }
+    if case .rows(let rows) = keeping {
+      let over = band - max(0, rows) * scale
+      guard unused >= over else {
+        return still(screen, caption: caption, options: options, peaks: peaks, labels: nil, above: rows, keeping: .all)
+      }
+      unused = max(0, over)
     }
     if let words = strip?.words(caption), let colors = strip?.pixels(for: words) {
       for (i, color) in colors.enumerated() { pixels[picked * width + i] = color }
@@ -762,6 +857,10 @@ public enum GIF {
     }
     out.append(0)
   }
+
+  /// Where an image's first row is in its bytes (`bytes(of:next:width:)`), two of them: after its graphic control, its
+  /// separator and its left edge.
+  static let rowInImage = 8 + 1 + 2
 
   /// An image as the file holds it, shown until `next` (its delay): kept under the next image, no transparent colour.
   static func bytes(of image: Image, next: TimeInterval, width: Int) -> [UInt8] {
