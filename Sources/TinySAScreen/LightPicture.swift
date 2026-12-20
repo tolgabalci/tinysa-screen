@@ -2,8 +2,8 @@ import AppKit
 import TinySAKit
 
 /// The analyzer's picture in light colours, for the window in the app's own look while it's light: on a very light
-/// grey sheet, the words black, the grid a light grey, each trace darker in its own hue, and the waterfall from near
-/// white through blue to red. Here is what each colour becomes, and
+/// grey sheet, the words black, the grid a light grey, each trace darker in its own hue, and the waterfall from
+/// clear through blue to red. Here is what each colour becomes, and
 /// `ScreenParts` says which parts of a screen take which.
 /// `WindowPicture` makes the picture, from a table with each colour worked out once. Recordings, GIFs, screenshots and
 /// what programs get are the analyzer's own pictures, and the peaks and the labels are read from those too.
@@ -16,8 +16,9 @@ enum LightPicture {
     (Double(v >> 16 & 0xFF) / 255, Double(v >> 8 & 0xFF) / 255, Double(v & 0xFF) / 255)
   }
 
-  /// Traces 1 to 4: gold for yellow, then green, magenta and red.
-  static let traces: [RGB] = [hex(0xB07A00), hex(0x0B8A1F), hex(0xC000C8), hex(0xD01818)]
+  /// Traces 1 to 4: gold for yellow, then green, magenta and red. Each stands 3 to 1 or more against the sheet at its
+  /// darkest, over a nearly black page (204 of 255, `Frost.wash`).
+  static let traces: [RGB] = [hex(0x966800), hex(0x0A831D), hex(0xC000C8), hex(0xD01818)]
 
   /// A colour of the analyzer's outside the waterfall, its menus and its keypads, as it's drawn on the light sheet.
   static func ink(_ c: RGB) -> RGB {
@@ -25,7 +26,7 @@ enum LightPicture {
       func grey(_ v: Double) -> RGB { (v, v, v) }
       if c.r > 0.95 { return grey(0.07) }  // words, and where traces meet
       if c.r > 0.7 { return grey(0.36) }  // the levels at the graph's right edge
-      if c.r > 0.4 { return grey(0.74) }  // the grid
+      if c.r > 0.4 { return grey(0.68) }  // the grid
       return grey(1 - c.r)
     }
     let lab = OKLab(c)
@@ -35,7 +36,7 @@ enum LightPicture {
     case 50..<95: return hex(0xB85000)  // the held line's orange
     case 95..<125: return traces[0]
     case 125..<165: return traces[1]
-    case 180..<230: return hex(0x0086B3)  // the held line's cyan
+    case 180..<230: return hex(0x007AA3)  // the held line's cyan
     case 300..<350: return traces[2]
     default: return OKLab(l: 1.02 - lab.l, a: lab.a, b: lab.b).rgb  // its lightness turned over, its hue kept
     }
@@ -51,10 +52,12 @@ enum LightPicture {
     NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: alpha)
   }
 
-  /// The waterfall's scale, from quiet (0) to the strongest (1).
-  private static let waterfallScale: [(at: Double, color: RGB)] = [
-    (0, hex(0xFBFCFE)), (0.12, hex(0xEEF4FB)), (0.24, hex(0xDCE9F7)), (0.34, hex(0xB9D3EF)), (0.5, hex(0x5A94D6)),
-    (0.62, hex(0x1F4FA8)), (0.75, hex(0x6A2C91)), (0.88, hex(0xC22A5B)), (1, hex(0xD80000)),
+  /// The waterfall's scale, from quiet (0) to the strongest (1): clear at the quietest, so the sheet and what's behind
+  /// the window show there as they do through the graph, then more and more of a blue, solid from 0.5 on.
+  private static let waterfallScale: [(at: Double, color: RGB, opacity: Double)] = [
+    (0, hex(0x5A94D6), 0), (0.12, hex(0x5A94D6), 0.02), (0.24, hex(0x5A94D6), 0.08), (0.34, hex(0x5A94D6), 0.3),
+    (0.5, hex(0x5A94D6), 1), (0.62, hex(0x1F4FA8), 1), (0.75, hex(0x6A2C91), 1), (0.88, hex(0xC22A5B), 1),
+    (1, hex(0xD80000), 1),
   ]
 
   /// Where a colour is on the analyzer's own scale: dark blue, blue, light blue and white to 0.62, yellow at 0.75,
@@ -65,14 +68,16 @@ enum LightPicture {
     return c.g > 0.98 ? 0.62 + 0.13 * (1 - c.b) : 0.75 + 0.25 * (1 - c.g)
   }
 
-  /// A colour of the waterfall's, as it's drawn in light.
-  static func waterfall(_ c: RGB) -> RGB {
-    guard let t = strength(c) else { return ink(c) }
+  /// A colour of the waterfall's, as it's drawn in light, and how opaque it is.
+  static func waterfall(_ c: RGB) -> (color: RGB, opacity: Double) {
+    guard let t = strength(c) else { return (ink(c), 1) }
     let i = waterfallScale.dropFirst().firstIndex { $0.at >= t } ?? waterfallScale.count - 1
     let (p, q) = (waterfallScale[i - 1], waterfallScale[i])
     let f = max(0, min(1, (t - p.at) / (q.at - p.at)))
     func part(_ a: Double, _ b: Double) -> Double { a + (b - a) * f }
-    return (part(p.color.r, q.color.r), part(p.color.g, q.color.g), part(p.color.b, q.color.b))
+    return (
+      (part(p.color.r, q.color.r), part(p.color.g, q.color.g), part(p.color.b, q.color.b)), part(p.opacity, q.opacity)
+    )
   }
 
   /// A colour by its lightness and hue (OKLab), so one can change with the other kept.

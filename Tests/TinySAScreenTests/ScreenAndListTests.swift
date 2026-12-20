@@ -62,7 +62,10 @@ final class ScreenAndListTests: XCTestCase {
     XCTAssertEqual(frost.frame.maxY, content.bounds.maxY, accuracy: 0.5, "up to the window's top")
     XCTAssertEqual(frost.frame.width, 900, accuracy: 0.5, "the window's whole width")
     for material in frosts() {
-      XCTAssertEqual(material.material, .sidebar)
+      XCTAssertEqual(
+        material.material,
+        Frost.material(
+          light: !Look.isDark(content.effectiveAppearance), reducesTransparency: Frost.reducesTransparency()))
       XCTAssertEqual(material.blendingMode, .behindWindow)
       XCTAssertEqual(material.state, .followsWindowActiveState)
     }

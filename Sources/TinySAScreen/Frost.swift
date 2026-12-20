@@ -18,17 +18,34 @@ final class Frost: NSVisualEffectView {
 
   required init?(coder: NSCoder) { fatalError("not from a nib") }
 
-  /// The wash over the sheet under the picture and the list: black at 45%, or in the light look a very light grey at
-  /// 85%. The light material can come out near white over a white page, and the white labels would be lost on it: this
-  /// wash keeps the sheet at 241 of 255 at the most, 237 over the material as the pictures have it, and 203 at the
-  /// least. With Reduce Transparency on the light sheet is that 237, plain.
-  static func wash(light: Bool, reducesTransparency: Bool) -> NSColor {
-    guard light else { return NSColor.black.withAlphaComponent(0.45) }
-    let grey: CGFloat = 238.6 / 255
-    return reducesTransparency ? lightSheet : NSColor(srgbRed: grey, green: grey, blue: grey, alpha: 0.85)
+  /// The material the window is on: the sidebar's, or in the light look the one of the Mac's floating panels. The light
+  /// sidebar material is nearly all its own white: teal and red behind it came out (200, 229, 232) and (226, 205, 208)
+  /// on the screen (macOS 27.2), where this one gives (114, 198, 225) and (239, 124, 130). With Reduce Transparency on
+  /// both are plain, and it stays the sidebar's.
+  static func material(light: Bool, reducesTransparency: Bool) -> NSVisualEffectView.Material {
+    light && !reducesTransparency ? .hudWindow : .sidebar
   }
 
-  /// The light look's sheet, as the pictures have it: what words, traces and the labels' edges are judged against.
+  /// The wash over the sheet under the picture and the list: black at 45%, or in the light look a very light grey at
+  /// 70%, which lets as much colour through as the dark look does. Over a white page the sheet is 236 of 255, so the
+  /// white labels stand out from it, and over a nearly black one 204, which the traces are made for (`LightPicture`).
+  /// With Reduce Transparency on the light sheet is plain (`lightSheet`).
+  static func wash(light: Bool, reducesTransparency: Bool) -> NSColor {
+    guard light else { return NSColor.black.withAlphaComponent(0.45) }
+    return reducesTransparency ? lightSheet : grey(234, 0.7)
+  }
+
+  /// The wash behind the toolbar: none, or in the light look a thinner one than the sheet's, so the bar is as much
+  /// stronger in colour than the sheet as it is in the dark look.
+  static func barWash(light: Bool, reducesTransparency: Bool) -> NSColor {
+    light && !reducesTransparency ? grey(233, 0.55) : .clear
+  }
+
+  private static func grey(_ level: CGFloat, _ alpha: CGFloat) -> NSColor {
+    NSColor(srgbRed: level / 255, green: level / 255, blue: level / 255, alpha: alpha)
+  }
+
+  /// The light look's sheet with nothing showing through: what the labels' edges and the list's words are judged against.
   static let lightSheet = NSColor(srgbRed: 237 / 255, green: 237 / 255, blue: 237 / 255, alpha: 1)
 
   /// Whether the Mac reduces transparency (System Settings › Accessibility › Display). Tests say.

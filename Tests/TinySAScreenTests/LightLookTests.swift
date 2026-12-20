@@ -59,18 +59,54 @@
       return (Double(data[at]) + Double(data[at + 1]) + Double(data[at + 2])) / 3
     }
 
-    /// The sheet over any material, from black to the white a white page could make it: light enough for the dark words
-    /// and traces on it, and never so near white that the labels' white is lost on it.
-    func testTheLightSheetIsAVeryLightGreyWhateverIsBehind() throws {
-      let wash = Frost.wash(light: true, reducesTransparency: false)
-      func sheet(over material: CGFloat) -> CGFloat { material * (1 - wash.alphaComponent) + wash.redComponent * 255 * wash.alphaComponent }
-      XCTAssertEqual(sheet(over: 228), 237, accuracy: 0.5, "as the pictures have it")
-      XCTAssertEqual(sheet(over: 255), 241, accuracy: 0.5, "over a white page")
-      XCTAssertGreaterThan(sheet(over: 0), 200)
-      XCTAssertEqual(Frost.wash(light: true, reducesTransparency: true), Frost.lightSheet, "plain, the same grey")
-      XCTAssertEqual(Frost.lightSheet.redComponent * 255, 237, accuracy: 0.5)
+    /// What the materials came out as on the screen over teal, red, white, a nearly black page and grey (macOS 27.2).
+    private static let seenLight: [[CGFloat]] = [
+      [114, 198, 225], [239, 124, 130], [236, 240, 243], [131, 134, 139], [179, 183, 186],
+    ]
+    private static let seenDark: [[CGFloat]] = [[39, 70, 86], [82, 40, 42]]
+
+    /// `material` under `wash`.
+    private func washed(_ material: [CGFloat], _ wash: NSColor) throws -> NSColor {
+      let wash = try XCTUnwrap(wash.usingColorSpace(.sRGB))
+      let over = [wash.redComponent, wash.greenComponent, wash.blueComponent]
+      let mixed = zip(material, over).map { $0 / 255 * (1 - wash.alphaComponent) + $1 * wash.alphaComponent }
+      return NSColor(srgbRed: mixed[0], green: mixed[1], blue: mixed[2], alpha: 1)
+    }
+
+    /// What's behind the window shows in the light look as it does in the dark one: teal and red behind it are at
+    /// least as far apart on the sheet, and on the toolbar's.
+    func testWhatsBehindShowsAsMuchAsInTheDarkLook() throws {
+      func apart(_ one: NSColor, _ other: NSColor) -> CGFloat {
+        abs(one.redComponent - other.redComponent) + abs(one.greenComponent - other.greenComponent)
+          + abs(one.blueComponent - other.blueComponent)
+      }
+      for wash in [Frost.wash, Frost.barWash] {
+        let dark = try Self.seenDark.map { try washed($0, wash(false, false)) }
+        let light = try Self.seenLight.prefix(2).map { try washed($0, wash(true, false)) }
+        XCTAssertGreaterThanOrEqual(apart(light[0], light[1]), apart(dark[0], dark[1]))
+      }
+    }
+
+    /// Over any of them the traces, the words and the held line read, and the labels' white is plainly whiter than the
+    /// sheet. With Reduce Transparency on the sheet is plain. The dark look is as it was.
+    func testThePictureAndTheLabelsReadOverAnything() throws {
+      for material in Self.seenLight {
+        let sheet = try washed(material, Frost.wash(light: true, reducesTransparency: false))
+        for (n, trace) in LightPicture.traces.enumerated() {
+          XCTAssertGreaterThanOrEqual(Look.contrast(LightPicture.nsColor(trace), sheet), 3, "Trace \(n + 1), \(material)")
+        }
+        for color in PeakColor.fixed {
+          XCTAssertGreaterThanOrEqual(Look.contrast(LightPicture.ink(color.color), sheet), 3, "\(color) line, \(material)")
+        }
+        XCTAssertGreaterThanOrEqual(Look.contrast(LightPicture.nsColor(LightPicture.ink((1, 1, 1))), sheet), 7)
+        XCTAssertGreaterThanOrEqual(Look.contrast(.white, sheet), 1.17, "a label's white, \(material)")
+      }
+      XCTAssertEqual(Frost.wash(light: true, reducesTransparency: true), Frost.lightSheet)
+      XCTAssertEqual(Frost.material(light: true, reducesTransparency: true), .sidebar)
       for reduces in [false, true] {
         XCTAssertEqual(Frost.wash(light: false, reducesTransparency: reduces), NSColor.black.withAlphaComponent(0.45))
+        XCTAssertEqual(Frost.barWash(light: false, reducesTransparency: reduces), .clear)
+        XCTAssertEqual(Frost.material(light: false, reducesTransparency: reduces), .sidebar)
       }
     }
 
@@ -92,7 +128,7 @@
         let bar = window.barOverContent
         let surface = try grey(picture, 300, bar + 300)
         if name == .aqua {
-          XCTAssertEqual(surface, 237, accuracy: 3, "step \(step)")
+          XCTAssertEqual(surface, 237, accuracy: 4, "step \(step)")
         } else {
           XCTAssertLessThan(surface, 40, "step \(step)")
         }

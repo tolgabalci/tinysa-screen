@@ -154,6 +154,8 @@ put a window on the screen and never open a USB port. A feature or a bug is chec
   picture goes in the binary's own settings (`defaults write tinysa-screen themeColor green`).
 - Don't use `cacheDisplay`, which blurs the analyzer's pixels. On macOS 27, `CGWindowListCreateImage` returns blank
   pictures of the app's own windows.
+- `TINYSA_SCREEN_SHOWCASE_STORE=<path>` keeps a showcase's settings in a file of its own, so one in an app bundle with
+  the installed app's ID leaves that app's settings alone.
 - The other demos (`TINYSA_SCREEN_EDITOR_DEMO`, `TINYSA_SCREEN_RECORD_DEMO`, `TINYSA_SCREEN_WINDOW_DEMO`,
   `TINYSA_SCREEN_SPAN_DEMO`) open real windows.
 
@@ -255,16 +257,20 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   itself: `MenuKeeper` makes the keyboard's choice and `RowMenuItem` takes the press. AppKit's own switch for a view that
   only draws (`_setViewHandlesEvents:`) does both, but puts the system's selection behind the row, makes the menu 16
   points wider and adds a second chevron to a submenu's row. The menu bar's menus stay the Mac's. Stay away from glass styles there.
-- **Its frost.** In the app's own look the whole window is on the Mac's sidebar material (`Frost`, in
-  `ScreenAndList`), which shows what's behind the window while the window is in front: one sheet behind the toolbar,
-  and one under the picture and the side list with a wash over it (`Frost.wash`), the two on one surface with no line
-  between them. The wash is black at 45%. In the light appearance it's a very light grey at 85%, so the sheet is 237 of
-  255 as pictured and never over 241, whatever is behind the window: the light material can come out near white, and the
-  white labels need the sheet darker than they are. With Reduce transparency on, the light sheet is that 237, plain
-  (`Frost.lightSheet`). The picture's black, and what's nearly black, is drawn clear (`ScreenView.blackIsClear`), and its
-  traces, grid, words and waterfall stay opaque. The list is dark or light as the window is. The window's content runs under its title bar (`.fullSizeContentView`), so the window's sizes count the bar: use
-  `NSWindow.barOverContent`, `chrome` or `setSizeBelowBar`, and pin a view below the bar with the content view's
-  `safeAreaLayoutGuide`. Showing or hiding the side list leaves the window's frame alone.
+- **Its frost.** In the app's own look the whole window is on a material of the Mac's (`Frost`, in `ScreenAndList`: the
+  sidebar's, and in the light appearance `hudWindow`, since the light sidebar material mutes what's behind it), which
+  shows what's behind the window while the window is in front: one sheet behind the toolbar, and one under the picture
+  and the side list with a wash over it (`Frost.wash`), the two on one surface with no line between them. The wash is
+  black at 45%. In the light appearance it's a very light grey at 70%, and a thinner one of 55% behind the toolbar
+  (`Frost.barWash`): teal and red behind the window are then as far apart on both as in the dark look. The sheet is 236
+  of 255 over a white page, as the white labels need it darker than they are, and 204 over a nearly black one, which the
+  traces' colours are made for. `LightLookTests` has what the material came out as on the screen. With Reduce
+  transparency on, the light sheet is a plain 237 (`Frost.lightSheet`). In pictures off the screen the light material is
+  a plain grey, darker than it looks on the screen. The picture's black, and what's nearly black, is drawn clear
+  (`ScreenView.blackIsClear`), and its traces, grid, words and waterfall stay opaque. The list is dark or light as the
+  window is. The window's content runs under its title bar (`.fullSizeContentView`), so the window's sizes count the
+  bar: use `NSWindow.barOverContent`, `chrome` or `setSizeBelowBar`, and pin a view below the bar with the content
+  view's `safeAreaLayoutGuide`. Showing or hiding the side list leaves the window's frame alone.
 - **In Liquid Glass the system draws the glass.** The toolbar's buttons are segments of the system's segmented
   controls, a group to a glass platter (`GlassSegments`), with the system's hover, press, dividers and menu chevrons.
   The buttons themselves (`ToolbarButton`) stay out of the window as the segments' models. Never draw an imitation of
@@ -355,13 +361,14 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   list's rows are always in it, around a peak's top or, with tinySA Markers, around the marker's point as the tinySA
   draws it (`MarkerSpots`). A recording keeps the colour of when it was made.
 - **A light picture in the light look.** In the app's own look, while the window is light, the window shows the
-  analyzer's picture in light colours: every colour, and the waterfall's own scale, is in `LightPicture`, and
+  analyzer's picture in light colours: every colour, and the waterfall's own scale, is in `LightPicture`. The waterfall
+  is clear at its quietest and solid from its blue on, so what's behind shows through it as through the graph.
   `ScreenParts` tells the waterfall, a menu's buttons, a keypad and a form from the graph. `WindowPicture` draws it off
   the main thread from its table, each colour worked out once. Menus, keypads and forms keep the analyzer's colours,
-  their black words opaque. Words and traces stand at least 3 to 1 against the sheet (`LightPictureTests`). The dots on
-  the Trace buttons and the held line take the same colours (`LightPicture.traces`, `LabelLook.line`). It's the window's
-  drawing alone: peaks, labels, recordings and what programs get come from the analyzer's own picture, never from this
-  one. Dark and Liquid Glass don't change with it, pixel for pixel.
+  their black words opaque. Words and traces stand at least 3 to 1 against the sheet, also over a nearly black page
+  (`LightLookTests`). The dots on the Trace buttons and the held line take the same colours (`LightPicture.traces`,
+  `LabelLook.line`). It's the window's drawing alone: peaks, labels, recordings and what programs get come from the
+  analyzer's own picture, never from this one. Dark and Liquid Glass don't change with it, pixel for pixel.
 - **Light labels in the light look.** In the app's own look, while the window is light, the labels and the Box are black
   words on white (`LabelLook`). Every colour that differs is a value there, the sheet their edges are judged against
   too, and the view gives the overlay the look before each drawing, so the next one after a change of theme has it, a

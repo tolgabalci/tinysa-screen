@@ -7,10 +7,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 ### Changed
 
 - **The light look is light all over.** With the Light theme, or Auto on a light Mac, the analyzer's picture has dark
-  words and traces on a very light grey, with a light blue waterfall. Traces 1 to 4 are gold, green, magenta and red
-  there, and so are the dots on their buttons. The peak labels and the Box are black words on white, and the side list
-  has dark words too. With Reduce transparency on, the grey is plain. The analyzer's own menus and keypads keep their
-  colours, and so do recordings, GIFs, screenshots and the pictures programs get. Dark and Liquid Glass are as they were.
+  words and traces on a light frosted sheet, and what's behind the window shows through in colour, as in Dark. The
+  waterfall is clear where it's quiet and blue to red where there are signals. Traces 1 to 4 are gold, green, magenta
+  and red there, and so are the dots on their buttons. The peak labels and the Box are black words on white, and the
+  side list has dark words too. With Reduce transparency on, the grey is plain. The analyzer's own menus and keypads
+  keep their colours, and so do recordings, GIFs, screenshots and the pictures programs get. Dark and Liquid Glass are
+  as they were.
 
 ### Fixed
 

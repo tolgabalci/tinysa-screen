@@ -72,7 +72,7 @@ final class LightPictureTests: XCTestCase {
   func testAKeypadIsAsTheAnalyzerDrawsIt() throws {
     for name in ["screen-keypad-center", "screen-name-keyboard", "screen-browser"] {
       let screen = try screen(name)
-      XCTAssertEqual(try drawn(screen, light: true), screen.pixels.map { $0 | 0xFF00_0000 }, name)
+      XCTAssertTrue(try drawn(screen, light: true) == screen.pixels.map { $0 | 0xFF00_0000 }, name)
     }
     // A form too, with the sheet around it.
     let form = try screen("screen-generator-form")
@@ -92,7 +92,7 @@ final class LightPictureTests: XCTestCase {
       for y in 0..<320 where !parts.waterfall.contains(y) {
         for x in 0..<(parts.plates.isEmpty ? 480 : 400) where light[y * 480 + x] != 0 { seen.insert(hex(light[y * 480 + x])) }
       }
-      for ink in seen where ink != 0xBDBDBD {  // the grid
+      for ink in seen where ink != 0xADADAD {  // the grid
         XCTAssertGreaterThanOrEqual(
           Look.contrast(LightPicture.nsColor(LightPicture.hex(ink)), Frost.lightSheet), 3, "\(name) \(String(ink, radix: 16))")
       }
@@ -113,6 +113,11 @@ final class LightPictureTests: XCTestCase {
     let strengths = own.compactMap { LightPicture.strength(LightPicture.hex($0)) }
     XCTAssertEqual(strengths.count, own.count)
     XCTAssertEqual(strengths, strengths.sorted())
+    // Clear at the quietest, so what's behind shows there, and solid from where the blue is full.
+    let drawn = own.map { LightPicture.waterfall(LightPicture.hex($0)) }
+    XCTAssertLessThan(drawn[0].opacity, 0.01)
+    XCTAssertEqual(drawn.map(\.opacity), drawn.map(\.opacity).sorted())
+    XCTAssertEqual(drawn.filter { $0.opacity == 1 }.count, 10, "from light blue to red")
     for other: UInt32 in [0x838183, 0x00FF00, 0x18E200] {
       XCTAssertNil(LightPicture.strength(LightPicture.hex(other)), "a word or a grid dot in the waterfall's columns")
     }
@@ -124,8 +129,8 @@ final class LightPictureTests: XCTestCase {
     for name in ["screen-915", "screen-menu-trace"] {
       let screen = try screen(name)
       let before = try drawn(screen, light: false)
-      XCTAssertNotEqual(try drawn(screen, light: true, by: converter), before)
-      XCTAssertEqual(try drawn(screen, light: false, by: converter), before)
+      XCTAssertFalse(try drawn(screen, light: true, by: converter) == before, name)
+      XCTAssertTrue(try drawn(screen, light: false, by: converter) == before, name)
     }
   }
 

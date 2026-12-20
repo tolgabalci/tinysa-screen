@@ -145,24 +145,24 @@ final class WindowPicture {
     return ScreenParts(of: Snapshot(width: width, height: height, pixels: tight))
   }
 
-  /// A colour of the picture's in the inks its part of the screen has.
+  /// A colour of the picture's in the inks its part of the screen has, its opacity in the highest byte.
   private static func inked(_ key: UInt32) -> UInt32 {
     let c: LightPicture.RGB = (Double(key & 0xFF) / 255, Double(key >> 8 & 0xFF) / 255, Double(key >> 16 & 0xFF) / 255)
-    let out: LightPicture.RGB
+    var (out, opacity) = (c, 1.0)
     switch Inks(rawValue: key >> 24) {
     case .light: out = LightPicture.ink(c)
-    case .waterfall: out = LightPicture.waterfall(c)
-    default: return key & 0x00FF_FFFF
+    case .waterfall: (out, opacity) = LightPicture.waterfall(c)
+    default: return key | 0xFF00_0000
     }
     func byte(_ v: Double) -> UInt32 { UInt32((max(0, min(1, v)) * 255).rounded()) }
-    return byte(out.r) | byte(out.g) << 8 | byte(out.b) << 16
+    return byte(out.r) | byte(out.g) << 8 | byte(out.b) << 16 | byte(opacity) << 24
   }
 
   /// `colours`, each as it came in `from` with its part of the screen, in that part's inks and matched to `to` by Core Graphics, as it draws a picture in one into the
   /// other: a row of them drawn into a row of `to`'s, in the layout the window's pictures take.
   private func match(_ colours: [UInt32], from: CGColorSpace, to: CGColorSpace) -> Bool {
     let n = colours.count
-    var row = colours.map { Self.inked($0) | 0xFF00_0000 }  // red, green, blue and an unused byte, as the picture has them
+    var row = colours.map(Self.inked)  // red, green and blue, as the picture has them, and how opaque each is
     guard
       let source = row.withUnsafeMutableBytes({ raw -> CGImage? in
         guard let provider = CGDataProvider(data: Data(raw) as CFData) else { return nil }
@@ -181,7 +181,11 @@ final class WindowPicture {
     context.setBlendMode(.copy)
     context.draw(source, in: CGRect(x: 0, y: 0, width: n, height: 1))
     let matched = out.bindMemory(to: UInt32.self, capacity: n)
-    for i in 0..<n { values[place(colours[i])] = matched[i] | 0xFF00_0000 }
+    for i in 0..<n {
+      let opacity = row[i] >> 24
+      func part(_ shift: UInt32) -> UInt32 { (((matched[i] >> shift) & 0xFF) * opacity + 127) / 255 }
+      values[place(colours[i])] = part(0) | part(8) << 8 | part(16) << 16 | opacity << 24  // premultiplied
+    }
     return true
   }
 }

@@ -800,12 +800,12 @@ same. Dark, Light and Auto change at once. Only a change to or from Liquid Glass
 offers. Built with Xcode 16 there's no second copy, and the Liquid Glass choice isn't offered.
 
 - **The app's own look** is drawn by the app (`Look`, `LineIcon`, `ToolbarLook`, `MenuLook`): neutral greys, buttons
-  with no outline that fill under the pointer and while pressed, and thin line icons. The whole window is on the
-  Mac's sidebar material (`Frost`), which shows what's behind the window, blurred, while the window is in front,
-  with a wash of black over it under the picture and the side list, or of a very light grey while the window is light.
-  The picture's black is drawn clear, and its traces, grid, words and waterfall stay opaque. While the window is light
+  with no outline that fill under the pointer and while pressed, and thin line icons. The whole window is on a
+  material of the Mac's (`Frost`), which shows what's behind the window, blurred, while the window is in front, with a
+  wash of black over it under the picture and the side list, or of a very light grey while the window is light. The
+  picture's black is drawn clear, and its traces, grid, words and waterfall stay opaque. While the window is light
   they're drawn in light colours (`LightPicture`), each colour worked out once and kept in a table, the waterfall in a
-  scale of its own, and the analyzer's menus and keypads as they are.
+  scale of its own that's clear at its quietest, and the analyzer's menus and keypads as they are.
 - **In Liquid Glass** the system draws the glass. The toolbar's buttons are segments of the system's segmented
   controls, a group to a glass platter (`GlassSegments`), and the window's content is the system's inspector as wide
   as the window (`ScreenAndInspector`), so the picture and the side list lie on one sheet of the system's glass.

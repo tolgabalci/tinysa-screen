@@ -448,7 +448,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     updateWindowShape()  // the title bar as tall as it is with the toolbar in it
     if !window.setFrameUsingName("tinySA Screen") { window.center() }
-    window.setFrameAutosaveName("tinySA Screen")
+    #if DEBUG
+      if !Showcase.windowAsked { window.setFrameAutosaveName("tinySA Screen") }  // a showcase's is no one's
+    #else
+      window.setFrameAutosaveName("tinySA Screen")
+    #endif
     // On the screen it was on, which AppKit's own saved frame doesn't always find (`WindowPlace`).
     if !Self.neverShown { WindowPlace.restore(window) }
     // A resize by the person: their width stands, nothing is put back after a widening.

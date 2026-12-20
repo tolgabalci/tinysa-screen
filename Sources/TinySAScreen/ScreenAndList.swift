@@ -22,7 +22,9 @@ final class ScreenAndList: NSView {
   private var listWidthConstraint: NSLayoutConstraint?
 
   /// The material behind the toolbar, the window's whole width.
-  private let barFrost = Frost()
+  let barFrost = Frost()
+  /// The wash over it, in the light look only.
+  let barWash = NSView()
   /// The material under the picture and the list, and the wash over it.
   let sheet = Frost()
   let wash = NSView()
@@ -38,13 +40,20 @@ final class ScreenAndList: NSView {
     screen.translatesAutoresizingMaskIntoConstraints = false
     list.translatesAutoresizingMaskIntoConstraints = false
     barFrost.translatesAutoresizingMaskIntoConstraints = false
+    barWash.translatesAutoresizingMaskIntoConstraints = false
+    barWash.wantsLayer = true
     addSubview(barFrost)
+    addSubview(barWash)
     addSubview(screen)
     NSLayoutConstraint.activate([
       barFrost.leadingAnchor.constraint(equalTo: leadingAnchor),
       barFrost.trailingAnchor.constraint(equalTo: trailingAnchor),
       barFrost.topAnchor.constraint(equalTo: topAnchor),
       barFrost.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
+      barWash.leadingAnchor.constraint(equalTo: barFrost.leadingAnchor),
+      barWash.trailingAnchor.constraint(equalTo: barFrost.trailingAnchor),
+      barWash.topAnchor.constraint(equalTo: barFrost.topAnchor),
+      barWash.bottomAnchor.constraint(equalTo: barFrost.bottomAnchor),
       screen.leadingAnchor.constraint(equalTo: leadingAnchor),
       screen.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
       screen.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -68,10 +77,14 @@ final class ScreenAndList: NSView {
 
   private var transparencyWatch: NSObjectProtocol?
 
-  /// The wash as the window's appearance and the Mac's transparency have it now.
+  /// The materials and their washes as the window's appearance and the Mac's transparency have them now.
   func updateWash() {
-    wash.layer?.backgroundColor =
-      Frost.wash(light: !Look.isDark(effectiveAppearance), reducesTransparency: Frost.reducesTransparency()).cgColor
+    let light = !Look.isDark(effectiveAppearance)
+    let reduces = Frost.reducesTransparency()
+    for frost in [barFrost, sheet] { frost.material = Frost.material(light: light, reducesTransparency: reduces) }
+    wash.layer?.backgroundColor = Frost.wash(light: light, reducesTransparency: reduces).cgColor
+    barWash.layer?.backgroundColor = Frost.barWash(light: light, reducesTransparency: reduces).cgColor
+    barWash.isHidden = !light || reduces
   }
 
   override func viewDidChangeEffectiveAppearance() {
