@@ -37,6 +37,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   and Speed, Frames a second and Peak hold time in the GIF editor. With the Dark, Light and Auto themes the volumes and
   Peak hold time were drawn with tick marks and no colour, so they looked turned off. Each moves a whole step at a
   time, and so does each press of an arrow key or VoiceOver's increment and decrement.
+- With the Dark, Light and Auto themes, what's chosen is in the theme colour everywhere. The GIF editor's Peaks and
+  Custom Span's region fill the chosen choice with it, as Liquid Glass does, where it was white or grey. The row under
+  the pointer or the keyboard in the window's own menus, such as Band, Traces and Settings' popups, is on the theme
+  colour's darker shade with white words, as the side list's chosen rows are, where it was grey.
 
 ### Fixed
 

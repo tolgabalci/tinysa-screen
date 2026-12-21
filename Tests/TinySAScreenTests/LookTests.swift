@@ -316,6 +316,51 @@ final class LookTests: XCTestCase {
     XCTAssertNil(keeper.highlighted)
   }
 
+  /// The row the pointer or the keyboard is on is on the theme colour's darker shade with white words and a white
+  /// checkmark, in both appearances, as a highlighted row is everywhere in the app's own look. It was grey up to 1.8.0.
+  func testAHighlightedRowIsOnTheThemeColoursShade() throws {
+    let was = Preferences.themeColor
+    defer { Preferences.themeColor = was }
+    Preferences.themeColor = .green
+    let item = NSMenuItem(title: "Labels", action: nil, keyEquivalent: "l")
+    item.state = .on
+    for (look, shade) in [(NSAppearance.Name.aqua, (77, 160, 51)), (.darkAqua, (67, 147, 42))] {
+      let row = MenuRow(frame: NSRect(x: 0, y: 0, width: 200, height: MenuLook.rowHeight))
+      for highlighted in [true, false] {
+        row.pictured = (item, highlighted)
+        let pixels = try drawnOnGrey(row, look)
+        let shaded = pixels.filter { abs($0.0 - shade.0) <= 2 && abs($0.1 - shade.1) <= 2 && abs($0.2 - shade.2) <= 2 }
+        let white = pixels.filter { min($0.0, $0.1, $0.2) >= 245 }
+        if highlighted {
+          XCTAssertGreaterThan(shaded.count, pixels.count / 2, "\(look): the row on the shade")
+          XCTAssertGreaterThan(white.count, 40, "\(look): its words and mark white")
+        } else {
+          XCTAssertEqual(shaded.count, 0, "\(look): a row that isn't highlighted has no fill")
+        }
+      }
+    }
+  }
+
+  /// `view`'s pixels in sRGB, two a point, drawn in `look` over a mid grey, which no row draws.
+  private func drawnOnGrey(_ view: NSView, _ look: NSAppearance.Name) throws -> [(Int, Int, Int)] {
+    let width = Int(view.bounds.width) * 2
+    let height = Int(view.bounds.height) * 2
+    let context = try XCTUnwrap(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(CGColor(srgbRed: 0.5, green: 0.5, blue: 0.5, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    context.scaleBy(x: 2, y: 2)
+    let graphics = NSGraphicsContext(cgContext: context, flipped: false)
+    view.appearance = NSAppearance(named: look)
+    NSAppearance(named: look)?.performAsCurrentDrawingAppearance {
+      view.displayIgnoringOpacity(view.bounds, in: graphics)
+    }
+    let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+    return (0..<(width * height)).map { (Int(bytes[$0 * 4]), Int(bytes[$0 * 4 + 1]), Int(bytes[$0 * 4 + 2])) }
+  }
+
   /// A row shows its item's shortcut as menus do, and a band's span in the lighter ink.
   func testARowsWords() {
     let item = NSMenuItem(title: "Stop & Save Recording", action: nil, keyEquivalent: "r")

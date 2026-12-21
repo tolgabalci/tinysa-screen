@@ -510,11 +510,8 @@ struct RecordingEditor: View {
   /// The peaks over the screen, and how long the GIF holds each level.
   @ViewBuilder private var peaks: some View {
     group("Peaks") {
-      Picker("Peaks", selection: $model.choices.peaks) {
-        ForEach(GIFPeaks.allCases) { peaks in Text(peaks.name).tag(peaks) }
-      }
-      .pickerStyle(.segmented)
-      .labelsHidden()
+      ChoiceSegments(
+        name: "Peaks", choices: GIFPeaks.allCases.map { ($0, $0.name) }, selection: $model.choices.peaks)
       .disabled(!model.clip.hasPeaks)
       .help(
         model.clip.hasPeaks

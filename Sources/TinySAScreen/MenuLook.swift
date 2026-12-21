@@ -105,6 +105,18 @@ enum MenuLook {
     return image
   }
 
+  /// The dot on a row the app's own menu highlights, in the row's words' colour (`colour`): the dot in the theme
+  /// colour would stand on its own darker shade.
+  static func dot(on colour: NSColor) -> NSImage {
+    let image = NSImage(size: NSSize(width: 12, height: 12), flipped: false) { rect in
+      colour.setFill()
+      NSBezierPath(ovalIn: NSRect(x: rect.midX - 3.5, y: rect.midY - 3.5, width: 7, height: 7)).fill()
+      return true
+    }
+    image.accessibilityDescription = "On"
+    return image
+  }
+
   /// The system's own checkmark, as a menu item has it before it's given another.
   private static let systemCheck = NSMenuItem().onStateImage
 
@@ -298,7 +310,8 @@ final class DotMenuItem: RowMenuItem {}
 
 /// A menu item's row, drawn by the app: an icon if the item has one, its words, its shortcut in the lighter ink, and at
 /// the right a checkmark in the accent while it's on, or a chevron for a submenu. The row under the pointer, or the
-/// one the keyboard is on, has a grey fill with round corners.
+/// one the keyboard is on, is on the theme colour's darker shade with round corners (`Look.selectionFill`), and all on
+/// it is white: its words, its shortcut a little less, its mark and its dot.
 final class MenuRow: NSView {
   /// For pictures: drawn as the row under the pointer, and for an item that isn't in a menu.
   var pictured: (item: NSMenuItem, highlighted: Bool)?
@@ -362,10 +375,12 @@ final class MenuRow: NSView {
     guard let item else { return }
     MainActor.assumeIsolated {
       let enabled = item.isEnabled
-      let ink = enabled ? Look.text : Look.ink(0.9 * Look.dimmed, dark: 0.93 * Look.dimmed)
-      let lighter = enabled ? Look.secondary : ink
-      if isHighlighted {
-        Look.on.setFill()
+      let highlighted = isHighlighted  // only ever an enabled row
+      let ink =
+        highlighted ? Look.onSelection : enabled ? Look.text : Look.ink(0.9 * Look.dimmed, dark: 0.93 * Look.dimmed)
+      let lighter = highlighted ? Look.onSelection.withAlphaComponent(0.8) : enabled ? Look.secondary : ink
+      if highlighted {
+        Look.selectionFill().setFill()
         NSBezierPath(roundedRect: bounds.insetBy(dx: MenuLook.inset, dy: 0), xRadius: 6, yRadius: 6).fill()
       }
       var x = bounds.minX + MenuLook.inset + MenuLook.padding + CGFloat(item.indentationLevel) * 12
@@ -384,7 +399,9 @@ final class MenuRow: NSView {
       // The mark: a submenu's chevron, or a checkmark while the item is on (a dash while it's mixed).
       let mark: (LineIcon, NSColor)? =
         item.hasSubmenu
-        ? (.chevronRight, lighter) : item.state == .on ? (.check, Look.checkmark) : item.state == .mixed ? (.minus, Look.checkmark) : nil
+        ? (.chevronRight, lighter)
+        : item.state == .on ? (.check, highlighted ? ink : Look.checkmark)
+        : item.state == .mixed ? (.minus, highlighted ? ink : Look.checkmark) : nil
       if let (icon, colour) = mark {
         let picture = icon.image(item.hasSubmenu ? 12 : 16)
         let place = NSRect(
@@ -397,7 +414,7 @@ final class MenuRow: NSView {
       if item is DotMenuItem {
         // Its dot while it's on, before the chevron: the same place in every row, as a checkmark's.
         if item.state == .on {
-          let dot = MenuLook.dot()
+          let dot = highlighted ? MenuLook.dot(on: ink) : MenuLook.dot()
           let place = NSRect(
             x: right - dot.size.width + 4, y: bounds.midY - dot.size.height / 2, width: dot.size.width,
             height: dot.size.height)

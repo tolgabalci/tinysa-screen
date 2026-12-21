@@ -964,7 +964,8 @@
       guard let folder = environment["TINYSA_SCREEN_SHOWCASE_SPAN"] else { return false }
       let app = NSApplication.shared
       app.setActivationPolicy(.prohibited)  // nothing shown: no window, no icon in the Dock
-      app.appearance = NSAppearance(named: .darkAqua)  // as the README's pictures have it, whatever the Mac's is
+      // Dark, as the README's pictures have it, whatever the Mac's is, unless TINYSA_SCREEN_SHOWCASE_LOOK says light.
+      app.appearance = NSAppearance(named: lookAsked ?? .darkAqua)
       Preferences.register()
       SpanPickerWindow.demoInFront = true  // Set drawn as the default button in front
       SpanPickerWindow.show(

@@ -507,12 +507,9 @@ struct SpanPicker: View {
         Button("Zoom to Span") { model.zoomToSpan() }
           .help("Zooms the chart to the span, with some room on each side")
         Spacer(minLength: 8)
-        Picker("Region", selection: $model.region) {
-          ForEach(SpanModel.Region.allCases) { region in Text(region.name).tag(region) }
-        }
-        .pickerStyle(.segmented)
-        .modifier(ThemeTint())  // the region chosen in the theme colour
-        .labelsHidden()
+        ChoiceSegments(
+          name: "Region", choices: SpanModel.Region.allCases.map { ($0, $0.name) }, selection: $model.region,
+          tinted: true)  // the region chosen in the theme colour
         .frame(width: 210)
         .help("Shows the bands for the Americas, Europe or both, where the two differ")
       }

@@ -1294,16 +1294,34 @@ final class HighlightWatcher: NSObject, NSMenuDelegate {
   func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) { told(item.map(\.tag)) }
 }
 
-/// A choice of a few, side by side, as Settings' controls stand: filled, the chosen one in the theme colour, each other
-/// filling more under the pointer and while pressed. Each choice's tooltip says what it is.
+/// A choice of a few, side by side, in the app's own look: on a filled track, the chosen one in the theme colour (in
+/// the window in front, else the grey of what's on behind), each other filling more under the pointer and while
+/// pressed. Every choice is as wide as the widest, as the system's segments are, or with `fills` as wide as the room
+/// given shared out, and as tall as the control size says. A choice's tooltip says what it is, where it has one.
 struct SettingSegments<Value: Hashable>: View {
   var name: String
-  var choices: [(value: Value, title: String, help: String)]
+  var choices: [(value: Value, title: String, help: String?)]
   @Binding var selection: Value
+  var fills = false
   @State private var hovered: Value?
   @Environment(\.isEnabled) private var enabled
+  @Environment(\.controlSize) private var size
+  @Environment(\.controlActiveState) private var active
+
+  /// A choice's height and words for the control size: the system's segmented control's.
+  private var metrics: (height: CGFloat, font: NSFont) {
+    switch size {
+    case .mini: (14, .systemFont(ofSize: NSFont.systemFontSize(for: .mini)))
+    case .small: (16, .systemFont(ofSize: NSFont.systemFontSize(for: .small)))
+    case .large: (24, .systemFont(ofSize: NSFont.systemFontSize(for: .large)))
+    default: (20, .systemFont(ofSize: NSFont.systemFontSize))
+    }
+  }
 
   var body: some View {
+    let (height, font) = metrics
+    let inFront = active != .inactive
+    let width = ceil(choices.map { ($0.title as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0) + 20
     HStack(spacing: 2) {
       ForEach(choices, id: \.value) { choice in
         let chosen = choice.value == selection
@@ -1311,21 +1329,22 @@ struct SettingSegments<Value: Hashable>: View {
           selection = choice.value
         } label: {
           Text(choice.title)
+            .font(Font(font))
             .lineLimit(1)
-            .padding(.horizontal, 10)
-            .frame(height: 24)
-            .foregroundStyle(Color(nsColor: chosen ? Look.onAccent : Look.text))
+            .frame(minWidth: width, maxWidth: fills ? .infinity : width, minHeight: height, maxHeight: height)
+            .foregroundStyle(Color(nsColor: chosen && inFront ? Look.onAccent : Look.text))
         }
-        .buttonStyle(SegmentStyle(chosen: chosen, hovering: hovered == choice.value))
+        .buttonStyle(SegmentStyle(chosen: chosen, inFront: inFront, hovering: hovered == choice.value))
         .onHover { hovered = $0 ? choice.value : (hovered == choice.value ? nil : hovered) }
-        .help(choice.help)
+        .help(choice.help ?? "")
         .accessibilityLabel(choice.title)
         .accessibilityAddTraits(chosen ? [.isSelected] : [])
       }
     }
     .padding(2)
-    .background(RoundedRectangle(cornerRadius: Look.corner(height: 28)).fill(Color(nsColor: Look.button)))
-    .fixedSize()
+    .background(
+      RoundedRectangle(cornerRadius: Look.corner(height: height + 4)).fill(Color(nsColor: Look.button)))
+    .fixedSize(horizontal: !fills, vertical: true)
     .opacity(enabled ? 1 : Double(Look.dimmed) + 0.15)
     .accessibilityElement(children: .contain)
     .accessibilityLabel(name)
@@ -1333,19 +1352,51 @@ struct SettingSegments<Value: Hashable>: View {
 
   private struct SegmentStyle: ButtonStyle {
     var chosen: Bool
+    var inFront: Bool
     var hovering: Bool
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
       let pressed = configuration.isPressed
+      let hovering = hovering && enabled
+      // Chosen, in the theme colour in the window in front and the grey of what's on behind.
       let fill: NSColor =
-        chosen
-        ? Look.accentFill(hovering: hovering && enabled, pressed: pressed)
-        : pressed ? Look.pressed : hovering && enabled ? Look.onHover : .clear
+        chosen && inFront
+        ? Look.accentFill(hovering: hovering, pressed: pressed)
+        : pressed ? Look.pressed : hovering ? Look.onHover : chosen ? Look.on : .clear
       return configuration.label
-        .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: fill)))
-        .contentShape(RoundedRectangle(cornerRadius: 6))
+        .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: fill)))
+        .contentShape(RoundedRectangle(cornerRadius: 5))
     }
+  }
+}
+
+/// A choice of a few as segments: the app's own (`SettingSegments`) in its own look, where the system's chosen segment
+/// is white or grey whatever the theme colour, and the system's segmented picker in macOS 26's look, which fills the
+/// chosen one with the accent itself. Either fills the width it's given, as the system's does. `tinted` gives the
+/// system's the theme colour chosen in Settings (`ThemeTint`).
+struct ChoiceSegments<Value: Hashable>: View {
+  var name: String
+  var choices: [(value: Value, title: String)]
+  @Binding var selection: Value
+  var tinted = false
+
+  var body: some View {
+    if ToolbarLook.glass {
+      // A tint of its own only when asked: one put on the window's choices around it stays in force otherwise.
+      if tinted { picker.modifier(ThemeTint()) } else { picker }
+    } else {
+      SettingSegments(
+        name: name, choices: choices.map { ($0.value, $0.title, nil) }, selection: $selection, fills: true)
+    }
+  }
+
+  private var picker: some View {
+    Picker(name, selection: $selection) {
+      ForEach(choices, id: \.value) { choice in Text(choice.title).tag(choice.value) }
+    }
+    .pickerStyle(.segmented)
+    .labelsHidden()
   }
 }
 
