@@ -357,16 +357,15 @@ struct SettingsView: View {
       HStack(spacing: 10) {
         let preview = enter ? VolumePreview.enter : VolumePreview.leave
         let play = { PeakSounds.shared.preview(sound, enter: enter) }
-        Slider(
+        StepSlider(
           value: Binding(
-            get: { Double(step.wrappedValue) },
+            get: { step.wrappedValue },
             set: {
-              let level = Int($0.rounded())
-              guard level != step.wrappedValue else { return }
-              step.wrappedValue = level
-              preview.moved(to: level, play: play)
+              guard $0 != step.wrappedValue else { return }
+              step.wrappedValue = $0
+              preview.moved(to: $0, play: play)
             }),
-          in: Double(PeakSoundLevel.steps.lowerBound)...Double(PeakSoundLevel.steps.upperBound), step: 1
+          range: PeakSoundLevel.steps, label: label
         ) { editing in
           if editing {
             preview.began(at: step.wrappedValue)
@@ -376,10 +375,9 @@ struct SettingsView: View {
         }
         .frame(width: 180)
         .disabled(!enabled)
-        .accessibilityLabel(label)
-        .accessibilityValue("\(step.wrappedValue)")
         Text("\(step.wrappedValue)").monospacedDigit().foregroundStyle(Color(nsColor: Look.secondary))
           .frame(width: 20, alignment: .trailing)
+          .opacity(enabled ? 1 : Double(Look.dimmed) + 0.15)  // as the row's label is
       }
     }
   }

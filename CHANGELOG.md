@@ -29,6 +29,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   were drawn at the window's very edge. Your window stays the size it is. Actual, Double and Triple Size give the
   picture the size they did, in a window wider by the margins. Recordings, GIFs and screenshots have no margin.
 - The first time the app opens, the picture is at exactly twice the tinySA's size. The title bar took a little of it.
+- The sliders fill with the theme colour up to their knob, as the Mac's own do: the peak sounds' volumes in Settings,
+  and Speed, Frames a second and Peak hold time in the GIF editor. With the Dark, Light and Auto themes the volumes and
+  Peak hold time were drawn with tick marks and no colour, so they looked turned off. Each moves a whole step at a
+  time, and so does each press of an arrow key or VoiceOver's increment and decrement.
 
 ### Fixed
 

@@ -3,6 +3,20 @@
   import SwiftUI
   import TinySAKit
 
+  /// A window drawn as the key window though it never is, for the showcase's pictures: AppKit's own answers, and the
+  /// ones it asks of a window that aren't public, all say it's in front. It adds nothing to `ThemedWindow`, so a window
+  /// made as one can be made one of these.
+  final class InFrontWindow: ThemedWindow {
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
+    @objc var hasKeyAppearance: Bool { true }
+    @objc var hasMainAppearance: Bool { true }
+    @objc var _hasActiveAppearance: Bool { true }
+    @objc var _hasActiveAppearanceIgnoringKeyFocus: Bool { true }
+    @objc var _hasKeyAppearance: Bool { true }
+    @objc var _hasMainAppearance: Bool { true }
+  }
+
   /// For working on the editor, in debug builds only: with TINYSA_SCREEN_EDITOR_DEMO set to a folder of PNG screens,
   /// the app opens the editor on its own, on a made-up recording of them (a minute kept before Record, ten seconds
   /// after), without the analyzer, the control socket or the app's window. With TINYSA_SCREEN_EDITOR_SNAPSHOTS set to
@@ -336,7 +350,9 @@
 
     /// `window` drawn as the window in front is, by AppKit's own switches for it, though the app never comes forward:
     /// so a picture shows what the user sees, and nobody's typing is taken.
-    static func drawInFront(_ window: NSWindow, again: Bool = false) {
+    /// `asKey`: it says it's the key window too (`sayInFront`), for Settings' and the editor's pictures.
+    static func drawInFront(_ window: NSWindow, again: Bool = false, asKey: Bool = false) {
+      if asKey { sayInFront(window) }
       for name in ["_setForceActiveControls:", "_setForceMainAppearance:", "_setHasActiveAppearance:"] {
         let selector = NSSelectorFromString(name)
         guard window.responds(to: selector) else {
@@ -352,6 +368,14 @@
       for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
         window.standardWindowButton(kind)?.needsDisplay = true  // their colours, in front
       }
+    }
+
+    /// Makes `window` say it's the key and main window, as AppKit asks before it draws a default button or a slider's
+    /// fill in the accent: with the switches above alone those drew grey, as in a window behind. Only a window whose
+    /// class is `ThemedWindow` itself: one that's observed has a class made for that, and taking it away crashed the
+    /// editor in macOS 26's look, so the editor's is made an `InFrontWindow` from the start.
+    private static func sayInFront(_ window: NSWindow) {
+      if object_getClass(window) == ThemedWindow.self { object_setClass(window, InFrontWindow.self) }
     }
 
     /// The hold of `screen`, its labels as if read (902 to 928 MHz, +10 dBm at the top, 10 dB a division of 24

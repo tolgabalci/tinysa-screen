@@ -457,11 +457,13 @@ struct RecordingEditor: View {
     }
     group("Speed") {
       HStack(spacing: 8) {
-        Slider(value: Binding(get: { model.speed }, set: { model.speed = $0.rounded() }), in: 1...20)
-          .accessibilityValue("\(Int(model.speed)) times")
+        StepSlider(
+          value: Binding(get: { Int(model.speed.rounded()) }, set: { model.speed = Double($0) }), range: 1...20,
+          label: "Speed", spoken: { "\($0) times" })
         Text("\(Int(model.speed))×")
           .monospacedDigit()
           .frame(width: 30, alignment: .trailing)
+          .modifier(DimmedWhenDisabled())
       }
       Text("Plays in \(TimeText.duration(model.choices.playingTime(of: model.trim.duration)))")
         .font(.callout)
@@ -477,19 +479,15 @@ struct RecordingEditor: View {
     group("Frames a second") {
       HStack(spacing: 8) {
         // 1 to 10, then Full: every frame.
-        Slider(
+        StepSlider(
           value: Binding(
-            get: { Double(model.framesPerSecond ?? 11) },
-            set: { value in
-              let frames = Int(value.rounded())
-              model.framesPerSecond = frames > 10 ? nil : frames
-            }),
-          in: 1...11
-        )
-        .accessibilityValue(model.framesPerSecond.map { "\($0) a second" } ?? "Every frame")
+            get: { model.framesPerSecond ?? 11 },
+            set: { model.framesPerSecond = $0 > 10 ? nil : $0 }),
+          range: 1...11, label: "Frames a second", spoken: { $0 > 10 ? "Every frame" : "\($0) a second" })
         Text(model.framesPerSecond.map { "\($0)" } ?? "Full")
           .monospacedDigit()
           .frame(width: 34, alignment: .trailing)
+          .modifier(DimmedWhenDisabled())
       }
     }
     .disabled(model.speed <= 1)
@@ -544,16 +542,16 @@ struct RecordingEditor: View {
     }
     group("Peak hold time") {
       HStack(spacing: 8) {
-        Slider(
+        StepSlider(
           value: Binding(
-            get: { Double(GIFHold.choices.firstIndex(of: model.holdSeconds) ?? 0) },
-            set: { model.holdSeconds = GIFHold.choices[min(max(Int($0.rounded()), 0), GIFHold.choices.count - 1)] }),
-          in: 0...Double(GIFHold.choices.count - 1), step: 1
-        )
-        .accessibilityValue(GIFHold.spoken(model.holdSeconds))
+            get: { GIFHold.choices.firstIndex(of: model.holdSeconds) ?? 0 },
+            set: { model.holdSeconds = GIFHold.choices[min(max($0, 0), GIFHold.choices.count - 1)] }),
+          range: 0...(GIFHold.choices.count - 1), label: "Peak hold time",
+          spoken: { GIFHold.spoken(GIFHold.choices[min(max($0, 0), GIFHold.choices.count - 1)]) })
         Text(GIFHold.name(model.holdSeconds))
           .monospacedDigit()
           .frame(width: 100, alignment: .trailing)  // "Entire recording" is 97 points
+          .modifier(DimmedWhenDisabled())
       }
     }
     .disabled(!peaksShown)
@@ -631,6 +629,7 @@ struct RecordingEditor: View {
     VStack(alignment: .leading, spacing: 5) {
       Text(title)
         .font(.headline)
+        .modifier(DimmedWhenDisabled())
       content()
     }
   }
@@ -869,7 +868,8 @@ final class EditorWindow: NSObject, NSWindowDelegate {
 
   /// `inFront`: drawn as the window in front though it never is, for the showcase's pictures (debug builds): its
   /// controls in the theme colour, where SwiftUI draws a window that isn't key in grey (macOS 27's look did, for the
-  /// README's editor GIFs).
+  /// README's editor GIFs), and AppKit's, its default button and its sliders' fill, as in the key window
+  /// (`InFrontWindow`).
   init(model: TrimModel, note: String?, inFront: Bool = false, done: @escaping (RecordingEditor.Action?) -> Void) {
     self.model = model
     // The theme colour on the choices and Save alone (`ThemeTint`): on the whole window it put Choose…, Cancel and
@@ -878,7 +878,11 @@ final class EditorWindow: NSObject, NSWindowDelegate {
     let host = NSHostingController(
       rootView: inFront ? AnyView(editor.environment(\.controlActiveState, .key)) : AnyView(editor))
     host.sizingOptions = [.minSize]
-    window = ThemedWindow(contentViewController: host)
+    #if DEBUG
+      window = inFront ? InFrontWindow(contentViewController: host) : ThemedWindow(contentViewController: host)
+    #else
+      window = ThemedWindow(contentViewController: host)
+    #endif
     window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
     window.title = "Recording at \(TimeText.clock(model.began))"
     window.isReleasedWhenClosed = false

@@ -673,7 +673,7 @@
         Double($0)
       }
       if asked.count == 2 { editor.window.setContentSize(NSSize(width: asked[0], height: asked[1])) }
-      EditorDemo.drawInFront(editor.window)
+      EditorDemo.drawInFront(editor.window, asKey: true)
       // The editor at given content sizes instead (TINYSA_SCREEN_SHOWCASE_EDITOR_SIZES="1036x1037,860x1100"): pictured
       // once at each, a moment after it's laid out, as `size-WxH.png`; then the app quits.
       if let sizes = environment["TINYSA_SCREEN_SHOWCASE_EDITOR_SIZES"] {
@@ -941,7 +941,7 @@
         let size = window.frame.size
         window.setFrameOrigin(NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2))
       }
-      EditorDemo.drawInFront(window)
+      EditorDemo.drawInFront(window, asKey: true)
       let looks: [(NSAppearance.Name, String)] = [(.darkAqua, "dark"), (.aqua, "light")]
       let pages = SettingsSection.allCases.flatMap { section in looks.map { (section, $0.0, $0.1) } }
       func picture(_ index: Int) {
