@@ -51,8 +51,16 @@
     /// The traces whose buttons the window's pictures show on (TINYSA_SCREEN_SHOWCASE_TRACES=1,2), as if read from
     /// the analyzer: nil when not asked for, and the buttons are as with no analyzer.
     static var tracesShown: Set<Int>? {
-      environment["TINYSA_SCREEN_SHOWCASE_TRACES"].map { Set($0.split(separator: ",").compactMap { Int($0) }) }
+      (environment["TINYSA_SCREEN_SHOWCASE_TRACES"] ?? (themeArtAsked ? "1,2" : nil))
+        .map { Set($0.split(separator: ",").compactMap { Int($0) }) }
     }
+    /// The pictures Settings' themes are drawn from asked for (TINYSA_SCREEN_SHOWCASE_THEME_ART, a folder:
+    /// `themeArt`). The window is then as they have it, whatever else is set: Traces 1 and 2 on, no Last recording,
+    /// no GIF, the side list shown, and as wide as its toolbar has one Traces button and Clear, 1250 points in the
+    /// app's own look and 1400 in Liquid Glass's. With TINYSA_SCREEN_SHOWCASE_THEME_ART_BARS, the title bars alone:
+    /// no labels read, no frame or hold saved.
+    static var themeArtAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_THEME_ART"] != nil }
+    static var themeArtBarsOnly: Bool { themeArtAsked && environment["TINYSA_SCREEN_SHOWCASE_THEME_ART_BARS"] != nil }
     /// The peaks as paused in the window's pictures (TINYSA_SCREEN_SHOWCASE_PAUSED): the side list's header shows
     /// Play and Paused.
     static var pausedAsked: Bool { environment["TINYSA_SCREEN_SHOWCASE_PAUSED"] != nil }
@@ -237,10 +245,10 @@
     /// over it (`hold.txt`), and the window's title bar in this program's look in each of the theme colours
     /// (`toolbar-<look>-<colour>.png`, with `toolbar-<look>.txt` saying the sheet's colour under it and the bar's
     /// height): the window's buttons, then its toolbar from Pointer to Record, the title left out. The Liquid Glass
-    /// copy makes `glass`, the other `dark` and `light`. Run with TINYSA_SCREEN_SHOWCASE_NO_LINK.
+    /// copy makes `glass`, the other `dark` and `light`. `themeArtAsked` sets the window as they have it.
     static func themeArt(window: NSWindow, last: Frame, hold: PeakHold.State?, folder: URL) {
       try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-      if !ToolbarLook.glass {
+      if !ToolbarLook.glass, !themeArtBarsOnly {
         save(last.image, folder.appendingPathComponent("frame.png"))
         try? hold?.savedText.write(to: folder.appendingPathComponent("hold.txt"), atomically: true, encoding: .utf8)
       }
@@ -446,7 +454,7 @@
       }
       let defaults = Preferences.defaults
       // "list": Labels with the Side List, as Peaks › List was up to 1.7.
-      let asked = environment["TINYSA_SCREEN_SHOWCASE_DISPLAY"] ?? "labels"
+      let asked = environment["TINYSA_SCREEN_SHOWCASE_DISPLAY"] ?? (themeArtAsked ? "list" : "labels")
       let sideList = asked == "list"
       let display = sideList ? .labels : PeakDisplay(rawValue: asked)
       defaults.set(display != nil, forKey: Preferences.Key.peakHold)
@@ -470,7 +478,10 @@
       window.setContentSize(NSSize(width: width + list + sides, height: width * 2 / 3 + window.barOverContent))
       // The whole window at one size (TINYSA_SCREEN_SHOWCASE_SIZE=1280x800, the list within it), for pictures that are
       // to match others.
-      let size = (environment["TINYSA_SCREEN_SHOWCASE_SIZE"] ?? "").split(separator: "x").compactMap { Double($0) }
+      let themeArtSize = themeArtAsked ? (ToolbarLook.glass ? "1400x800" : "1250x800") : ""
+      let size = (environment["TINYSA_SCREEN_SHOWCASE_SIZE"] ?? themeArtSize).split(separator: "x").compactMap {
+        Double($0)
+      }
       if size.count == 2 {
         window.setFrame(NSRect(origin: window.frame.origin, size: NSSize(width: size[0], height: size[1])), display: false)
       }
@@ -502,7 +513,7 @@
       ToolbarLook.drawnInFront = true
       ToolbarLook.redraw(window.toolbar)
       // The Last recording link, unless TINYSA_SCREEN_SHOWCASE_NO_LINK: without it the toolbar has its room.
-      if environment["TINYSA_SCREEN_SHOWCASE_NO_LINK"] == nil {
+      if environment["TINYSA_SCREEN_SHOWCASE_NO_LINK"] == nil, !themeArtAsked {
         made(out.appendingPathComponent("tinySA 2026-11-28 at 09.41.07.gif"))
       }
       let labels = Labels()
@@ -524,7 +535,7 @@
         guard i < frames.count else { return typing() }
         let frame = frames[i]
         show(frame.image)
-        hold.add(frame.screen, at: frame.time, labels: labels.scale(of: frame.screen))
+        hold.add(frame.screen, at: frame.time, labels: themeArtBarsOnly ? nil : labels.scale(of: frame.screen))
         if display != nil { peaks(hold.state) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
           save(picture(of: window), pictures.appendingPathComponent(String(format: "%04d.png", i)))
@@ -624,7 +635,7 @@
             GIF.still(last.screen, caption: Caption(clock: last.time), options: options, peaks: state).image(),
             out.appendingPathComponent("still.png"))
         }
-        if environment["TINYSA_SCREEN_SHOWCASE_NOGIF"] == nil,
+        if environment["TINYSA_SCREEN_SHOWCASE_NOGIF"] == nil, !themeArtAsked,
           let (clip, _) = recording(frames, labels: labels, began: 0)
         {
           var options = GIFOptions(

@@ -327,7 +327,9 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   (`ThemePicker`, `ThemeArtwork`), drawn off the main thread from a real frame and its hold (Resources/ThemeArt's
   `frame.png` and `hold.txt`) in the theme colour and the labels' colour. Appearance's are a strip of the window's top:
   its title bar, pictured by the showcase in each look and theme colour (`toolbar-<look>-<colour>.png`), over the
-  picture as the window draws it. Change the toolbar, and make them again with `scripts/theme-art.sh <frames>`.
+  picture as the window draws it. Change the toolbar, and make them again with `scripts/theme-art.sh` (with a folder
+  of frames, the frame and hold too). The scenarios' themes area, which the toolbar's files select, makes them again
+  from the build and fails where one no longer matches the shipped picture.
   The arrows move a picker's ring and Space or Return chooses, so moving past Liquid Glass never offers its restart.
 - **Room for buttons.** The app's own look keeps every step to a narrower window than the look up to 1.7 did, and
   goes down to 480 points. Liquid Glass needs more room for the same step, since the system's segments are wider: its
