@@ -221,6 +221,18 @@
 
     // MARK: The window
 
+    /// `then` once `seconds` have gone and the themes' pictures are drawn and shown, if they're being drawn
+    /// (`ThemeArtwork.ready`), a tenth of a second later: a debug build takes seconds to draw them. A minute at most.
+    static func whenThemesDrawn(after seconds: TimeInterval, waited: TimeInterval = 0, _ then: @escaping () -> Void) {
+      DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+        let artwork = ThemeArtwork.shared
+        if artwork.drawing, waited < 60 {
+          return whenThemesDrawn(after: 0.2, waited: waited + seconds, then)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: then)
+      }
+    }
+
     /// What Settings' themes are drawn from (`ThemeArtwork`), into `folder`: the last frame (`frame.png`) and the hold
     /// over it (`hold.txt`), and the window's title bar in this program's look in each of the theme colours
     /// (`toolbar-<look>-<colour>.png`, with `toolbar-<look>.txt` saying the sheet's colour under it and the bar's
@@ -875,7 +887,7 @@
         func pose(_ index: Int) {
           guard index < wanted.count else { exit(0) }
           editor.window.setContentSize(wanted[index])
-          DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+          whenThemesDrawn(after: 2.5) {
             let name = "size-\(Int(wanted[index].width))x\(Int(wanted[index].height)).png"
             save(picture(of: editor.window), pictures.appendingPathComponent(name))
             print("Pictured the editor at \(editor.window.contentLayoutRect.size): \(name)")
@@ -1152,7 +1164,7 @@
         settings.choice.section = section
         app.appearance = NSAppearance(named: look)
         EditorDemo.drawInFront(window, again: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+        whenThemesDrawn(after: 1) {
           save(
             Showcase.picture(of: window),
             URL(fileURLWithPath: folder).appendingPathComponent("settings-\(section.rawValue)-\(name).png"))

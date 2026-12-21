@@ -20,6 +20,8 @@ final class ThemeArtwork: ObservableObject {
   /// The window's strips by look ("dark", "light", "glass") and the GIFs' pictures by theme.
   @Published private(set) var strips: [String: NSImage] = [:]
   @Published private(set) var gifs: [PictureTheme: NSImage] = [:]
+  /// Pictures are being drawn for the settings as they are now, not shown yet: what the showcase waits for.
+  private(set) var drawing = false
 
   /// The width of a strip over its height, and of a GIF's picture: for their room before they're drawn.
   static let stripAspect: CGFloat = 4.6
@@ -55,6 +57,7 @@ final class ThemeArtwork: ObservableObject {
     let now = Drawn(colour: Self.nearestColour, dark: dark, light: light)
     guard now != drawn else { return }
     drawn = now
+    drawing = true
     let glass = LookChoice.offered
     DispatchQueue.global(qos: .userInitiated).async {
       let began = Date()
@@ -69,6 +72,7 @@ final class ThemeArtwork: ObservableObject {
           guard ThemeArtwork.shared.drawn == now else { return }
           ThemeArtwork.shared.strips = made.strips.mapValues { NSImage(cgImage: $0, size: .zero) }
           ThemeArtwork.shared.gifs = made.gifs.mapValues { NSImage(cgImage: $0, size: .zero) }
+          ThemeArtwork.shared.drawing = false
         }
       }
     }
@@ -198,12 +202,40 @@ final class ThemeArtwork: ObservableObject {
 
   nonisolated static func draw(colour: ThemeColor, dark: PeakLook, light: PeakLook, glass: Bool) -> Made {
     var made = Made()
-    guard let source else { return made }
-    for theme in [PictureTheme.dark, .light] {
-      made.gifs[theme] = gifPicture(source, theme: theme, look: theme == .light ? light : dark)
+    func timed<T>(_ what: String, _ work: () -> T) -> T {
+      let began = Date()
+      defer {
+        #if DEBUG
+          if ProcessInfo.processInfo.environment["TINYSA_SCREEN_THEME_TIMES"] != nil {
+            print("\(what): \(Int(Date().timeIntervalSince(began) * 1000)) ms")
+          }
+        #endif
+      }
+      return work()
     }
-    for look in ["dark", "light"] + (glass ? ["glass"] : []) {
-      made.strips[look] = strip(source, look: look, colour: colour, peaks: look == "light" ? light : dark)
+    guard let source = timed("frame and hold read", { source }) else { return made }
+    // Each picture on a thread of its own, about 25 ms each in an optimized build: together in the time of one.
+    let jobs: [(String, () -> CGImage?)] =
+      [PictureTheme.dark, .light].map { theme in
+        ("gif-\(theme)", { gifPicture(source, theme: theme, look: theme == .light ? light : dark) })
+      }
+      + (["dark", "light"] + (glass ? ["glass"] : [])).map { look in
+        (look, { strip(source, look: look, colour: colour, peaks: look == "light" ? light : dark) })
+      }
+    var drawn = [CGImage?](repeating: nil, count: jobs.count)
+    let lock = NSLock()
+    DispatchQueue.concurrentPerform(iterations: jobs.count) { i in
+      let image = timed(jobs[i].0) { jobs[i].1() }
+      lock.lock()
+      drawn[i] = image
+      lock.unlock()
+    }
+    for (job, image) in zip(jobs, drawn) {
+      switch job.0 {
+      case "gif-dark": made.gifs[.dark] = image
+      case "gif-light": made.gifs[.light] = image
+      default: made.strips[job.0] = image
+      }
     }
     return made
   }
