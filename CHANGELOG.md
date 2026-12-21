@@ -46,8 +46,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 ### Fixed
 
 - Quitting while the tinySA is drawing its screen no longer takes a second longer than at other times. The app waited
-  for an answer the tinySA doesn't give in the middle of a drawing, and now lets the drawing finish first. Handing the
-  tinySA to a program is quicker the same way.
+  for an answer the tinySA doesn't give in the middle of a drawing, and now lets the drawing finish first.
 - Last recording's preview goes away when a window manager or another program moves the window, as it does when you drag
   it. It was carried along with the window, and at a display's edge it ran onto the next display.
 - With the Dark, Light and Auto themes, Return, Enter and Space choose the highlighted row in the window's own menus, such

@@ -3417,20 +3417,19 @@ public final class Session {
       // one loses its echo (firmware v1.4-333), and the wait below then ran out its whole second, as a quit did whenever
       // it came during a drawing (1.2 s to let go, where 0.2 s between drawings). The port says whether one is under
       // way, not `bursts`, which the stream stopped being read for as the stop was asked. Nothing in the first 40 ms:
-      // none is. A pause inside a drawing taken for its end costs that second again, no more: the one second counts
-      // both waits.
-      let deadline = Date() + 1
+      // none is. Half a second at most: drawings that follow one another with no moment between them (a fast sweep)
+      // never end it, and the wait for the echo keeps half a second of its own, the drawing under way fed through the
+      // stream meanwhile, so nothing is taken for the prompt or a reply. Both end within the one second the echo had.
       if stream != nil {
-        let looked = Date()
         var lastBytes: Date?
-        while Date() < deadline {
+        while Date().timeIntervalSince(began) < 0.5 {
           guard let bytes = try? port.read(timeout: 0.02) else { break }
           if !bytes.isEmpty {
             lastBytes = Date()
             stream?.feed(bytes) { _ in }
           } else if let lastBytes, Date().timeIntervalSince(lastBytes) >= Bursts.gap {
             break
-          } else if lastBytes == nil, Date().timeIntervalSince(looked) >= 0.04 {
+          } else if lastBytes == nil, Date().timeIntervalSince(began) >= 0.04 {
             break
           }
         }
@@ -3438,6 +3437,7 @@ public final class Session {
       let drained = Date().timeIntervalSince(began)
       if stream != nil, (try? port.write("refresh off\r")) != nil {
         // Regions still on their way, then the echo: wait for it so nothing is cut off mid-region.
+        let deadline = max(began + 1, Date() + 0.5)
         var seen = ""
         while Date() < deadline, !seen.contains("refresh off") {
           guard let bytes = try? port.read(timeout: 0.05) else { break }
