@@ -23,15 +23,14 @@ final class SettingsThemeColorTests: XCTestCase {
     RunLoop.current.run(until: Date().addingTimeInterval(0.3))
     /// How many pixels of the list and of the page are near the colour.
     func count(within: Int = 24, near colours: (Int, Int, Int)...) throws -> (list: Int, page: Int) {
-      let rep = NSBitmapImageRep(cgImage: try XCTUnwrap(Showcase.picture(of: window)))
+      let picture = try Pixels(try XCTUnwrap(Showcase.picture(of: window)))
       var counts = (list: 0, page: 0)
-      for y in stride(from: 0, to: rep.pixelsHigh, by: 2) {
-        for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
-          guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-          let (r, g, b) = (Int(c.redComponent * 255), Int(c.greenComponent * 255), Int(c.blueComponent * 255))
+      for y in stride(from: 0, to: picture.height, by: 2) {
+        for x in stride(from: 0, to: picture.width, by: 2) {
+          let (r, g, b) = picture[x, y]
           guard colours.contains(where: { abs(r - $0.0) < within && abs(g - $0.1) < within && abs(b - $0.2) < within })
           else { continue }
-          if x < rep.pixelsWide * 2 / 7 { counts.list += 1 } else { counts.page += 1 }
+          if x < picture.width * 2 / 7 { counts.list += 1 } else { counts.page += 1 }
         }
       }
       return counts
@@ -81,12 +80,11 @@ final class SettingsThemeColorTests: XCTestCase {
     RunLoop.current.run(until: Date().addingTimeInterval(0.3))
     /// The page's saturated colours, in steps of 8, and how many pixels of each.
     func colours() throws -> [String: Int] {
-      let rep = NSBitmapImageRep(cgImage: try XCTUnwrap(Showcase.picture(of: window)))
+      let picture = try Pixels(try XCTUnwrap(Showcase.picture(of: window)))
       var seen: [String: Int] = [:]
-      for y in 0..<rep.pixelsHigh {
-        for x in (rep.pixelsWide * 2 / 7)..<rep.pixelsWide {
-          guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-          let (r, g, b) = (Int(c.redComponent * 255), Int(c.greenComponent * 255), Int(c.blueComponent * 255))
+      for y in 0..<picture.height {
+        for x in (picture.width * 2 / 7)..<picture.width {
+          let (r, g, b) = picture[x, y]
           if max(r, g, b) - min(r, g, b) > 90 { seen["\(r / 8 * 8),\(g / 8 * 8),\(b / 8 * 8)", default: 0] += 1 }
         }
       }
@@ -102,5 +100,37 @@ final class SettingsThemeColorTests: XCTestCase {
       XCTAssertLessThan(try colours()[pink] ?? 0, 20, "\(next): no pink dot left")
     }
     XCTAssertFalse(window.isVisible, "never shown")
+  }
+}
+
+/// A picture's pixels in sRGB, 0 to 255, as the picture holds them. `NSBitmapImageRep.colorAt(x:y:)` gives a
+/// picture's colours in Generic RGB whatever space it's in, so turned into sRGB they came out lighter: green's shade for
+/// a chosen row, (77, 160, 51), read as (92, 172, 66), and the test found none of it.
+private struct Pixels {
+  let width: Int
+  let height: Int
+  private let bytes: [UInt8]
+  struct NoContext: Error {}
+
+  init(_ image: CGImage) throws {
+    (width, height) = (image.width, image.height)
+    var bytes = [UInt8](repeating: 0, count: width * height * 4)
+    let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+      guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+        let context = CGContext(
+          data: buffer.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+          bytesPerRow: image.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      else { return false }
+      context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+      return true
+    }
+    guard drawn else { throw NoContext() }
+    self.bytes = bytes
+  }
+
+  /// The pixel `x` across and `y` down from the top left.
+  subscript(x: Int, y: Int) -> (Int, Int, Int) {
+    let at = (y * width + x) * 4
+    return (Int(bytes[at]), Int(bytes[at + 1]), Int(bytes[at + 2]))
   }
 }
