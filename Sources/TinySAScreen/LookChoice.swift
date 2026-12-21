@@ -116,5 +116,34 @@ enum AppAppearance: String, CaseIterable {
   @MainActor
   static func apply() {
     NSApp.appearance = worn(chosen: Preferences.appearance, glass: ToolbarLook.glass).appearance
+    MacAppearance.record()
+  }
+}
+
+/// Whether the Mac is light now (System Settings › Appearance), for what's asked off the main thread, as a program's
+/// GIF with the window's theme is. The app keeps AppKit's answer as it changes while it follows the Mac, which holds
+/// under the Mac's Auto too. The command line, with no app, reads the Mac's setting.
+enum MacAppearance {
+  private static let lock = NSLock()
+  nonisolated(unsafe) private static var known: Bool?
+  @MainActor private static var watch: NSKeyValueObservation?
+
+  static var isLight: Bool {
+    lock.withLock { known } ?? (UserDefaults.standard.string(forKey: "AppleInterfaceStyle") != "Dark")
+  }
+
+  /// Keeps the answer from now on, as the Mac changes.
+  @MainActor
+  static func follow() {
+    record()
+    watch = NSApp.observe(\.effectiveAppearance) { _, _ in MainActor.assumeIsolated { record() } }
+  }
+
+  /// AppKit's answer now, while the app follows the Mac: with a theme of its own the app's appearance isn't the Mac's.
+  @MainActor
+  static func record() {
+    guard let app = NSApp, app.appearance == nil else { return }
+    let light = !Look.isDark(app.effectiveAppearance)
+    lock.withLock { known = light }
   }
 }

@@ -341,10 +341,10 @@ enum Preferences {
   }
 
   /// Light or dark, for a program's GIF or picture made now where it asks for the window's (`ThemeChoice.window`), as the
-  /// app's own are. Asked off the main thread, and by the command line with no app open, so it goes by the settings, not
-  /// by a window.
+  /// app's own are. Asked off the main thread, and by the command line with no app open, so it goes by the settings and
+  /// the Mac's appearance as the app last had it (`MacAppearance`), not by a window.
   static func programTheme(
-    in defaults: UserDefaults = Preferences.defaults, glass: Bool = LookChoice.runsGlassCopy, macIsLight: Bool = macIsLight
+    in defaults: UserDefaults = Preferences.defaults, glass: Bool = LookChoice.runsGlassCopy, macIsLight: Bool = MacAppearance.isLight
   ) -> PictureTheme {
     let chosen = theme(in: defaults, glassOffered: LookChoice.offered).appearance
     let light: Bool
@@ -355,9 +355,6 @@ enum Preferences {
     }
     return gifTheme(in: defaults).now(windowIsLight: light)
   }
-
-  /// Whether the Mac is light now (System Settings › Appearance).
-  static var macIsLight: Bool { UserDefaults.standard.string(forKey: "AppleInterfaceStyle") != "Dark" }
 
   /// Light or dark, for a GIF or a screenshot made now.
   static func pictureTheme(in defaults: UserDefaults = Preferences.defaults) -> PictureTheme {

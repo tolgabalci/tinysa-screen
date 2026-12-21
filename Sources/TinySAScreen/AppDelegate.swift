@@ -195,6 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     #endif
     Preferences.register()
     AppAppearance.apply()  // light, dark or as the Mac is, before a window shows
+    MacAppearance.follow()  // for programs' GIFs with the window's theme, asked off the main thread
     Preferences.useFiveMinutes()
     Preferences.useFifteenPeaks()
     Preferences.moveListToSideList()
