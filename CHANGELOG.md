@@ -39,8 +39,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - Last recording's preview goes away when a window manager or another program moves the window, as it does when you drag
   it. It was carried along with the window, and at a display's edge it ran onto the next display.
 - With the Dark, Light and Auto themes, Return, Enter and Space choose the highlighted row in the window's own menus, such
-  as Settings' popups, Band and Traces, and so does a press by VoiceOver or another accessibility tool. The menu closed
-  with nothing chosen. A row that can't be used now says so to accessibility too.
+  as Settings' popups, Band and Traces, and so does a press by VoiceOver or another accessibility tool. The keys left the
+  menu open with nothing chosen, and a press closed it with nothing chosen. A row that can't be used now says so to
+  accessibility too.
 - `tinysa-screen screenshot`, the picture of `peaks`, and the same over MCP are taller where their labels need room
   above the screen, as GIFs are, also while the window is hidden or minimized or shows tinySA Markers. They follow
   Settings › GIFs › Allow label overflow, or `--label-overflow` and `--no-label-overflow` (`label_overflow` over MCP).

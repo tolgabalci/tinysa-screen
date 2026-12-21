@@ -199,20 +199,13 @@ enum MenuLook {
   }
 }
 
-/// A menu's delegate in its own delegate's place: it lets that one fill the menu, then dresses the items, keeps which
-/// row is the one to draw as chosen, and chooses that row for Return, Enter and Space.
+/// A menu's delegate in its own delegate's place: it lets that one fill the menu, then dresses the items, and keeps which
+/// row is the one to draw as chosen.
 @MainActor
 final class MenuKeeper: NSObject, NSMenuDelegate {
   weak var inner: NSMenuDelegate?
   /// The item the pointer or the keyboard is on.
   private(set) weak var highlighted: NSMenuItem?
-  /// The item Return, Enter or Space was pressed on, until the menu has closed.
-  private weak var keyed: NSMenuItem?
-  /// When the event came that the highlight last moved to an item with.
-  private var moved: TimeInterval = 0
-  /// The event the app is handling: tests give their own.
-  var event: () -> NSEvent? = { NSApp.currentEvent }
-
   func menuNeedsUpdate(_ menu: NSMenu) {
     inner?.menuNeedsUpdate?(menu)
     MenuLook.dress(menu)
@@ -221,35 +214,34 @@ final class MenuKeeper: NSObject, NSMenuDelegate {
   func menuWillOpen(_ menu: NSMenu) {
     inner?.menuWillOpen?(menu)
     highlighted = nil
-    keyed = nil
+    Self.letGoOfKeyboard(in: menu)
     // Again: the delegate may have changed its items' words as it opens (a Trace menu's note).
     MenuLook.dress(menu)
   }
 
   func menuDidClose(_ menu: NSMenu) {
-    let item = keyed
     highlighted = nil
-    keyed = nil
-    // As with a click, what the item does comes before its menu's delegate hears that the menu closed.
-    (item?.view as? MenuRow)?.choose()
+    Self.letGoOfKeyboard(in: menu)
     inner?.menuDidClose?(menu)
   }
 
-  /// Whether the event being handled is Return, Enter or Space, pressed since the highlight last moved. Its release
-  /// counts too, since a quick press is let go before the menu has faded out.
-  private var isChoosing: Bool {
-    guard let event = event(), event.type == .keyDown || event.type == .keyUp else { return false }
-    return [36, 49, 76].contains(event.keyCode) && event.timestamp > moved
+  /// No row of `menu` keeps the keyboard once it isn't highlighted: a menu's window lasts from one opening to the next
+  /// and keeps its first responder.
+  static func letGoOfKeyboard(in menu: NSMenu) {
+    for item in menu.items {
+      guard let row = item.view as? MenuRow, let window = row.window, window.firstResponder === row else { continue }
+      window.makeFirstResponder(nil)
+    }
   }
 
   func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
     inner?.menu?(menu, willHighlight: item)
     let was = highlighted
-    // AppKit hands the key that chooses an item to the item's view, when it has one, then takes the highlight off and
-    // closes the menu with nothing chosen. The choice is made here instead, as the menu closes.
-    keyed = item == nil && isChoosing ? was : nil
-    if item != nil { moved = event()?.timestamp ?? 0 }
     highlighted = item
+    // The highlight gone (the pointer left the menu): the row it was on lets go of the keyboard too.
+    if item == nil, let row = was?.view as? MenuRow, let window = row.window, window.firstResponder === row {
+      window.makeFirstResponder(nil)
+    }
     for changed in [was, item] { changed?.view?.needsDisplay = true }
   }
 
@@ -313,6 +305,32 @@ final class MenuRow: NSView {
 
   override var allowsVibrancy: Bool { false }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+  /// The row the keyboard is on takes its keys. AppKit hands Return, Enter and Space to the open menu's first responder
+  /// when the item under the keyboard has a view, rather than choosing the item, and makes the row first responder as
+  /// it's highlighted only if the row accepts that. Otherwise the keys went to the item's own holder and were lost: the
+  /// menu stayed open with nothing chosen. Only the highlighted row accepts: as the menu opens AppKit gives the keyboard
+  /// to the first row that would, and highlights it.
+  override var acceptsFirstResponder: Bool { pictured == nil && isHighlighted }
+  override var focusRingType: NSFocusRingType {
+    get { .none }
+    set {}
+  }
+
+  /// Return, Enter and Space choose the row as a click does. Arrows, letters and Escape go on to the menu, and on a row
+  /// that opens a submenu AppKit opens it.
+  override func keyDown(with event: NSEvent) {
+    guard Self.chooses(event), isHighlighted, let item = enclosingMenuItem, !item.hasSubmenu else {
+      return super.keyDown(with: event)
+    }
+    choose()
+  }
+
+  /// Whether a key chooses the row: Return, Enter or Space, with no Command, Option or Control.
+  static func chooses(_ event: NSEvent) -> Bool {
+    event.type == .keyDown && [36, 49, 76].contains(event.keyCode)
+      && event.modifierFlags.intersection([.command, .option, .control]).isEmpty
+  }
   override func isAccessibilityElement() -> Bool { false }
 
   private var item: NSMenuItem? { pictured?.item ?? enclosingMenuItem }

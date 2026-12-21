@@ -117,6 +117,13 @@ final class LookTests: XCTestCase {
 
   // MARK: Menus
 
+  /// What a row passes on.
+  private final class PassedOn: NSResponder {
+    var keys: [UInt16] = []
+    override func keyDown(with event: NSEvent) { keys.append(event.keyCode) }
+    override func keyUp(with event: NSEvent) { keys.append(event.keyCode) }
+  }
+
   private final class Target: NSObject, NSMenuDelegate {
     var chosen: [String] = []
     var filled = 0
@@ -224,48 +231,75 @@ final class LookTests: XCTestCase {
     XCTAssertEqual(actions(plain), actions(system))
   }
 
-  /// Return, Enter and Space on the highlighted row choose it, once, as the menu closes. Escape, a click elsewhere and
-  /// a key from before the row was highlighted choose nothing. The calls come as AppKit makes them: the highlight taken
-  /// off while the key, or already its release, is the event being handled, then the menu closed.
+  /// The row the keyboard is on takes the keyboard, and Return, Enter and Space choose it as a click does, once. AppKit
+  /// gives those keys to the open menu's first responder when the item has a view, and makes the row that only if it
+  /// accepts it: before, the keys were lost and the menu stayed open with nothing chosen (1.8.1). Only the highlighted
+  /// row accepts, or the menu would open with its first row highlighted. Other keys go on to the menu, and a row that's
+  /// off or opens a submenu chooses nothing.
   func testTheKeyboardChoosesTheHighlightedRow() throws {
     _ = NSApplication.shared
-    func key(_ type: NSEvent.EventType, _ code: UInt16, at time: TimeInterval) throws -> NSEvent {
+    func key(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags = [], up: Bool = false) throws -> NSEvent {
       try XCTUnwrap(
         NSEvent.keyEvent(
-          with: type, location: .zero, modifierFlags: [], timestamp: time, windowNumber: 0, context: nil, characters: "",
-          charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
+          with: up ? .keyUp : .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 1, windowNumber: 0,
+          context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
     }
-    let click = try XCTUnwrap(
-      NSEvent.mouseEvent(
-        with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 2, windowNumber: 0, context: nil,
-        eventNumber: 0, clickCount: 1, pressure: 1))
-    let cases: [(String, NSEvent, [String])] = [
-      ("Return", try key(.keyDown, 36, at: 2), ["Box"]), ("Return let go", try key(.keyUp, 36, at: 2), ["Box"]),
-      ("Enter", try key(.keyDown, 76, at: 2), ["Box"]), ("Space", try key(.keyDown, 49, at: 2), ["Box"]),
-      ("Escape", try key(.keyDown, 53, at: 2), []), ("a click elsewhere", click, []),
-      ("an older Return", try key(.keyDown, 36, at: 0.5), []),
+    let cases: [(String, NSEvent, String, [String])] = [
+      ("Return", try key(36), "Box", ["Box"]), ("Enter", try key(76, .numericPad), "Box", ["Box"]),
+      ("Space", try key(49), "Box", ["Box"]), ("Shift-Return", try key(36, .shift), "Box", ["Box"]),
+      ("Return let go", try key(36, up: true), "Box", []), ("Escape", try key(53), "Box", []),
+      ("Down arrow", try key(125), "Box", []), ("Command-Return", try key(36, .command), "Box", []),
+      ("Return on a row that's off", try key(36), "Off", []), ("Return on a submenu's row", try key(36), "More", []),
     ]
-    for (how, event, chosen) in cases {
+    for (how, event, on, chosen) in cases {
       let target = Target()
       let menu = NSMenu()
       menu.autoenablesItems = false
-      for title in ["Labels", "Box"] {
+      for title in ["Labels", "Box", "Off", "More"] {
         let item = NSMenuItem(title: title, action: #selector(Target.choose(_:)), keyEquivalent: "")
         item.target = target
         menu.addItem(item)
       }
+      menu.items[2].isEnabled = false
+      menu.items[3].submenu = NSMenu()
       MenuLook.adopt(menu)
       let keeper = try XCTUnwrap(MenuLook.keeper(of: menu))
-      var now = try key(.keyDown, 125, at: 1)
-      keeper.event = { now }
-      keeper.menuWillOpen(menu)
-      keeper.menu(menu, willHighlight: menu.items[1])
-      now = event
-      keeper.menu(menu, willHighlight: nil)
-      XCTAssertEqual(target.chosen, [], "\(how): not before the menu has closed")
-      keeper.menuDidClose(menu)
-      keeper.menuDidClose(menu)
+      let item = try XCTUnwrap(menu.items.first { $0.title == on })
+      let row = try XCTUnwrap(item.view as? MenuRow)
+      XCTAssertFalse(row.acceptsFirstResponder, "\(how): not before it's highlighted")
+      keeper.menu(menu, willHighlight: item)
+      XCTAssertEqual(row.acceptsFirstResponder, item.isEnabled, "\(how): the highlighted row takes the keyboard")
+      let menuSide = PassedOn()
+      row.nextResponder = menuSide  // the menu's side of the responder chain, which navigates
+      if event.type == .keyDown { row.keyDown(with: event) } else { row.keyUp(with: event) }
       XCTAssertEqual(target.chosen, chosen, how)
+      XCTAssertEqual(menuSide.keys, chosen.isEmpty ? [event.keyCode] : [], "\(how): passed on to the menu, or not")
+    }
+  }
+
+  /// A row lets go of the keyboard as the highlight leaves it and as its menu closes or opens again, since a menu's window
+  /// lasts from one opening to the next and keeps its first responder (1.8.1).
+  func testARowLetsGoOfTheKeyboard() throws {
+    _ = NSApplication.shared
+    let menu = NSMenu()
+    for title in ["Labels", "Box"] { menu.addItem(NSMenuItem(title: title, action: nil, keyEquivalent: "")) }
+    MenuLook.adopt(menu)
+    let keeper = try XCTUnwrap(MenuLook.keeper(of: menu))
+    let item = menu.items[1]
+    let row = try XCTUnwrap(item.view as? MenuRow)
+    // Its menu's window stands in for the menu's, never shown.
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 60), styleMask: [], backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    window.contentView?.addSubview(row)
+    for (how, leave) in [
+      ("the menu closed", { keeper.menuDidClose(menu) }), ("the menu opened", { keeper.menuWillOpen(menu) }),
+      ("the highlight gone", { keeper.menu(menu, willHighlight: nil) }),
+    ] as [(String, () -> Void)] {
+      keeper.menu(menu, willHighlight: item)
+      XCTAssertTrue(window.makeFirstResponder(row), how)
+      leave()
+      XCTAssertFalse(window.firstResponder === row, "\(how): the row let go of the keyboard")
+      XCTAssertFalse(row.acceptsFirstResponder, "\(how): and doesn't take it again")
     }
   }
 

@@ -252,7 +252,8 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   it stands 3 to 1 against the menu (`Look.checkmark`), since yellow on a white menu can't be seen. Never a grey or a colour of the app's own
   for on. Red for recording, orange for paused, a trace's own color. A new icon is drawn in `LineIcon`, and a new menu of the window's takes `MenuLook.adopt`. AppKit
   leaves a menu item with a view to the view, so a key or an accessibility press on one of these rows chooses nothing by
-  itself: `MenuKeeper` makes the keyboard's choice and `RowMenuItem` takes the press. AppKit's own switch for a view that
+  itself. AppKit gives Return, Enter and Space to the open menu's first responder, so the highlighted row (`MenuRow`), and
+  only that one, accepts the keyboard and chooses for them, and `RowMenuItem` takes the press. AppKit's own switch for a view that
   only draws (`_setViewHandlesEvents:`) does both, but puts the system's selection behind the row, makes the menu 16
   points wider and adds a second chevron to a submenu's row. The menu bar's menus stay the Mac's. Stay away from glass styles there.
 - **Its frost.** In the app's own look the whole window is on a material of the Mac's (`Frost`, in `ScreenAndList`: the
