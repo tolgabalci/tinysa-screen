@@ -266,7 +266,9 @@ enum RecordingThumbnail {
   /// Off the main thread as well as on it.
   nonisolated static func reduced(_ prepared: RecordingPicture.Prepared, to size: NSSize) -> NSImage? {
     let image = NSImage(size: size)
-    if prepared.pixels.light { image.backgroundColor = Frost.lightSheet }  // what `image` carries on above it
+    // What `image` carries on above it: the light sheet, `Frost.lightSheet`, made here since that belongs to the main
+    // thread.
+    if prepared.pixels.light { image.backgroundColor = LightPicture.nsColor(LightPicture.sheet) }
     let mark = mark(for: size)
     for scale in [1, 2] {
       let (width, height) = (Int(size.width) * scale, Int(size.height) * scale)
