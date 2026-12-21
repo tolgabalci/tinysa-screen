@@ -3410,11 +3410,34 @@ public final class Session {
       touchHeld = nil
       touchedAt = nil
     }
+    let began = Date()
     switch mode {
     case .stream:
+      // A drawing under way read to its end first (the port quiet for a moment): `refresh off` written in the middle of
+      // one loses its echo (firmware v1.4-333), and the wait below then ran out its whole second, as a quit did whenever
+      // it came during a drawing (1.2 s to let go, where 0.2 s between drawings). The port says whether one is under
+      // way, not `bursts`, which the stream stopped being read for as the stop was asked. Nothing in the first 40 ms:
+      // none is. A pause inside a drawing taken for its end costs that second again, no more: the one second counts
+      // both waits.
+      let deadline = Date() + 1
+      if stream != nil {
+        let looked = Date()
+        var lastBytes: Date?
+        while Date() < deadline {
+          guard let bytes = try? port.read(timeout: 0.02) else { break }
+          if !bytes.isEmpty {
+            lastBytes = Date()
+            stream?.feed(bytes) { _ in }
+          } else if let lastBytes, Date().timeIntervalSince(lastBytes) >= Bursts.gap {
+            break
+          } else if lastBytes == nil, Date().timeIntervalSince(looked) >= 0.04 {
+            break
+          }
+        }
+      }
+      let drained = Date().timeIntervalSince(began)
       if stream != nil, (try? port.write("refresh off\r")) != nil {
         // Regions still on their way, then the echo: wait for it so nothing is cut off mid-region.
-        let deadline = Date() + 1
         var seen = ""
         while Date() < deadline, !seen.contains("refresh off") {
           guard let bytes = try? port.read(timeout: 0.05) else { break }
@@ -3422,9 +3445,13 @@ public final class Session {
             if case let .text(text) = event { seen += text }
           }
         }
+        let echoed = seen.contains("refresh off")
+        let off = Date().timeIntervalSince(began)
         // The console lined up (a fresh prompt for an empty line): the prompt after `refresh off`, which comes after a
         // drawing under way, read before anything else is sent, so each command below gets its own reply.
         try? findPrompt()
+        Self.log.notice(
+          "Letting go of the tinySA: the live screen off in \(Int(off * 1000)) ms (\(Int(drained * 1000)) ms for a drawing under way, \(echoed ? "its echo read" : "no echo", privacy: .public)), the console lined up in \(Int(Date().timeIntervalSince(began) * 1000)) ms")
       }
     case .poll:
       if instrument == .tinySA { restartIfPaused() }  // its sweeping, paused by waitscan, back on
@@ -3436,6 +3463,7 @@ public final class Session {
       guard let reply = try? self.command(line, timeout: 2) else { return false }
       return AnalyzerConsole.refusal(reply, to: line) == nil
     })
+    Self.log.notice("Letting go of the tinySA: done in \(Int(Date().timeIntervalSince(began) * 1000)) ms")
     dropPort()
   }
 
