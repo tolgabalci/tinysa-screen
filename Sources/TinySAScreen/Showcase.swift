@@ -310,9 +310,69 @@
       {
         one.draw(spot, in: CGRect(x: 0, y: 0, width: 1, height: 1))
       }
-      if ToolbarLook.glass { wordsLit(context, from: lights + gap) }
+      if ToolbarLook.glass {
+        wordsLit(context, from: lights + gap)
+        onWordsCleared(context, from: lights + gap)
+      }
       guard let image = context.makeImage() else { return nil }
       return (image, (Int(pixel[0]), Int(pixel[1]), Int(pixel[2])), Int(bar))
+    }
+
+    /// In macOS 26's look a picture drawn off the screen has the words of a segment that's on white over the same words
+    /// in black a little apart, so each letter has a dark rim of the accent, which is all that reads in a small
+    /// picture. The screen draws them white on the accent, and dark on Yellow (`ThemeColor.takesDarkWords`). In the
+    /// segments that are on (the columns where the accent fills most of the bar's middle, between its first and last
+    /// row of accent), the accent darkened is drawn as the accent, and on Yellow the accent lightened towards white is
+    /// drawn as far towards the words' dark instead, symbols with them, as the screen draws them.
+    private static func onWordsCleared(_ context: CGContext, from left: Int) {
+      guard let data = context.data else { return }
+      var accent = (0.0, 0.0, 0.0)
+      NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance {
+        if let c = ThemeColor.color.usingColorSpace(.sRGB) {
+          accent = (Double(c.redComponent) * 255, Double(c.greenComponent) * 255, Double(c.blueComponent) * 255)
+        }
+      }
+      let dark = ThemeColor.takesDarkWords
+      let width = context.width
+      let height = context.height
+      let row = context.bytesPerRow
+      let pixels = data.bindMemory(to: UInt8.self, capacity: row * height)
+      func colour(_ x: Int, _ y: Int) -> (Double, Double, Double) {
+        let i = y * row + x * 4
+        return (Double(pixels[i]), Double(pixels[i + 1]), Double(pixels[i + 2]))
+      }
+      func far(_ a: (Double, Double, Double), _ b: (Double, Double, Double)) -> Double {
+        max(abs(a.0 - b.0), abs(a.1 - b.1), abs(a.2 - b.2))
+      }
+      let band = (height / 5)..<(height * 4 / 5)
+      for x in left..<width {
+        let rows = band.filter { far(colour(x, $0), accent) <= 6 }
+        guard let top = rows.first, let bottom = rows.last, rows.count * 10 >= band.count * 3 else { continue }
+        for y in top...bottom {
+          let p = colour(x, y)
+          let i = y * row + x * 4
+          // The accent darkened by `t`, or lightened towards white by `s`: whichever it's nearer.
+          func along(_ to: (Double, Double, Double)) -> (Double, Double) {
+            let d = (to.0 - accent.0, to.1 - accent.1, to.2 - accent.2)
+            let length = d.0 * d.0 + d.1 * d.1 + d.2 * d.2
+            guard length > 0 else { return (0, .infinity) }
+            let t = max(0, min(1, ((p.0 - accent.0) * d.0 + (p.1 - accent.1) * d.1 + (p.2 - accent.2) * d.2) / length))
+            return (t, far(p, (accent.0 + t * d.0, accent.1 + t * d.1, accent.2 + t * d.2)))
+          }
+          let (t, offDark) = along((0, 0, 0))
+          let (s, offLight) = along((255, 255, 255))
+          var new: (Double, Double, Double)?
+          if offDark <= 10, offDark <= offLight, t > 0 {
+            new = accent  // the rim: gone
+          } else if dark, offLight <= 10, s > 0 {
+            let ink = 0.85  // the system's label colour on a light accent: black at 85%
+            new = (accent.0 * (1 - s * ink), accent.1 * (1 - s * ink), accent.2 * (1 - s * ink))
+          }
+          if let new {
+            (pixels[i], pixels[i + 1], pixels[i + 2]) = (UInt8(new.0.rounded()), UInt8(new.1.rounded()), UInt8(new.2.rounded()))
+          }
+        }
+      }
     }
 
     /// In macOS 26's look a picture drawn off the screen has the words of segments that aren't on in near black on

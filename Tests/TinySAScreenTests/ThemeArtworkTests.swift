@@ -51,6 +51,20 @@ final class ThemeArtworkTests: XCTestCase {
     XCTAssertEqual(chosen, [2, 3])
   }
 
+  /// With the theme colour the Mac's own, the pictures are those of the fixed colour it is: each of the Mac's accents,
+  /// in dark and light, is its own (the owner's pink Mac has Pink's).
+  @MainActor
+  func testTheMacsAccentIsItsOwnFixedColour() throws {
+    for name in [NSAppearance.Name.darkAqua, .aqua] {
+      let appearance = try XCTUnwrap(NSAppearance(named: name))
+      for theme in ThemeColor.allCases where theme != .macOS {
+        appearance.performAsCurrentDrawingAppearance {
+          XCTAssertEqual(ThemeArtwork.nearest(to: theme.fixed!), theme, "\(theme) in \(name.rawValue)")
+        }
+      }
+    }
+  }
+
   /// Every picture, as Settings and the editor draw them: seconds in a debug build, so in the on-demand suite.
   func testEveryPictureIsDrawn() throws {
     try XCTSkipUnless(
@@ -58,7 +72,9 @@ final class ThemeArtworkTests: XCTestCase {
     var dark = PeakLook(readouts: .labels)
     dark.labelColor = .orange
     let began = Date()
-    let made = ThemeArtwork.draw(colour: .orange, dark: dark, light: dark, glass: true)
+    // THEME_ART_COLOUR=pink: in that theme colour (Orange unless told).
+    let colour = ProcessInfo.processInfo.environment["THEME_ART_COLOUR"].flatMap(ThemeColor.init) ?? .orange
+    let made = ThemeArtwork.draw(colour: colour, dark: dark, light: dark, glass: true)
     print("Drew the themes' pictures in \(Int(Date().timeIntervalSince(began) * 1000)) ms")
     // THEME_ART_PICTURES=<folder>: the pictures saved there, to look at.
     if let folder = ProcessInfo.processInfo.environment["THEME_ART_PICTURES"] {

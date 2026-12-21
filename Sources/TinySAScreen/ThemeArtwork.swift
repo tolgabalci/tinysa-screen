@@ -32,15 +32,21 @@ final class ThemeArtwork: ObservableObject {
   }
 
   private var drawn: Drawn?
-  private var watching: NSObjectProtocol?
+  private var watching: [NSObjectProtocol] = []
 
   /// Draws the pictures again if the theme colour or the labels' look changed since: as Settings or the editor shows
-  /// them, and then as the settings change while they're open.
+  /// them, and then as the settings or the Mac's accent change while they're open.
   func refresh() {
-    if watching == nil {
-      watching = NotificationCenter.default.addObserver(
-        forName: UserDefaults.didChangeNotification, object: Preferences.defaults, queue: .main
-      ) { _ in MainActor.assumeIsolated { ThemeArtwork.shared.refresh() } }
+    // Settings changed, and the Mac's accent changed (for the Mac's own theme colour).
+    if watching.isEmpty {
+      watching = [
+        (UserDefaults.didChangeNotification, Preferences.defaults as AnyObject?),
+        (NSColor.systemColorsDidChangeNotification, nil),
+      ].map { name, object in
+        NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { _ in
+          MainActor.assumeIsolated { ThemeArtwork.shared.refresh() }
+        }
+      }
     }
     var dark = Preferences.peakLook(in: .dark)
     var light = Preferences.peakLook(in: .light)
@@ -68,23 +74,26 @@ final class ThemeArtwork: ObservableObject {
     }
   }
 
-  /// The theme colour whose title bar is shown: the one chosen, or for the Mac's own the nearest to it.
+  /// The theme colour whose title bar is shown: the one chosen, or for the Mac's own the one it is. The Mac's accent
+  /// colours are the eight fixed ones, read from it (`ThemeColor.fixed`), so the Mac's pink is Pink: the nearest.
   static var nearestColour: ThemeColor {
     let chosen = Preferences.themeColor
-    guard chosen == .macOS else { return chosen }
+    return chosen == .macOS ? nearest(to: .controlAccentColor) : chosen
+  }
+
+  /// The fixed theme colour nearest `colour`, both as the appearance being drawn has them.
+  static func nearest(to colour: NSColor) -> ThemeColor {
     func rgb(_ colour: NSColor) -> (CGFloat, CGFloat, CGFloat) {
       let c = colour.usingColorSpace(.sRGB) ?? colour
       return (c.redComponent, c.greenComponent, c.blueComponent)
     }
-    let mac = rgb(.controlAccentColor)
-    let fixed = ThemeColor.allCases.compactMap { colour in colour.fixed.map { (colour, rgb($0)) } }
-    return fixed.min { a, b in
-      func far(_ c: (CGFloat, CGFloat, CGFloat)) -> CGFloat {
-        let (r, g, bl) = (c.0 - mac.0, c.1 - mac.1, c.2 - mac.2)
-        return r * r + g * g + bl * bl
-      }
-      return far(a.1) < far(b.1)
-    }?.0 ?? .blue
+    let wanted = rgb(colour)
+    func far(_ c: (CGFloat, CGFloat, CGFloat)) -> CGFloat {
+      let (r, g, b) = (c.0 - wanted.0, c.1 - wanted.1, c.2 - wanted.2)
+      return r * r + g * g + b * b
+    }
+    let fixed = ThemeColor.allCases.compactMap { theme in theme.fixed.map { (theme, far(rgb($0))) } }
+    return fixed.min { $0.1 < $1.1 }?.0 ?? .blue
   }
 
   // MARK: Tiles
