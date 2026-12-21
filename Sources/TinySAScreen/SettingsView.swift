@@ -1389,7 +1389,15 @@ final class SettingsWindow {
   /// `screen`: the room for windows of the screen it opens on (the main screen's when nil; tests say).
   func make(on screen: NSRect? = nil) -> NSWindow {
     if let window { return window }
-    let window = ThemedWindow(contentViewController: NSHostingController(rootView: SettingsView(choice: choice)))
+    let host = NSHostingController(rootView: SettingsView(choice: choice))
+    #if DEBUG
+      // Drawn as the key window for the showcase's pictures (`InFrontWindow`).
+      let window =
+        Showcase.settingsAsked
+        ? InFrontWindow(contentViewController: host) : ThemedWindow(contentViewController: host)
+    #else
+      let window = ThemedWindow(contentViewController: host)
+    #endif
     window.title = "tinySA Screen Settings"
     // Resizable and scrolling: a section can be taller than a small display.
     window.styleMask = [.titled, .closable, .resizable, .fullSizeContentView]
