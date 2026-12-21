@@ -17,6 +17,27 @@ final class ThemeArtworkTests: XCTestCase {
     XCTAssertEqual(again, source.hold)
   }
 
+  /// A setting changed off the main thread while the main thread waits for that thread, as the session clears a held
+  /// level while letting go of the tinySA and the quit waits for it (`session.stop`), once the themes' pictures watch
+  /// the settings. Their watch ran on the main queue, which holds the thread that posts until the main thread is free:
+  /// in 1.8.1's first builds a quit after Settings › Appearance or the editor's themes waited out its whole 6 s.
+  @MainActor
+  func testASettingChangedOffTheMainThreadDoesntWaitForIt() {
+    ThemeArtwork.shared.refresh()  // watching the settings from here on
+    let defaults = Preferences.defaults
+    let key = Preferences.Key.attenuationHeld
+    defer { defaults.removeObject(forKey: key) }
+    let done = DispatchSemaphore(value: 0)
+    let began = Date()
+    DispatchQueue.global(qos: .userInitiated).async {
+      AppDelegate.remember(20, key)  // held, then let go of: as the attenuation hold does as the app quits
+      AppDelegate.remember(nil, key)
+      done.signal()
+    }
+    XCTAssertEqual(done.wait(timeout: .now() + 2), .success, "the setting waited for the main thread")
+    XCTAssertLessThan(Date().timeIntervalSince(began), 0.5)
+  }
+
   /// The arrows move the ring and choose nothing, so moving past Liquid Glass never offers its restart: Space or
   /// Return chooses the picture the ring is on. Other keys go on.
   @MainActor

@@ -39,14 +39,17 @@ final class ThemeArtwork: ObservableObject {
   /// Draws the pictures again if the theme colour or the labels' look changed since: as Settings or the editor shows
   /// them, and then as the settings or the Mac's accent change while they're open.
   func refresh() {
-    // Settings changed, and the Mac's accent changed (for the Mac's own theme colour).
+    // Settings changed, and the Mac's accent changed (for the Mac's own theme colour). Told on the thread that changed
+    // them, and drawn again on the main thread later: a watch on the main queue holds a thread that changes a setting
+    // until the main thread is free. The session clears a held level as it lets go of the tinySA while the quit waits
+    // for it, so a quit after the themes were shown waited out its whole 6 s (1.8.1's first builds).
     if watching.isEmpty {
       watching = [
         (UserDefaults.didChangeNotification, Preferences.defaults as AnyObject?),
         (NSColor.systemColorsDidChangeNotification, nil),
       ].map { name, object in
-        NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { _ in
-          MainActor.assumeIsolated { ThemeArtwork.shared.refresh() }
+        NotificationCenter.default.addObserver(forName: name, object: object, queue: nil) { _ in
+          DispatchQueue.main.async { MainActor.assumeIsolated { ThemeArtwork.shared.refresh() } }
         }
       }
     }
