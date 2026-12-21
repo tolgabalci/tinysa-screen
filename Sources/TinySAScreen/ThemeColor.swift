@@ -20,6 +20,9 @@ enum AppTheme: String, CaseIterable {
 
   var isGlass: Bool { self == .glass }
 
+  /// Where the Mac's own light or dark is set, which Auto follows: the same on every macOS the app runs on (13 on).
+  static let macSetting = "System Settings › Appearance"
+
   /// Light, dark or as the Mac is.
   var appearance: AppAppearance {
     switch self {

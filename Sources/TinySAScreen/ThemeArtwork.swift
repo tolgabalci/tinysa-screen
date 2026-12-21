@@ -115,7 +115,9 @@ final class ThemeArtwork: ObservableObject {
         case .light: .one(strips["light"])
         case .auto: .split(strips["light"], strips["dark"])
         }
-      return ThemeTile(value: theme.rawValue, name: theme.name, tip: Self.tip(theme), picture: picture)
+      return ThemeTile(
+        value: theme.rawValue, name: theme.name, tip: Self.tip(theme), picture: picture,
+        note: theme == .auto ? AppTheme.macSetting : nil)
     }
   }
 
@@ -125,7 +127,7 @@ final class ThemeArtwork: ObservableObject {
       "Shows the window on the Mac's Liquid Glass, always dark. tinySA Screen restarts to change to it or from it."
     case .dark: "Shows tinySA Screen's windows dark."
     case .light: "Shows tinySA Screen's windows light."
-    case .auto: "Shows tinySA Screen's windows light or dark as the Mac's appearance is."
+    case .auto: "Shows tinySA Screen's windows light or dark as the Mac is set in \(AppTheme.macSetting)."
     }
   }
 

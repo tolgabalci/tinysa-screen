@@ -9,6 +9,8 @@ struct ThemeTile<Value: Hashable> {
   var name: String
   var tip: String
   var picture: ThemeArt
+  /// Words after the name in parentheses, lighter and never bold: where the Mac's own setting is, for Auto.
+  var note: String? = nil
 }
 
 /// A theme's picture: one, or two cut on a slant (light at the left, dark at the right) for a theme that's either.
@@ -227,8 +229,7 @@ private struct ThemeTileButton<Value: Hashable>: View {
               .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 3)
               .padding(-3)
               .opacity(focused ? 1 : 0))
-        Text(tile.name)
-          .fontWeight(on ? .bold : .regular)
+        label
           .multilineTextAlignment(.center)
           .frame(width: width + 6)
       }
@@ -239,8 +240,15 @@ private struct ThemeTileButton<Value: Hashable>: View {
     .focusable(false)
     .onHover { hovered = $0 }
     .help(tile.tip)
-    .accessibilityLabel(tile.name)
+    .accessibilityLabel(tile.note.map { "\(tile.name) (\($0))" } ?? tile.name)
     .accessibilityAddTraits(on ? .isSelected : [])
+  }
+
+  /// The name, bold while chosen, and its note after it in the lighter colour.
+  private var label: Text {
+    let name = Text(tile.name).fontWeight(on ? .bold : .regular)
+    guard let note = tile.note else { return name }
+    return name + Text(" (\(note))").fontWeight(.regular).foregroundColor(.secondary)
   }
 
   /// The theme colour while chosen, a faint ring while the pointer is over it.
