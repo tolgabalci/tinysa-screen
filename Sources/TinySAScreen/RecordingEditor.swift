@@ -15,6 +15,8 @@ struct RecordingEditor: View {
   enum Action { case save, copy }
 
   @ObservedObject var model: TrimModel
+  /// The pictures of the GIF's themes.
+  @ObservedObject private var artwork = ThemeArtwork.shared
   /// Why the recording stopped by itself, when it did.
   let note: String?
   let done: (Action?) -> Void
@@ -437,17 +439,14 @@ struct RecordingEditor: View {
   }
 
   @ViewBuilder private var making: some View {
+    // A picture of each, filling the column: what this GIF looks like light or dark.
     group(GIFTheme.title) {
-      Picker(GIFTheme.title, selection: Binding(get: { options.theme }, set: { model.choices.theme = $0 })) {
-        Text(GIFTheme.light.name).tag(PictureTheme.light)
-        Text(GIFTheme.dark.name).tag(PictureTheme.dark)
-      }
-      .pickerStyle(.segmented)
-      .labelsHidden()
-      .help(
-        "Makes this GIF light or dark, the labels and the strip under the screen with it. The window's theme stays as it "
-          + "is. It starts as Settings › GIFs › Theme has it.")
+      ThemePicker(
+        title: GIFTheme.title, tiles: artwork.editorTiles(),
+        chosen: Binding(get: { options.theme }, set: { model.choices.theme = $0 }),
+        width: (Self.columnWidth - 10) / 2 - 6, columns: 2, aspect: ThemeArtwork.gifAspect)
     }
+    .onAppear { artwork.refresh() }
     group("Resolution") {
       ViewThatFits(in: .horizontal) {
         resolution

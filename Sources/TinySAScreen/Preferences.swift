@@ -818,9 +818,6 @@ enum GIFTheme: String, CaseIterable, Identifiable {
   var name: String { self == .window ? "Match Window" : rawValue.capitalized }
 
   static let title = "Theme"
-  static let tip =
-    "Makes GIFs and screenshots light or dark. The window's theme stays as it is. Match Window makes them light while the "
-    + "window is light."
 
   func now(windowIsLight: Bool) -> PictureTheme {
     switch self {

@@ -86,6 +86,8 @@ struct SettingsView: View {
   @ObservedObject var choice: SettingsChoice
   /// The analyzer as Settings › Device describes it, and its input pad (its external gain), shown and set there.
   @ObservedObject private var input = AnalyzerInput.shared
+  /// The themes' pictures.
+  @ObservedObject private var artwork = ThemeArtwork.shared
 
   var body: some View {
     HStack(spacing: 0) {
@@ -256,9 +258,22 @@ struct SettingsView: View {
 
   private var gifs: some View {
     VStack(alignment: .leading, spacing: 0) {
-      popup(
-        GIFTheme.title, $gifTheme, GIFTheme.allCases.map { PopupChoice($0.rawValue, $0.name) },
-        help: GIFTheme.tip)
+      // The theme as a picture of each, its name above them as the editor has it, for three to fit at their size.
+      VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 10) {
+          Text(GIFTheme.title)
+          ViewThatFits(in: .horizontal) {
+            ForEach([134, 120, 108, 96, 84] as [CGFloat], id: \.self) { width in
+              ThemePicker(
+                title: GIFTheme.title, tiles: artwork.gifTiles(), chosen: $gifTheme, width: width, columns: 3,
+                aspect: ThemeArtwork.gifAspect)
+            }
+          }
+        }
+        .padding(.vertical, 12)
+        Hairline()
+      }
+      .onAppear { artwork.refresh() }
       toggle("Date", $showsDate, help: "Shows the day and date under the screen")
       toggle("Time", $showsTime, help: "Shows the time of day under the screen, to the second")
       toggle(
@@ -449,14 +464,28 @@ struct SettingsView: View {
     }
   }
 
-  /// The windows light, dark or as the Mac is, and Liquid Glass where the Mac has it. Liquid Glass is always dark, so
-  /// while it's on the choice above it waits, dimmed, for when it's off.
+  /// The windows light, dark or as the Mac is, and Liquid Glass where the Mac has it: a picture of the window's top
+  /// in each, a row each under the Theme heading. Then the colours and sizes.
   private var appearance: some View {
     VStack(alignment: .leading, spacing: 0) {
-      popup(
-        "Theme", themeChoice,
-        AppTheme.choices(glassOffered: LookChoice.offered).map { PopupChoice($0.rawValue, $0.name) },
-        help: Self.themeTip(glassOffered: LookChoice.offered))
+      VStack(alignment: .leading, spacing: 0) {
+        Text("Theme")
+          .font(.system(size: Look.textSize, weight: .semibold))
+          .padding(.top, 8)
+          .padding(.bottom, 10)
+          .modifier(Tip(Self.themeTip(glassOffered: LookChoice.offered)))
+        // As wide as the section at Settings' opening width, narrower where the window is.
+        ViewThatFits(in: .horizontal) {
+          ForEach(Self.themeWidths, id: \.self) { width in
+            ThemePicker(
+              title: "Theme", tiles: artwork.tiles(AppTheme.choices(glassOffered: LookChoice.offered)),
+              chosen: themeChoice, width: width, columns: 1, aspect: ThemeArtwork.stripAspect)
+          }
+        }
+        .padding(.bottom, 14)
+        Hairline()
+      }
+      .onAppear { artwork.refresh() }
       popup(
         "Theme color", $themeColor,
         [PopupChoice(ThemeColor.macOS.rawValue, ThemeColor.macOS.name, image: ThemeColor.macOS.swatch), .divider]
@@ -467,6 +496,10 @@ struct SettingsView: View {
       labelColorRow(Self.peaksLabelColorName)
     }
   }
+
+  /// The widths a theme's picture in Settings › Appearance can have: the section's at Settings' opening width (its
+  /// ring and the room around it taken off), then narrower ones for a narrower window.
+  static let themeWidths: [CGFloat] = [openingWidth - sectionsWidth - 56 - 6, 400, 370, 340, 310]
 
   /// The theme shown and chosen: the one in force. Choosing one stores it, shows light or dark at once, and offers
   /// a restart where Liquid Glass comes or goes, since the look is the program's from its start.

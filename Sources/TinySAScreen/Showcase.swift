@@ -221,6 +221,132 @@
 
     // MARK: The window
 
+    /// What Settings' themes are drawn from (`ThemeArtwork`), into `folder`: the last frame (`frame.png`) and the hold
+    /// over it (`hold.txt`), and the window's title bar in this program's look in each of the theme colours
+    /// (`toolbar-<look>-<colour>.png`, with `toolbar-<look>.txt` saying the sheet's colour under it and the bar's
+    /// height): the window's buttons, then its toolbar from Pointer to Record, the title left out. The Liquid Glass
+    /// copy makes `glass`, the other `dark` and `light`. Run with TINYSA_SCREEN_SHOWCASE_NO_LINK.
+    static func themeArt(window: NSWindow, last: Frame, hold: PeakHold.State?, folder: URL) {
+      try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      if !ToolbarLook.glass {
+        save(last.image, folder.appendingPathComponent("frame.png"))
+        try? hold?.savedText.write(to: folder.appendingPathComponent("hold.txt"), atomically: true, encoding: .utf8)
+      }
+      let looks: [(NSAppearance.Name, String)] =
+        ToolbarLook.glass ? [(.darkAqua, "glass")] : [(.darkAqua, "dark"), (.aqua, "light")]
+      let colours = ThemeColor.allCases.filter { $0 != .macOS }
+      let steps = looks.flatMap { look in colours.map { (look.0, look.1, $0) } }
+      func step(_ i: Int) {
+        guard i < steps.count else {
+          print("Pictured the title bar for Settings' themes: \(steps.count) pictures")
+          exit(0)
+        }
+        let (appearance, look, colour) = steps[i]
+        NSApp.appearance = NSAppearance(named: appearance)
+        Preferences.themeColor = colour
+        ThemeColor.changed()
+        ToolbarLook.redraw(window.toolbar)
+        EditorDemo.drawInFront(window, again: true)
+        // Pictured twice, a second apart, and kept only when the two agree: the colour in place.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+          let before = picture(of: window).flatMap { titleBarStrip(of: window, in: $0) }?.image.dataProvider?.data
+          ToolbarLook.redraw(window.toolbar)
+          window.contentView?.superview?.display()
+          if let picture = picture(of: window), let bar = titleBarStrip(of: window, in: picture),
+            bar.image.dataProvider?.data == before
+          {
+            save(bar.image, folder.appendingPathComponent("toolbar-\(look)-\(colour.rawValue).png"))
+            if colour == colours[0] {
+              let text = "sheet \(bar.sheet.0) \(bar.sheet.1) \(bar.sheet.2)\nbar \(bar.height)\n"
+              try? text.write(
+                to: folder.appendingPathComponent("toolbar-\(look).txt"), atomically: true, encoding: .utf8)
+            }
+          } else {
+            print("The title bar changed between two pictures of it, \(look) in \(colour.rawValue): pictured again")
+            return step(i)
+          }
+          step(i + 1)
+        }
+      }
+      step(0)
+    }
+
+    /// The window's title bar cut from its picture (two pixels a point): its buttons, then its toolbar from Pointer to
+    /// Record, with the title and the room around it left out, 14 points apart. Also the colour of the sheet under
+    /// the bar, beside the picture, and the bar's height in points.
+    private static func titleBarStrip(of window: NSWindow, in picture: CGImage) -> (
+      image: CGImage, sheet: (Int, Int, Int), height: Int
+    )? {
+      guard let frameView = window.contentView?.superview, let zoom = window.standardWindowButton(.zoomButton),
+        let toolbar = window.toolbar
+      else { return nil }
+      func box(_ view: NSView) -> NSRect { view.convert(view.bounds, to: frameView) }
+      func item(_ id: NSToolbarItem.Identifier) -> NSView? { toolbar.items.first { $0.itemIdentifier == id }?.view }
+      guard let first = item(.pointer), let last = item(.record) ?? item(.replay) else { return nil }
+      let bar = window.barOverContent.rounded()
+      let height = Int(bar) * 2
+      let lights = Int((box(zoom).maxX + 8).rounded()) * 2
+      let from = Int((box(first).minX - 2).rounded()) * 2
+      let to = Int((box(last).maxX + 6).rounded()) * 2
+      let gap = 14 * 2
+      let width = lights + gap + (to - from)
+      guard let sRGB = CGColorSpace(name: CGColorSpace.sRGB),
+        let context = CGContext(
+          data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: sRGB,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+        let left = picture.cropping(to: CGRect(x: 0, y: 0, width: lights, height: height)),
+        let right = picture.cropping(to: CGRect(x: from, y: 0, width: to - from, height: height)),
+        let filler = picture.cropping(to: CGRect(x: lights, y: 0, width: 2, height: height))
+      else { return nil }
+      context.draw(left, in: CGRect(x: 0, y: 0, width: lights, height: height))
+      context.draw(filler, in: CGRect(x: lights, y: 0, width: gap, height: height))
+      context.draw(right, in: CGRect(x: lights + gap, y: 0, width: to - from, height: height))
+      // The sheet's colour a little under the bar, at the window's left edge, where nothing else is drawn.
+      var pixel = [UInt8](repeating: 0, count: 4)
+      if let spot = picture.cropping(to: CGRect(x: 12, y: height + 12, width: 1, height: 1)),
+        let one = CGContext(
+          data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: sRGB,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      {
+        one.draw(spot, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+      }
+      if ToolbarLook.glass { wordsLit(context, from: lights + gap) }
+      guard let image = context.makeImage() else { return nil }
+      return (image, (Int(pixel[0]), Int(pixel[1]), Int(pixel[2])), Int(bar))
+    }
+
+    /// In macOS 26's look a picture drawn off the screen has the words of segments that aren't on in near black on
+    /// their platter's flat fill, where the screen shows them white (AGENTS.md, "Pictures of the window without a
+    /// window"). Their grey pixels darker than the fill are drawn as light as they're dark, the fill's grey to white,
+    /// so their edges stay as smooth. Only grey: the segments that are on, the traces' dots and the symbols keep
+    /// theirs.
+    private static func wordsLit(_ context: CGContext, from left: Int) {
+      guard let data = context.data else { return }
+      let width = context.width
+      let height = context.height
+      let row = context.bytesPerRow
+      let pixels = data.bindMemory(to: UInt8.self, capacity: row * height)
+      // The platters' grey: the commonest grey among the buttons, darker than the bar around them.
+      var counts = [Int](repeating: 0, count: 256)
+      for y in (height / 5)..<(height * 4 / 5) {
+        for x in left..<width {
+          let i = y * row + x * 4
+          let (r, g, b) = (Int(pixels[i]), Int(pixels[i + 1]), Int(pixels[i + 2]))
+          if max(r, g, b) - min(r, g, b) <= 2, r >= 10, r <= 60 { counts[r] += 1 }
+        }
+      }
+      let fill = Double(counts.indices.max { counts[$0] < counts[$1] } ?? 37)
+      for y in (height / 5)..<(height * 4 / 5) {
+        for x in left..<width {
+          let i = y * row + x * 4
+          let (r, g, b) = (Int(pixels[i]), Int(pixels[i + 1]), Int(pixels[i + 2]))
+          guard max(r, g, b) - min(r, g, b) <= 6, Double(max(r, g, b)) < fill - 3 else { continue }
+          let lit = UInt8(min(255, fill + (fill - Double(r)) / fill * (255 - fill)))
+          (pixels[i], pixels[i + 1], pixels[i + 2]) = (lit, lit, lit)
+        }
+      }
+    }
+
     /// The window in front, the peak hold on with labels, the Last recording link showing: a picture after each frame,
     /// then the GIF the editor would make of them all (New peak capture from the first), and the app quits.
     static func window(
@@ -391,6 +517,10 @@
       }
       func finish() {
         print("Pictured \(frames.count) frames of the window, \(Int(window.frame.width)) × \(Int(window.frame.height))")
+        // The pictures Settings' themes are drawn from (TINYSA_SCREEN_SHOWCASE_THEME_ART, a folder): `ThemeArtwork`.
+        if let folder = environment["TINYSA_SCREEN_SHOWCASE_THEME_ART"], let last = frames.last {
+          return themeArt(window: window, last: last, hold: hold.state, folder: URL(fileURLWithPath: folder))
+        }
         // Last recording's glow (TINYSA_SCREEN_SHOWCASE_GLOW=<pictures a second>, ",still" after it for the one with
         // Reduce Motion): a picture of the window at each moment of it, `glow/NNNN.png`, then as it was.
         if let asked = environment["TINYSA_SCREEN_SHOWCASE_GLOW"], let rate = Double(asked.split(separator: ",")[0]),
@@ -425,9 +555,10 @@
         if environment["TINYSA_SCREEN_SHOWCASE_NOGIF"] == nil,
           let (clip, _) = recording(frames, labels: labels, began: 0)
         {
-          let options = GIFOptions(
+          var options = GIFOptions(
             scale: 2, showsDate: true, showsTime: true, showsElapsed: true, showsProgress: true, loops: true,
             pauseAtEnd: 3, peaks: look)
+          options.theme = lookAsked == .aqua ? .light : .dark  // as Match Window makes it
           let hold = GIFHold(seconds: clip.lastHoldSeconds ?? 0, fresh: true, count: count)
           let whole = Trim(clip, began: clip.start, leadIn: 0)
           if let gif = GIF.make(hold.apply(to: clip, trim: whole), options: options) {
@@ -912,7 +1043,8 @@
 
     /// Settings pictured, every section in dark and light (`settings-recording-dark.png` and so on, in the folder
     /// TINYSA_SCREEN_SHOWCASE_SETTINGS names), its window drawn, never shown: as tall as TINYSA_SCREEN_SHOWCASE_HEIGHT
-    /// says, in points (640 unless told).
+    /// says, in points (640 unless told), and as wide as TINYSA_SCREEN_SHOWCASE_SETTINGS_WIDTH says (its opening
+    /// width).
     static func settingsIfAsked() -> Bool {
       guard let folder = environment["TINYSA_SCREEN_SHOWCASE_SETTINGS"] else { return false }
       let app = NSApplication.shared
@@ -935,7 +1067,9 @@
       let settings = SettingsWindow.shared
       let window = settings.make()
       let height = Double(environment["TINYSA_SCREEN_SHOWCASE_HEIGHT"] ?? "") ?? 640
-      window.setContentSize(NSSize(width: window.frame.width, height: height))
+      // TINYSA_SCREEN_SHOWCASE_SETTINGS_WIDTH: as wide as that, in points (its opening width unless told).
+      let width = Double(environment["TINYSA_SCREEN_SHOWCASE_SETTINGS_WIDTH"] ?? "") ?? window.frame.width
+      window.setContentSize(NSSize(width: width, height: height))
       if let retina = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 }) {
         let frame = retina.visibleFrame
         let size = window.frame.size
@@ -943,7 +1077,10 @@
       }
       EditorDemo.drawInFront(window)
       let looks: [(NSAppearance.Name, String)] = [(.darkAqua, "dark"), (.aqua, "light")]
-      let pages = SettingsSection.allCases.flatMap { section in looks.map { (section, $0.0, $0.1) } }
+      // TINYSA_SCREEN_SHOWCASE_SECTIONS=appearance,gifs pictures those alone.
+      let only = environment["TINYSA_SCREEN_SHOWCASE_SECTIONS"].map { Set($0.split(separator: ",").map(String.init)) }
+      let pages = SettingsSection.allCases.filter { only?.contains($0.rawValue) ?? true }
+        .flatMap { section in looks.map { (section, $0.0, $0.1) } }
       func picture(_ index: Int) {
         guard index < pages.count else {
           let size = window.frame.size

@@ -456,7 +456,7 @@ yellow handles:
   10 MB, red past that. It stays in view however far the choices are scrolled, and it's worked out again when a choice
   changes the size noticeably: the trim, Theme, Resolution, Speed, Frames a second, the peaks shown or not, Number of peaks,
   and the strip under the screen there or not.
-- **Theme**: Light or Dark, for this GIF. The window's own theme stays as it is. It starts as the window is, light while the window is light (the Light
+- **Theme**: Light or Dark, for this GIF, each shown as a picture of a GIF in it. The window's own theme stays as it is. It starts as the window is, light while the window is light (the Light
   theme, or Auto on a light Mac) and dark otherwise, and the picture and the filmstrip follow as you change it. A light GIF has the light
   window's colours on a plain light grey. The recording itself keeps the analyzer's own picture, so it can be either.
 - **Resolution**: Large (twice the screen, every pixel a 2 × 2 square, so the GIF isn't blurred where it's shown
@@ -527,7 +527,7 @@ What's in a GIF:
 5 minutes unless you change it), how far before Record a GIF starts, and how long a recording runs at most after
 Record (1 to 10 minutes; 5 unless you change it), so a GIF can be up to 20 minutes long.
 
-**Settings › GIFs** has Theme (Match Window, Light or Dark), for your GIFs and your screenshots. Match Window, the
+**Settings › GIFs** has Theme (Match Window, Light or Dark, each a picture of a GIF in it), for your GIFs and your screenshots. Match Window, the
 default, makes them light while the window is light. What programs ask for is dark unless they ask for another theme ([Light or dark](COMMAND-LINE.md#light-or-dark)). It also has the strip's labels (Date, Time, Elapsed and total time, Progress bar, Speed), Allow label
 overflow, Resolution, Loop and Pause at the end. Stop & Save and Stop & Copy use them, and the editor starts with them.
 With Allow label overflow on (the default), a GIF is as tall as the most room its labels use above the screen, from its
@@ -909,7 +909,9 @@ seconds a band takes, as any program can, and the program carries on at the new 
 
 **Settings › Appearance** is the first section of Settings, and sets how tinySA Screen looks.
 
-- **Theme** chooses the look, and light or dark:
+- **Theme**, at the top, chooses the look, and light or dark. Each theme is a picture of the window's top in it, the
+  title bar over the analyzer's picture with its peak labels, drawn in your theme colour. Click one to choose it, or
+  move between them with the arrow keys and press Space or Return:
   - **Liquid Glass (Dark)**, on macOS 26 and later, where it's the theme until you choose another. The window is one
     sheet of the Mac's Liquid Glass, always dark, with the title bar's buttons in groups on glass platters.
   - **Dark** and **Light** are tinySA Screen's own look, the same on every macOS: frosted, with plain buttons that

@@ -24,6 +24,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   for a light or white picture, and in Python `theme='light'`. `window` goes by Settings › GIFs › Theme, as the app's own
   GIFs do. Without it they stay dark, in the tinySA's own colours. It's the picture's theme, and the window's stays as it
   is. Replies say the `theme` used, and the feature is `picture-theme`.
+- **Themes as pictures.** Settings › Appearance shows each theme as a picture of the window's top in it, the toolbar
+  over the analyzer's picture with peak labels, a row each under its own **Theme** heading. Settings › GIFs and the
+  editor show their themes as pictures of a GIF. Each is drawn in your theme colour, ringed in it while chosen. Click
+  one to choose it, or use the arrow keys and press Space or Return.
 - The analyzer's picture keeps a margin at its left and right in every look, at least 20 points and the same at both
   sides. While the side list shows, the one at the right goes up to the list's words. The tinySA's settings at the left
   were drawn at the window's very edge. Your window stays the size it is. Actual, Double and Triple Size give the

@@ -322,6 +322,12 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   `AppDelegate.besidePicture`. The window's narrowest counts the margins, so in the app's own look the picture is 440
   points wide in its 480, 450 to 453 beside the side list. Recordings, GIFs, screenshots and programs' pictures have no
   margin. `PictureSidesTests` checks it, and `BothLooksTests` in both looks.
+- **Themes as pictures.** Settings › Appearance, Settings › GIFs and the editor show their themes as pictures
+  (`ThemePicker`, `ThemeArtwork`), drawn off the main thread from a real frame and its hold (Resources/ThemeArt's
+  `frame.png` and `hold.txt`) in the theme colour and the labels' colour. Appearance's are a strip of the window's top:
+  its title bar, pictured by the showcase in each look and theme colour (`toolbar-<look>-<colour>.png`), over the
+  picture as the window draws it. Change the toolbar, and make them again with `scripts/theme-art.sh <frames>`.
+  The arrows move a picker's ring and Space or Return chooses, so moving past Liquid Glass never offers its restart.
 - **Room for buttons.** The app's own look keeps every step to a narrower window than the look up to 1.7 did, and
   goes down to 480 points. Liquid Glass needs more room for the same step, since the system's segments are wider: its
   narrowest window is 676 points, 711 with Last recording, as thirteen of the system's 36-point segments don't fit in
