@@ -407,6 +407,9 @@ def main() -> None:
     parser.add_argument('--stale-every', type=int, default=0)
     parser.add_argument('--let-go-draw', type=int, default=0,
                         help='bytes drawn as a tap takes effect (a menu opening), a drawing of its own')
+    parser.add_argument('--draw-in-refresh-off', type=int, default=0,
+                        help='bytes of a drawing begun as `refresh off` is typed, after "refresh o" is echoed: the race '
+                             'of a let-go written just as a sweep\'s drawing begins')
     parser.add_argument('--echo', choices=('dropped', 'whole', 'pieces'), default='dropped')
     parser.add_argument('--shred-echo', action='store_true', help='--echo pieces')
     parser.add_argument('--resume-redraw', default='',
@@ -1346,6 +1349,15 @@ def main() -> None:
                 take(text)
             elif byte >= 0x20:
                 line.append(byte)
+                if (args.draw_in_refresh_off and bytes(line) == b'refresh o' and state['stream']
+                        and state['mode'] == 'measuring'):
+                    # A drawing begun as `refresh off` is being typed: the rest of its echo dropped (--echo dropped)
+                    now = time.time()
+                    state['mode'] = 'drawing'
+                    state['drawn_from'] = now
+                    state['drawing_now'] = state['draw'] = whole_graph[:args.draw_in_refresh_off]
+                    state['quiet_until'] = now + args.draw_in_refresh_off / args.rate
+                    note(event='drawing begun in refresh off', bytes=args.draw_in_refresh_off)
                 echo(bytes([byte]))  # echoed at once, wherever the stream is
 
     def shell_free() -> None:

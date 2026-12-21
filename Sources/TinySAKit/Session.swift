@@ -3436,11 +3436,24 @@ public final class Session {
       }
       let drained = Date().timeIntervalSince(began)
       if stream != nil, (try? port.write("refresh off\r")) != nil {
-        // Regions still on their way, then the echo: wait for it so nothing is cut off mid-region.
+        // Regions still on their way, then the echo: wait for it so nothing is cut off mid-region. A drawing begun as
+        // the command was written takes the rest of its echo (a bench quit read 50 ms of quiet, wrote it, and waited
+        // out the second): once something came after the write and the port has been quiet for a moment since, that
+        // drawing is over, and the command ran all the same.
         let deadline = max(began + 1, Date() + 0.5)
         var seen = ""
+        var lastBytes: Date?
+        var drawingOver = false
         while Date() < deadline, !seen.contains("refresh off") {
-          guard let bytes = try? port.read(timeout: 0.05) else { break }
+          guard let bytes = try? port.read(timeout: 0.02) else { break }
+          guard !bytes.isEmpty else {
+            if let lastBytes, Date().timeIntervalSince(lastBytes) >= Bursts.gap {
+              drawingOver = true
+              break
+            }
+            continue
+          }
+          lastBytes = Date()
           stream?.feed(bytes) { event in
             if case let .text(text) = event { seen += text }
           }
@@ -3451,7 +3464,7 @@ public final class Session {
         // drawing under way, read before anything else is sent, so each command below gets its own reply.
         try? findPrompt()
         Self.log.notice(
-          "Letting go of the tinySA: the live screen off in \(Int(off * 1000)) ms (\(Int(drained * 1000)) ms for a drawing under way, \(echoed ? "its echo read" : "no echo", privacy: .public)), the console lined up in \(Int(Date().timeIntervalSince(began) * 1000)) ms")
+          "Letting go of the tinySA: the live screen off in \(Int(off * 1000)) ms (\(Int(drained * 1000)) ms for a drawing under way, \(echoed ? "its echo read" : drawingOver ? "no echo, a drawing then over" : lastBytes == nil ? "nothing came" : "no echo by the deadline", privacy: .public)), the console lined up in \(Int(Date().timeIntervalSince(began) * 1000)) ms")
       }
     case .poll:
       if instrument == .tinySA { restartIfPaused() }  // its sweeping, paused by waitscan, back on
