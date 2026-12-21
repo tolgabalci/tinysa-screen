@@ -898,7 +898,8 @@
         func pose(_ index: Int) {
           guard index < wanted.count else { exit(0) }
           editor.window.setContentSize(wanted[index])
-          whenThemesDrawn(after: 2.5) {
+          // TINYSA_SCREEN_SHOWCASE_EDITOR_WAIT seconds for each, for the estimated size to come (2.5).
+          whenThemesDrawn(after: Double(environment["TINYSA_SCREEN_SHOWCASE_EDITOR_WAIT"] ?? "") ?? 2.5) {
             let name = "size-\(Int(wanted[index].width))x\(Int(wanted[index].height)).png"
             save(picture(of: editor.window), pictures.appendingPathComponent(name))
             print("Pictured the editor at \(editor.window.contentLayoutRect.size): \(name)")

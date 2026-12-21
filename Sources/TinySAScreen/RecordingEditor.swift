@@ -189,7 +189,7 @@ struct RecordingEditor: View {
         if let bytes = estimate.bytes {
           Text(GIFController.size(bytes))
             .font(.system(size: 30, weight: .semibold, design: .rounded))
-            .foregroundStyle(Self.sizeColor(bytes))
+            .foregroundStyle(Self.sizeColor(bytes, light: colorScheme == .light))
             .help(
               "Green under 2 MB, orange from 2 MB, red from 10 MB. Many chats and sites don't accept files over "
                 + "10 MB.")
@@ -677,10 +677,11 @@ struct RecordingEditor: View {
     }
   }
 
-  /// Green while small, orange from 2 MB, red from 10 MB (more than many chats and sites take).
-  static func sizeColor(_ bytes: Int) -> Color {
+  /// Green while small, orange from 2 MB, red from 10 MB (more than many chats and sites take). The green is the
+  /// light picture's Trace 2 in the `light` appearance, the analyzer's own green as the window draws it there.
+  static func sizeColor(_ bytes: Int, light: Bool = false) -> Color {
     switch bytes {
-    case ..<2_000_000: return Color(nsColor: .systemGreen)
+    case ..<2_000_000: return Color(nsColor: light ? LightPicture.nsColor(LightPicture.traces[1]) : .systemGreen)
     case ..<10_000_000: return Color(nsColor: .systemOrange)
     default: return Color(nsColor: .systemRed)
     }
