@@ -31,6 +31,9 @@ struct RecordingEditor: View {
   @State private var belowHeight: CGFloat = 260
   /// The choices' height in one column beside the picture, measured even while they show in two, and a guess before.
   @State private var oneColumnHeight: CGFloat = 640
+  /// The room at each side of the picture and the choices beside it, which keeps the two together in the middle of a
+  /// window wider than they need, as last laid out: for the header, which goes with them.
+  @State private var besideInset: CGFloat = 0
   @Environment(\.displayScale) private var displayScale
   /// The window's and Settings' light or dark, for a GIF whose own isn't chosen here: the preview follows both.
   @Environment(\.colorScheme) private var colorScheme
@@ -87,7 +90,7 @@ struct RecordingEditor: View {
             let rows = CGFloat(screen.height + captionRows)
             let fit = min(area.size.width / CGFloat(screen.width), (area.size.height - belowHeight - 20) / rows)
             VStack(alignment: .leading, spacing: 20) {
-              preview
+              preview()
                 .frame(height: max(rows * Self.crisp(max(fit, 0), displayScale: displayScale), 1))
               below
                 .modifier(ThemeTint())  // the choices in the theme colour: the bottom bar's plain buttons not
@@ -101,18 +104,26 @@ struct RecordingEditor: View {
               Spacer(minLength: 0)
             }
           } else {
+            // The picture and the choices together in the middle: the picture as large as it is with all the room
+            // beside the choices, the room it leaves split between the two sides.
+            let inset = besideInset(area.size)
             HStack(alignment: .top, spacing: 20) {
-              preview
+              preview(inset: inset)
               ScrollView(.vertical) {
                 side
                   .modifier(ThemeTint())
               }
               .frame(width: sideWidth)
             }
+            .padding(.horizontal, inset)
           }
         }
-        .onAppear { arrange(area.size) }
+        .onAppear {
+          arrange(area.size)
+          besideInset = arrangement == .below ? 0 : besideInset(area.size)
+        }
         .onChange(of: area.size) { arrange($0) }
+        .onChange(of: arrangement == .below ? 0 : besideInset(area.size)) { besideInset = $0 }
         .onChange(of: belowHeight) { _ in arrange(area.size) }
         .onChange(of: oneColumnHeight) { _ in arrange(area.size) }
         .onChange(of: captionRows) { _ in arrange(area.size) }
@@ -166,6 +177,8 @@ struct RecordingEditor: View {
       sizeEstimate
         .frame(width: sideWidth, alignment: .leading)
     }
+    // Over the picture and the choices wherever they are, in the middle of a wide window too.
+    .padding(.horizontal, arrangement == .below ? 0 : besideInset)
   }
 
   /// The GIF's estimated size in large type, "Estimated GIF size" beside it: green under 2 MB, orange from 2 MB, red
@@ -243,12 +256,11 @@ struct RecordingEditor: View {
   /// screen's pixels is whole display pixels when that's near, drawn from a still made at least that sharp. Playing,
   /// it's the GIF's own moments (fewer at a faster speed with fewer frames a second), and its pause at the end. A
   /// click plays or pauses.
-  private var preview: some View {
+  private func preview(inset: CGFloat = 0) -> some View {
     GeometryReader { area in
       let room = model.labelRoom(options)
       let rows = screen.height + room + captionRows
-      let fit = min(area.size.width / CGFloat(screen.width), area.size.height / CGFloat(rows))
-      let shown = Self.crisp(fit, displayScale: displayScale)
+      let shown = pointsAPixel(in: area.size)
       let exact = shown * displayScale
       let pixels = min(max(Int((exact - 0.01).rounded(.up)), 1), 4)
       var still = options
@@ -266,11 +278,44 @@ struct RecordingEditor: View {
       let height = CGFloat(rows) * shown
       // On whole display pixels, so a picture shown at its own pixels isn't blurred by half a pixel.
       let x = ((area.size.width - width) / 2 * displayScale).rounded(.down) / displayScale
-      let _ = model.pictureArea = (area.size, CGSize(width: width, height: height))
+      // The room counted with what's beside it in the middle of the window, which the picture would take were the
+      // window narrower.
+      let _ = model.pictureArea = (
+        CGSize(width: area.size.width + 2 * inset, height: area.size.height), CGSize(width: width, height: height)
+      )
       let _ = model.inTwoColumns = arrangement == .besideInTwo
       picture(image, width: width, height: height, whole: abs(exact - CGFloat(pixels)) < 0.01)
         .offset(x: x)
     }
+  }
+
+  /// Points a pixel of the screen takes in the picture's `room`: its rows, the labels' room and the strip's included.
+  private func pointsAPixel(in room: CGSize) -> CGFloat {
+    Self.pointsAPixel(in: room, pixels: shownPixels, displayScale: displayScale)
+  }
+
+  /// The picture's pixels: the screen's, with the labels' room above it and the strip under it.
+  private var shownPixels: CGSize {
+    CGSize(width: screen.width, height: screen.height + model.labelRoom(options) + captionRows)
+  }
+
+  static func pointsAPixel(in room: CGSize, pixels: CGSize, displayScale: CGFloat) -> CGFloat {
+    crisp(min(room.width / pixels.width, room.height / pixels.height), displayScale: displayScale)
+  }
+
+  private func besideInset(_ area: CGSize) -> CGFloat {
+    Self.besideInset(area, side: sideWidth, pixels: shownPixels, displayScale: displayScale)
+  }
+
+  /// The room at each side of the picture and the choices `side` wide beside it in `area`, for a picture of
+  /// `pixels`: half of what the picture leaves of the room beside the choices, on whole display pixels and never
+  /// more, so that the picture keeps its size.
+  static func besideInset(_ area: CGSize, side: CGFloat, pixels: CGSize, displayScale: CGFloat) -> CGFloat {
+    let room = CGSize(width: area.width - side - 20, height: area.height)
+    let width = pixels.width * pointsAPixel(in: room, pixels: pixels, displayScale: displayScale)
+    let scale = max(displayScale, 1)
+    // A hundredth of a point short, so that the room left the picture is never a rounding less than its width.
+    return max(((room.width - width - 0.02) / 2 * scale).rounded(.down) / scale, 0)
   }
 
   /// Points a pixel of the screen takes: as many as fit, or a few fewer where that shows each pixel as whole display
@@ -439,12 +484,14 @@ struct RecordingEditor: View {
   }
 
   @ViewBuilder private var making: some View {
-    // A picture of each, filling the column: what this GIF looks like light or dark.
+    // A picture of each, filling the column: what this GIF looks like light or dark. Two columns' and the one
+    // column's widths, as the one beside the picture is narrower.
     group(GIFTheme.title) {
       ThemePicker(
         title: GIFTheme.title, tiles: artwork.editorTiles(),
         chosen: Binding(get: { options.theme }, set: { model.choices.theme = $0 }),
-        widths: [(Self.columnWidth - 10) / 2 - 6], columns: 2, aspect: ThemeArtwork.gifAspect)
+        widths: [(Self.columnWidth - 10) / 2 - 6, (Self.side - 4 - 10) / 2 - 6], columns: 2,
+        aspect: ThemeArtwork.gifAspect)
     }
     .onAppear { artwork.refresh() }
     group("Resolution") {

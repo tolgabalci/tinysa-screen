@@ -43,6 +43,28 @@ final class EditorLayoutTests: XCTestCase {
     XCTAssertEqual(place(1100, 400), .beside)
   }
 
+  func testThePictureAndTheChoicesBesideItStayTogetherInTheMiddle() {
+    // A wide, short window: the picture is as tall as the area lets it be, and the room it leaves goes half to each
+    // side of it and the choices, the picture's size unchanged.
+    let area = CGSize(width: 1760, height: 400)
+    for side in [RecordingEditor.side, RecordingEditor.wideSide] {
+      let room = CGSize(width: area.width - side - 20, height: area.height)
+      let alone = RecordingEditor.pointsAPixel(in: room, pixels: ultra, displayScale: 2)
+      let inset = RecordingEditor.besideInset(area, side: side, pixels: ultra, displayScale: 2)
+      let shown = RecordingEditor.pointsAPixel(
+        in: CGSize(width: room.width - 2 * inset, height: room.height), pixels: ultra, displayScale: 2)
+      XCTAssertEqual(shown, alone, accuracy: 0.0001, "the picture keeps its size")
+      let left = inset
+      let right = area.width - inset - side - 20 - ultra.width * shown
+      XCTAssertEqual(left, right, accuracy: 0.6, "as much room at the left as at the right, within a display pixel")
+      XCTAssertEqual(inset * 2, (inset * 2).rounded(), "on whole display pixels")
+    }
+    // A window the picture fills: nothing at the sides.
+    XCTAssertEqual(
+      RecordingEditor.besideInset(
+        CGSize(width: 1100, height: 900), side: RecordingEditor.side, pixels: ultra, displayScale: 2), 0)
+  }
+
   func testAFreshEditorShowsEveryChoice() {
     // The header, the trim strip and the bottom bar, as a Retina screen lays them out, and the one column's height.
     let rest = CGSize(width: 40, height: 253)

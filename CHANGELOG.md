@@ -43,6 +43,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   the pointer or the keyboard in the window's own menus, such as Band, Traces and Settings' popups, is on the theme
   colour's darker shade with white words, as the side list's chosen rows are, where it was grey. On Yellow's shade the
   words are dark, there and in the side list and Settings, as white on it was hard to read.
+- In a wide GIF editor, the picture and the choices beside it stay together in the middle of the window, in one column
+  or two, with how to trim over the picture and the estimated size over the choices. The choices were at the window's
+  right edge, with the picture in the middle of the room they left. The picture is the size it was.
 
 ### Fixed
 
