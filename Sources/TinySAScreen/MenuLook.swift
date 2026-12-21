@@ -311,7 +311,8 @@ final class DotMenuItem: RowMenuItem {}
 /// A menu item's row, drawn by the app: an icon if the item has one, its words, its shortcut in the lighter ink, and at
 /// the right a checkmark in the accent while it's on, or a chevron for a submenu. The row under the pointer, or the
 /// one the keyboard is on, is on the theme colour's darker shade with round corners (`Look.selectionFill`), and all on
-/// it is white: its words, its shortcut a little less, its mark and its dot.
+/// it is in the words' colour there (`Look.onSelection`, white but dark on Yellow): its words, its shortcut a little
+/// less, its mark and its dot.
 final class MenuRow: NSView {
   /// For pictures: drawn as the row under the pointer, and for an item that isn't in a menu.
   var pictured: (item: NSMenuItem, highlighted: Bool)?

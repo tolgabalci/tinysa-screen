@@ -317,7 +317,8 @@ final class LookTests: XCTestCase {
   }
 
   /// The row the pointer or the keyboard is on is on the theme colour's darker shade with white words and a white
-  /// checkmark, in both appearances, as a highlighted row is everywhere in the app's own look. It was grey up to 1.8.0.
+  /// checkmark, dark on Yellow's, in both appearances, as a highlighted row is everywhere in the app's own look. It was
+  /// grey up to 1.8.0.
   func testAHighlightedRowIsOnTheThemeColoursShade() throws {
     let was = Preferences.themeColor
     defer { Preferences.themeColor = was }
@@ -338,6 +339,15 @@ final class LookTests: XCTestCase {
           XCTAssertEqual(shaded.count, 0, "\(look): a row that isn't highlighted has no fill")
         }
       }
+    }
+    // On Yellow's shade, where white stands 2 to 1, they're dark.
+    Preferences.themeColor = .yellow
+    for look in [NSAppearance.Name.aqua, .darkAqua] {
+      let row = MenuRow(frame: NSRect(x: 0, y: 0, width: 200, height: MenuLook.rowHeight))
+      row.pictured = (item, true)
+      let pixels = try drawnOnGrey(row, look)
+      XCTAssertEqual(pixels.filter { min($0.0, $0.1, $0.2) >= 245 }.count, 0, "\(look): nothing white on Yellow")
+      XCTAssertGreaterThan(pixels.filter { max($0.0, $0.1, $0.2) <= 40 }.count, 40, "\(look): its words and mark dark")
     }
   }
 

@@ -247,7 +247,8 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   points. Color is kept for what it says: the theme colour (`Look.accentFill`, the Mac's accent unless Settings › Appearance ›
   Theme color says another: `ThemeColor`) for every option that's on: a button that's on, a row that's chosen (in the
   window in front, and in a list while it has the keyboard), a switch that's on and a checkmark (`Look.checked`). A highlighted or chosen row is on the colour's darker shade
-  with white words (`Look.selectionFill`, `ThemeColor.selection`), and words on the full colour are dark on Yellow
+  with white words, dark on Yellow's, where white stands only 2 to 1 (`Look.selectionFill`, `ThemeColor.selection`,
+  `Look.onSelection`), and words on the full colour are dark on Yellow
   and white on the rest, as the system draws them (`ThemeColor.takesDarkWords`). A menu's checkmark is that colour taken towards the ink until
   it stands 3 to 1 against the menu (`Look.checkmark`), since yellow on a white menu can't be seen. Never a grey or a colour of the app's own
   for on. Red for recording, orange for paused, a trace's own color. A new icon is drawn in `LineIcon`, and a new menu of the window's takes `MenuLook.adopt`. AppKit

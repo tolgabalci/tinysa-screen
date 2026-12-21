@@ -54,10 +54,13 @@ enum Look {
   }
   /// Words and icons on the accent at full strength (a button that's on): dark on Yellow, white on the rest, as the
   /// system draws them (`ThemeColor.takesDarkWords`).
-  static var onAccent: NSColor { ThemeColor.takesDarkWords ? darkOnAccent : onSelection }
+  static var onAccent: NSColor { ThemeColor.takesDarkWords ? darkOnAccent : white }
   static let darkOnAccent = NSColor(srgbRed: 0.1, green: 0.1, blue: 0.1, alpha: 1)
-  /// Words on a highlighted row, the theme colour's darker shade (`ThemeColor.selection`): white, as the system's.
-  static let onSelection = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+  static let white = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+  /// Words, marks and icons on a highlighted row, the theme colour's darker shade (`ThemeColor.selection`): white, as
+  /// the system's, but dark on Yellow's, where white stands 2.1 to 1 in light and 2.4 in dark, and dark words 8.4 and
+  /// 7.1 (`ThemeColor.takesDarkWords`).
+  static var onSelection: NSColor { ThemeColor.takesDarkWords ? darkOnAccent : white }
   /// A highlighted row's fill: the theme colour's darker shade, a little lighter under the pointer, darker while
   /// pressed, as `accentFill` is.
   static func selectionFill(hovering: Bool = false, pressed: Bool = false) -> NSColor {

@@ -40,7 +40,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - With the Dark, Light and Auto themes, what's chosen is in the theme colour everywhere. The GIF editor's Peaks and
   Custom Span's region fill the chosen choice with it, as Liquid Glass does, where it was white or grey. The row under
   the pointer or the keyboard in the window's own menus, such as Band, Traces and Settings' popups, is on the theme
-  colour's darker shade with white words, as the side list's chosen rows are, where it was grey.
+  colour's darker shade with white words, as the side list's chosen rows are, where it was grey. On Yellow's shade the
+  words are dark, there and in the side list and Settings, as white on it was hard to read.
 
 ### Fixed
 
