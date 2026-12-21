@@ -24,7 +24,8 @@ struct ThemePicker<Value: Hashable>: View {
   var title: String
   var tiles: [ThemeTile<Value>]
   @Binding var chosen: Value
-  var width: CGFloat
+  /// The pictures' widths, the widest first: the widest whose row fits.
+  var widths: [CGFloat]
   var columns: Int
   /// Width over height, for the pictures' room before they're drawn: then theirs.
   var aspect: CGFloat
@@ -45,10 +46,29 @@ struct ThemePicker<Value: Hashable>: View {
     private var themeColor = ThemeColor.macOS.rawValue
 
   var body: some View {
+    // The widest pictures that fit. Only the pictures change with the width: the picker's keyboard (`keys`, and the
+    // view that has it, behind them all) stays, so a resize keeps the keyboard and its ring.
+    ViewThatFits(in: .horizontal) {
+      ForEach(widths, id: \.self) { width in grid(width) }
+    }
+    .background(ThemeKeysHost(keys: keys))
+    .onAppear { keys.reset(to: tiles.firstIndex { $0.value == chosen }, count: tiles.count, columns: columns) }
+    .onChange(of: tiles.count) { _ in
+      keys.reset(to: tiles.firstIndex { $0.value == chosen }, count: tiles.count, columns: columns)
+    }
+    .onReceive(keys.chose) { index in
+      if tiles.indices.contains(index) { chosen = tiles[index].value }
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(title)
+  }
+
+  /// The pictures `width` wide, in rows of `columns`.
+  private func grid(_ width: CGFloat) -> some View {
     let rows = stride(from: 0, to: tiles.count, by: columns).map {
       Array(tiles.indices[$0..<min($0 + columns, tiles.count)])
     }
-    VStack(alignment: .leading, spacing: 12) {
+    return VStack(alignment: .leading, spacing: 12) {
       ForEach(rows.indices, id: \.self) { row in
         HStack(alignment: .top, spacing: 10) {
           ForEach(rows[row], id: \.self) { index in
@@ -65,16 +85,6 @@ struct ThemePicker<Value: Hashable>: View {
         }
       }
     }
-    .background(ThemeKeysHost(keys: keys))
-    .onAppear { keys.reset(to: tiles.firstIndex { $0.value == chosen }, count: tiles.count, columns: columns) }
-    .onChange(of: tiles.count) { _ in
-      keys.reset(to: tiles.firstIndex { $0.value == chosen }, count: tiles.count, columns: columns)
-    }
-    .onReceive(keys.chose) { index in
-      if tiles.indices.contains(index) { chosen = tiles[index].value }
-    }
-    .accessibilityElement(children: .contain)
-    .accessibilityLabel(title)
   }
 }
 

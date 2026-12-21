@@ -262,13 +262,9 @@ struct SettingsView: View {
       VStack(alignment: .leading, spacing: 0) {
         VStack(alignment: .leading, spacing: 10) {
           Text(GIFTheme.title)
-          ViewThatFits(in: .horizontal) {
-            ForEach([134, 120, 108, 96, 84] as [CGFloat], id: \.self) { width in
-              ThemePicker(
-                title: GIFTheme.title, tiles: artwork.gifTiles(), chosen: $gifTheme, width: width, columns: 3,
-                aspect: ThemeArtwork.gifAspect)
-            }
-          }
+          ThemePicker(
+            title: GIFTheme.title, tiles: artwork.gifTiles(), chosen: $gifTheme, widths: [134, 120, 108, 96, 84],
+            columns: 3, aspect: ThemeArtwork.gifAspect)
         }
         .padding(.vertical, 12)
         Hairline()
@@ -380,14 +376,14 @@ struct SettingsView: View {
               step.wrappedValue = $0
               preview.moved(to: $0, play: play)
             }),
-          range: PeakSoundLevel.steps, label: label
-        ) { editing in
-          if editing {
-            preview.began(at: step.wrappedValue)
-          } else {
-            preview.released(at: step.wrappedValue, play: play)
-          }
-        }
+          range: PeakSoundLevel.steps, label: label,
+          editing: { editing in
+            if editing {
+              preview.began(at: step.wrappedValue)
+            } else {
+              preview.released(at: step.wrappedValue, play: play)
+            }
+          })
         .frame(width: 180)
         .disabled(!enabled)
         Text("\(step.wrappedValue)").monospacedDigit().foregroundStyle(Color(nsColor: Look.secondary))
@@ -475,13 +471,9 @@ struct SettingsView: View {
           .padding(.bottom, 10)
           .modifier(Tip(Self.themeTip(glassOffered: LookChoice.offered)))
         // As wide as the section at Settings' opening width, narrower where the window is.
-        ViewThatFits(in: .horizontal) {
-          ForEach(Self.themeWidths, id: \.self) { width in
-            ThemePicker(
-              title: "Theme", tiles: artwork.tiles(AppTheme.choices(glassOffered: LookChoice.offered)),
-              chosen: themeChoice, width: width, columns: 1, aspect: ThemeArtwork.stripAspect)
-          }
-        }
+        ThemePicker(
+          title: "Theme", tiles: artwork.tiles(AppTheme.choices(glassOffered: LookChoice.offered)),
+          chosen: themeChoice, widths: Self.themeWidths, columns: 1, aspect: ThemeArtwork.stripAspect)
         .padding(.bottom, 14)
         Hairline()
       }

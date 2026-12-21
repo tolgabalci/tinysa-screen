@@ -444,7 +444,7 @@ struct RecordingEditor: View {
       ThemePicker(
         title: GIFTheme.title, tiles: artwork.editorTiles(),
         chosen: Binding(get: { options.theme }, set: { model.choices.theme = $0 }),
-        width: (Self.columnWidth - 10) / 2 - 6, columns: 2, aspect: ThemeArtwork.gifAspect)
+        widths: [(Self.columnWidth - 10) / 2 - 6], columns: 2, aspect: ThemeArtwork.gifAspect)
     }
     .onAppear { artwork.refresh() }
     group("Resolution") {
