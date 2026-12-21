@@ -22,7 +22,7 @@ final class ThemeArtwork: ObservableObject {
   @Published private(set) var gifs: [PictureTheme: NSImage] = [:]
 
   /// The width of a strip over its height, and of a GIF's picture: for their room before they're drawn.
-  static let stripAspect: CGFloat = 3.9
+  static let stripAspect: CGFloat = 4.6
   static let gifAspect: CGFloat = 268.0 / 171
 
   private struct Drawn: Equatable {
@@ -220,7 +220,9 @@ final class ThemeArtwork: ObservableObject {
 
   /// The window's title bar over the top of its picture with labels, two pixels a point: the bar as pictured, the
   /// picture drawn as the window draws it in that look (a light picture in the light one, the analyzer's own in the
-  /// others, its black clear) 20 points from the left, the analyzer's levels at its left in sight.
+  /// others, its black clear) 20 points from the left, the analyzer's levels at its left in sight. The picture comes
+  /// right under the bar, as in a window with no room above it, its labels laid out on it: no empty band between the
+  /// two, and nothing cut out of it.
   nonisolated private static func strip(_ source: Source, look: String, colour: ThemeColor, peaks: PeakLook)
     -> CGImage?
   {
@@ -232,8 +234,9 @@ final class ThemeArtwork: ObservableObject {
     // needs: it's drawn smaller.
     var options = GIFOptions(scale: 2, showsDate: false, showsTime: false, peaks: peaks)
     options.theme = light ? .light : .dark
+    options.labelsAbove = false
     guard
-      var picture = GIF.stillWithRoom(
+      var picture = GIF.still(
         source.screen, caption: Caption(clock: source.clock), options: options, peaks: source.hold
       ).image()
     else { return nil }
@@ -243,7 +246,7 @@ final class ThemeArtwork: ObservableObject {
     let ground: (Int, Int, Int) =
       light ? (level, level, level) : sheet.count == 3 ? (sheet[0], sheet[1], sheet[2]) : (30, 30, 30)
     if !light, let onSheet = blackTo(ground, in: picture) { picture = onSheet }
-    // In the window's points: the bar, 4 points, then the room the labels have above the picture and its top rows,
+    // In the window's points: the bar, 4 points, then the picture's top rows,
     // down to the analyzer's attenuation at its left.
     let barHeight = Double(bar.height) / 2
     let room = Double(picture.height - source.screen.height * 2)
@@ -265,8 +268,8 @@ final class ThemeArtwork: ObservableObject {
 
   /// A strip's width in pixels: two a point of the widest it's shown at.
   nonisolated static let stripPixels = 880
-  /// The analyzer's rows a strip shows under the room above them: as far as its attenuation at the left.
-  nonisolated static let rowsShown = 80
+  /// The analyzer's rows a strip shows: past its attenuation at the left, and the labels just under its top.
+  nonisolated static let rowsShown = 90
 
   /// `image` with its black, and what's nearly black, in `ground`: the analyzer's picture on the window's sheet, as
   /// the window draws it clear over its own (`Frost.withoutBlack`).
