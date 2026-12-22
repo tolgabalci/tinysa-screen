@@ -346,7 +346,8 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
 - **UI text.** Labels name things instead of describing them. Menus and buttons use Title Case, and Settings rows,
   tooltips and messages sentence case. Explanations go in tooltips or the README, never in a note under a control.
   Messages say what happened, then what to do. Avoid colons joining two clauses, semicolons, em dashes,
-  personification and asides in parentheses.
+  personification and asides in parentheses. A choice may have a note naming where the Mac's own setting is, as Auto's
+  theme has "(System Settings › Appearance)" after its name (`AppTheme.macSetting`).
 - **Tooltips teach the tinySA.** A tooltip or preview with a shortcut gives the shortcut first, then what it does. A
   button that acts on the tinySA says in its tooltip where the same setting is in the tinySA's own menus, so using the
   app teaches the tinySA instead of hiding it.
