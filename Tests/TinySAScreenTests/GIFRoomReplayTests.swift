@@ -143,7 +143,7 @@ final class GIFRoomReplayTests: XCTestCase {
       time += (info?[kCGImagePropertyGIFUnclampedDelayTime as String] as? Double) ?? 0
       ends.append(time)
     }
-    let above = options.labelRoom(clip.labelRoom())
+    let above = gif.layoutRoom
     let memory = LabelMemory()
     if let window = clip.labels(at: clip.start) { memory.seed(window, scale: 2, above: CGFloat(above * 2)) }
     var (same, moments, taller) = (0, 0, 0)

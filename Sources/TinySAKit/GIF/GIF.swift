@@ -159,11 +159,16 @@ public struct GIFResult: Sendable {
   public var bytes: Int
   /// The room above the screen, in the screen's pixels: the most its labels use in any picture of it.
   public let labelRoom: Int
+  /// The room above the screen its labels were laid out with, in the screen's pixels: what the window's took, or two
+  /// rows where a third spared none drawn smaller. A preview laid out with another puts them elsewhere.
+  public let layoutRoom: Int
 
   init(
-    data: Data, width: Int, height: Int, images: Int, duration: TimeInterval, labelRoom: Int, bytes: Int? = nil
+    data: Data, width: Int, height: Int, images: Int, duration: TimeInterval, labelRoom: Int, layoutRoom: Int,
+    bytes: Int? = nil
   ) {
     self.labelRoom = labelRoom
+    self.layoutRoom = layoutRoom
     self.data = data
     self.width = width
     self.height = height
@@ -209,7 +214,7 @@ public enum GIF {
       loops: options.loops, comment: options.comment)
     return GIFResult(
       data: data, width: made.width, height: made.height, images: images.count, duration: made.duration,
-      labelRoom: made.labelRoom)
+      labelRoom: made.labelRoom, layoutRoom: made.layoutRoom)
   }
 
   /// The GIF of a clip written to `file` as it's made, an image at a time: an hours-long recording's never all in
@@ -308,7 +313,7 @@ public enum GIF {
     let size = (try? FileManager.default.attributesOfItem(atPath: output.path)[.size] as? Int) ?? 0
     return GIFResult(
       data: Data(), width: made.width, height: made.height, images: count, duration: made.duration,
-      labelRoom: made.labelRoom, bytes: size)
+      labelRoom: made.labelRoom, layoutRoom: made.layoutRoom, bytes: size)
   }
 
   /// What `render` made: the colours the images use, the size, how long it plays.
@@ -320,6 +325,8 @@ public enum GIF {
     var duration: TimeInterval
     /// The room above the screen its labels use, in the screen's pixels.
     var labelRoom: Int
+    /// The room they were laid out with (`GIFResult.layoutRoom`).
+    var layoutRoom: Int
     /// Rows at the top of the images as they came that no label used in any of them, known only at the end: only the
     /// first image covers them. They come off the file, with `first` in its place and the others' rows that much higher.
     var unused: Int
@@ -594,7 +601,7 @@ public enum GIF {
     }
     return Rendered(
       palette: palette.colors, width: canvasWidth, height: canvasHeight - unused, duration: duration,
-      labelRoom: (band - unused) / scale, unused: unused, first: first)
+      labelRoom: (band - unused) / scale, layoutRoom: band / scale, unused: unused, first: first)
   }
 
   /// A frame as the GIF shows it, the strip under it saying the date and time of `moment`.

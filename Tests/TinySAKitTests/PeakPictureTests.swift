@@ -1084,6 +1084,7 @@ final class PeakPictureTests: XCTestCase {
     XCTAssertGreaterThan(used, 0)
     XCTAssertLessThanOrEqual(used, 50, "25 of the screen's pixels at twice its size")
     XCTAssertEqual(roomy.labelRoom * 2, used)
+    XCTAssertEqual(roomy.layoutRoom, 25)
     XCTAssertEqual(roomy.width, plain.width)
     let source = try XCTUnwrap(CGImageSourceCreateWithData(roomy.data as CFData, nil))
     let pictures = (0..<CGImageSourceGetCount(source)).compactMap {
@@ -1195,6 +1196,7 @@ final class PeakPictureTests: XCTestCase {
     let gif = try XCTUnwrap(GIF.make(clip, options: options))
     let two = (LabelRoom.steps - 1) * Int(LabelRoom.step)
     XCTAssertLessThanOrEqual(gif.height - plain.height, 2 * two, "two rows at twice the screen's size, not the 85 taken")
+    XCTAssertEqual(gif.layoutRoom, two, "what the editor's preview lays its labels out with")
   }
 
   /// The third row is kept only where it spares a label that two rows draw smaller, never where three rows leave it

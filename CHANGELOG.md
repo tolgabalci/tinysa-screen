@@ -66,7 +66,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   Without peaks or overflow, a picture is the size it was.
 - A GIF keeps no empty room above its labels. It's as tall as the most room its own labels use, the same from its first
   picture to its last, where it kept as much as the window's labels had taken. The editor's preview and **Copy Frame**
-  have the GIF's height.
+  have the GIF's height, and their labels are where the GIF has them. In the most crowded recordings they could be in
+  other places.
 
 ### For contributors
 

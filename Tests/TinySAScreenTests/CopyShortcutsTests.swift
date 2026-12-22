@@ -144,10 +144,14 @@ final class CopyShortcutsTests: XCTestCase {
     XCTAssertEqual(model.labelRoom(options), 50, "not made yet: the window's")
     XCTAssertEqual(try height(), 640 + 100)
     model.gifRoom = 20
-    XCTAssertEqual(model.labelRoomAtMost(options), 50, "laid out with as much as the GIF's")
+    XCTAssertEqual(model.layoutRoom(options), 50, "laid out with the window's till the GIF says its own")
+    model.gifLayoutRoom = 40
+    XCTAssertEqual(model.layoutRoom(options), 40, "laid out with as much as the GIF's, whose third row spared none")
     XCTAssertEqual(try height(), 640 + 40)
     model.gifRoom = 70
+    model.gifLayoutRoom = 70
     XCTAssertEqual(model.labelRoom(options), 50, "another part's: never more than the window's took in this one")
+    XCTAssertEqual(model.layoutRoom(options), 50, "another part's")
     model.gifRoom = 20
     options.labelsAbove = false
     XCTAssertEqual(try height(), 640, "Allow label overflow off")
