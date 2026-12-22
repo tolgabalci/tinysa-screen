@@ -33,7 +33,7 @@ struct RecordingEditor: View {
   @State private var oneColumnHeight: CGFloat = 640
   /// The room at each side of the picture and the choices beside it, which keeps the two together in the middle of a
   /// window wider than they need, as last laid out: for the header, which goes with them.
-  @State private var besideInset: CGFloat = 0
+  @State private var headerInset: CGFloat = 0
   @Environment(\.displayScale) private var displayScale
   /// The window's and Settings' light or dark, for a GIF whose own isn't chosen here: the preview follows both.
   @Environment(\.colorScheme) private var colorScheme
@@ -120,10 +120,10 @@ struct RecordingEditor: View {
         }
         .onAppear {
           arrange(area.size)
-          besideInset = arrangement == .below ? 0 : besideInset(area.size)
+          headerInset = arrangement == .below ? 0 : besideInset(area.size)
         }
         .onChange(of: area.size) { arrange($0) }
-        .onChange(of: arrangement == .below ? 0 : besideInset(area.size)) { besideInset = $0 }
+        .onChange(of: arrangement == .below ? 0 : besideInset(area.size)) { headerInset = $0 }
         .onChange(of: belowHeight) { _ in arrange(area.size) }
         .onChange(of: oneColumnHeight) { _ in arrange(area.size) }
         .onChange(of: captionRows) { _ in arrange(area.size) }
@@ -178,7 +178,7 @@ struct RecordingEditor: View {
         .frame(width: sideWidth, alignment: .leading)
     }
     // Over the picture and the choices wherever they are, in the middle of a wide window too.
-    .padding(.horizontal, arrangement == .below ? 0 : besideInset)
+    .padding(.horizontal, arrangement == .below ? 0 : headerInset)
   }
 
   /// The GIF's estimated size in large type, "Estimated GIF size" beside it: green under 2 MB, orange from 2 MB, red
