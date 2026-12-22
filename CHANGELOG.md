@@ -2,7 +2,7 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## 1.8.1 (unreleased)
+## 1.8.1 (2026-12-22)
 
 ### Changed
 
@@ -15,9 +15,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   Glass are as they were.
 - **Light GIFs and screenshots.** While the window is light, the GIFs you make and the screenshots you take are light
   too, with the light window's colours and labels on a plain light grey and a light strip under the screen. The editor
-  has **Theme**, Light or Dark for the GIF at hand, which its preview and its filmstrip follow at once, and **Settings › GIFs › Theme** chooses the default: Match
-  Window, Light or Dark. A recording keeps the analyzer's own picture, so one recording can be saved either way.
-  Dark GIFs are as they were.
+  has **Theme**, Light or Dark for the GIF at hand, which its preview and its filmstrip follow at once, and
+  **Settings › GIFs › Theme** chooses the default: Match Window, Light or Dark. A recording keeps the analyzer's own
+  picture, so one recording can be saved either way. Dark GIFs are as they were.
 - **Programs can ask for a light GIF or picture.** `--theme light`, `dark` or `window` goes with `tinysa-screen record`,
   `record-start`, `capture`, `screenshot` and the picture of `peaks`, as in
   `tinysa-screen screenshot --theme light -o screen.png`. Over MCP it's `theme` on the same tools, so you can ask an AI app
