@@ -71,8 +71,8 @@ Screen's own frosted look, Dark, Light or Auto. **Theme color** picks the color 
 
 | Liquid Glass | tinySA Screen's own look |
 | --- | --- |
-| ![Liquid Glass with the Mac's theme color: the toolbar's buttons that are on, and the labels, in blue](docs/images/theme-glass-default.jpg) | ![tinySA Screen's own look, Light and frosted, with the Mac's theme color: the buttons that are on, and the labels, in blue](docs/images/theme-own-default.jpg) |
-| ![Liquid Glass with Theme Color Orange: the buttons that are on, and the labels, in orange](docs/images/theme-glass-orange.jpg) | ![tinySA Screen's own look, Light, with Theme Color Orange: the buttons that are on, and the labels, in orange](docs/images/theme-own-orange.jpg) |
+| ![Liquid Glass with the Mac's theme color: the toolbar's buttons that are on, and the labels, in blue](docs/images/theme-glass-default.jpg) | ![tinySA Screen's own look, Light, with the Mac's theme color: the analyzer's picture in dark words and traces on a light sheet, the buttons that are on, and the edges and arrows of the black-on-white labels, in blue](docs/images/theme-own-default.jpg) |
+| ![Liquid Glass with Theme Color Orange: the buttons that are on, and the labels, in orange](docs/images/theme-glass-orange.jpg) | ![tinySA Screen's own look, Light, with Theme Color Orange: the buttons that are on, and the labels' edges and arrows, in orange](docs/images/theme-own-orange.jpg) |
 
 ### Mouse and keys
 
