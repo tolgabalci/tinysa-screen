@@ -66,6 +66,31 @@ final class LabelsComeLateTests: XCTestCase {
     XCTAssertNotNil(waiting.places[2].arrowStart)
   }
 
+  /// A number passed on to another signal while the window still draws the picture before: the label waiting for its
+  /// layout is where the latest layout has it, by its own peak, never where the number's signal of before was drawn,
+  /// its arrow across the graph (1.8.1, replays at 20×, where the drawing lags the layouts).
+  func testALabelWaitingIsntDrawnWhereItsNumbersLastSignalWas() {
+    let scale: CGFloat = 2
+    let gap = PeakLabels.labelGap
+    let size = CGSize(width: 80, height: 40)
+    func above(_ peak: PeakHold.Peak) -> CGRect {
+      CGRect(
+        x: (CGFloat(peak.column) + 0.5) * scale - size.width / 2, y: CGFloat(peak.row) * scale - 80 - size.height,
+        width: size.width, height: size.height)
+    }
+    let before = state([(number: 1, column: 100), (number: 2, column: 420)], frame: 0)
+    let after = state([(number: 1, column: 100), (number: 2, column: 200)], frame: 1)
+    let next = state([(number: 1, column: 100), (number: 2, column: 201)], frame: 2)
+    let place = { (r: CGRect) in PeakLabels.Place(rect: r, arrowStart: CGPoint(x: r.midX, y: r.maxY)) }
+    let memory = LabelMemory()
+    memory.remember(before.peaks.map { place(above($0)) }, for: before)
+    memory.noteDrawn(before.peaks.map { place(above($0)) }, for: before)
+    memory.remember(after.peaks.map { place(above($0)) }, for: after)  // laid out, not drawn yet
+    let waiting = PeakOverlay.asItWas([[size], [size]], [.full], for: next, scale: scale, gap: gap, memory: memory)
+    XCTAssertEqual(waiting.places[0].rect, above(before.peaks[0]), "the signal that stayed waits where it was drawn")
+    XCTAssertEqual(waiting.places[1].rect, above(after.peaks[1]), "the number's new signal waits by its own peak")
+  }
+
   func testALabelComesLateButNeverGoesMissing() throws {
     try XCTSkipUnless(ProcessInfo.processInfo.environment["TINYSA_SCREEN_SCENARIOS"] != nil, "scripts/scenarios.sh label-states")
     PeakOverlay.inline = false

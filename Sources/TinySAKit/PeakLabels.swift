@@ -1756,9 +1756,9 @@ public final class LabelMemory: @unchecked Sendable {
   private var graph: Graph?
   private var places: [Int: (rect: CGRect, column: Int)] = [:]
   private var forms: [Int: (form: PeakLabels.Form, column: Int)] = [:]
-  /// Each label as the window last drew it, by number: its box and whether it had an arrow (`lastDrawn`). Only for the
-  /// drawing while a layout is worked out; layouts go by `places`.
-  private var drawn: [Int: (rect: CGRect, arrow: Bool)] = [:]
+  /// Each label as the window last drew it, by number: its box, whether it had an arrow, and its peak's column
+  /// (`lastDrawn`). Only for the drawing while a layout is worked out; layouts go by `places`.
+  private var drawn: [Int: (rect: CGRect, arrow: Bool, column: Int)] = [:]
   private var lastInputs: Inputs?
   private var lastPlaced: [(place: PeakLabels.Place, form: PeakLabels.Form)] = []
   private var lastStanding: [Int8] = []
@@ -1947,7 +1947,7 @@ public final class LabelMemory: @unchecked Sendable {
         CGRect(x: r.minX * ratio, y: r.minY * ratio, width: r.width * ratio, height: r.height * ratio)
       }
       places = places.mapValues { (scaled($0.rect), $0.column) }
-      drawn = drawn.mapValues { (scaled($0.rect), $0.arrow) }
+      drawn = drawn.mapValues { (scaled($0.rect), $0.arrow, $0.column) }
       lastInputs = nil
       lastPlaced = []
       lastStanding = []
@@ -2088,18 +2088,27 @@ public final class LabelMemory: @unchecked Sendable {
       guard since == state.since, graph == state.graph else { return }
       drawn = [:]
       for (peak, place) in zip(state.peaks, placed) where place.rect != .zero {
-        drawn[peak.number] = (place.rect, place.arrowStart != nil)
+        drawn[peak.number] = (place.rect, place.arrowStart != nil, peak.column)
       }
     }
   }
 
   /// Each of `state`'s peaks' labels as the window last drew it, as `previous` finds their places: the window draws a
   /// label waiting for its layout as it last drew it (`PeakOverlay.asItWas`), where it was and with an arrow or none.
+  /// None where its number was another peak's then: `places` can be a layout ahead of what's drawn, its numbers passed
+  /// on since. Taken by its number alone, a label stood where another signal's had been, its arrow across the graph to
+  /// its own peak (1.8.1, a replay at 20×: 148 of 2,376 drawings, up to 7.4 label heights where no layout had over 2.3).
   public func lastDrawn(for state: PeakHold.State) -> [(rect: CGRect, arrow: Bool)?] {
     lock.locked {
       guard since == state.since, graph == state.graph else { return Array(repeating: nil, count: state.peaks.count) }
       let from = sources(for: state)
-      return state.peaks.indices.map { k in from[k].flatMap { drawn[$0] } }
+      let near = Self.near(state)
+      return state.peaks.indices.map { k in
+        guard let last = from[k].flatMap({ drawn[$0] }), abs(last.column - state.peaks[k].column) <= near else {
+          return nil
+        }
+        return (last.rect, last.arrow)
+      }
     }
   }
 }

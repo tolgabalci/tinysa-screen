@@ -2,6 +2,13 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.8.2 (unreleased)
+
+### Fixed
+
+- In a replay of a busy band, a label no longer stands where another signal's label was, with an arrow right across the
+  graph to its own peak.
+
 ## 1.8.1 (2026-12-22)
 
 ### Changed
