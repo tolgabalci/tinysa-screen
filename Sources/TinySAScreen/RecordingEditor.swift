@@ -677,15 +677,22 @@ struct RecordingEditor: View {
     }
   }
 
-  /// Green while small, orange from 2 MB, red from 10 MB (more than many chats and sites take). The green is the
-  /// light picture's Trace 2 in the `light` appearance, the analyzer's own green as the window draws it there.
+  /// Green while small, orange from 2 MB, red from 10 MB (more than many chats and sites take). In the `light`
+  /// appearance, where the Mac's lighter shades stand only 2 to 3.4 to 1 on the light window, each stands at least 4.5
+  /// to 1: the green and the red are the light picture's Traces 2 and 4, the analyzer's own as the window draws them
+  /// there, and the orange, which the picture hasn't, is a darker one of its own (`lightOrange`).
   static func sizeColor(_ bytes: Int, light: Bool = false) -> Color {
     switch bytes {
     case ..<2_000_000: return Color(nsColor: light ? LightPicture.nsColor(LightPicture.traces[1]) : .systemGreen)
-    case ..<10_000_000: return Color(nsColor: .systemOrange)
-    default: return Color(nsColor: .systemRed)
+    case ..<10_000_000: return Color(nsColor: light ? lightOrange : .systemOrange)
+    default: return Color(nsColor: light ? LightPicture.nsColor(LightPicture.traces[3]) : .systemRed)
     }
   }
+
+  /// The orange in the light appearance: the most orange shade that stands 4.5 to 1 on the editor's light background
+  /// (#B85600, a hue of 28°, 4.53 to 1), so it reads as orange beside the red. The Mac's own with Increase contrast
+  /// on, #C93400, read as a second red there.
+  static let lightOrange = NSColor(srgbRed: 184 / 255, green: 86 / 255, blue: 0, alpha: 1)
 
   // MARK: The bottom: the copies, and where the GIF is saved
 

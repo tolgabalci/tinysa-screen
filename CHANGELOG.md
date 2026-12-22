@@ -46,8 +46,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - In a wide GIF editor, the picture and the choices beside it stay together in the middle of the window, in one column
   or two, with how to trim over the picture and the estimated size over the choices. The choices were at the window's
   right edge, with the picture in the middle of the room they left. The picture is the size it was.
-- In the light appearance, the GIF editor's estimated size is in the tinySA's green as the light picture draws it, where
-  the Mac's lighter green was hard to read on the light window. Dark is as it was.
+- In the light appearance, the GIF editor's estimated size is in darker colours that read well on the light window: the
+  tinySA's green and red as the light picture draws them, and a darker orange. The Mac's lighter shades were hard to
+  read there. Dark is as it was.
 
 ### Fixed
 

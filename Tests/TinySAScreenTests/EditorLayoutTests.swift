@@ -178,4 +178,14 @@ final class EditorLayoutTests: XCTestCase {
     XCTAssertNotEqual(key { $0.peaks = nil }, same, "no peaks")
     XCTAssertNotEqual(key(start: start.addingTimeInterval(5)), same, "the trim")
   }
+
+  /// In the light appearance the estimated size stands 4.5 to 1 on the editor's light background (248 as pictured)
+  /// in each of its colours, where the Mac's green and orange stood near 2 to 1.
+  func testTheEstimatedSizeCanBeReadInTheLightAppearance() {
+    let background = NSColor(srgbRed: 248 / 255, green: 248 / 255, blue: 248 / 255, alpha: 1)
+    for bytes in [1_000_000, 5_000_000, 20_000_000] {
+      let colour = NSColor(RecordingEditor.sizeColor(bytes, light: true))
+      XCTAssertGreaterThanOrEqual(Look.contrast(colour, background), 4.5, "\(bytes) bytes")
+    }
+  }
 }
