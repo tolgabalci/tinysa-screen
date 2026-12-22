@@ -330,6 +330,8 @@ public struct Clip: Sendable {
 
   /// The window's labels at a moment of it: the latest noted then.
   public func labels(at moment: Date) -> LabelPlaces? { labelPlaces.last { $0.time <= moment } }
+  /// The latest noted before a moment of it.
+  public func labels(before moment: Date) -> LabelPlaces? { labelPlaces.last { $0.time < moment } }
 
   /// The most room above the analyzer's picture the window's labels took between `from` and `to` (the clip's whole
   /// length unless given), in the screen's pixels: a GIF of it is that much taller, its labels with room above as the
@@ -853,6 +855,13 @@ public final class FrameRecorder: @unchecked Sendable {
     if let i = peakMoments.all.lastIndex(where: { $0.time <= from }), i > 0 { peakMoments.removeFirst(i) }
     dismissals.removeAll { $0.time < from.addingTimeInterval(-5) }
     if let i = labelPlaces.lastIndex(where: { $0.time <= from }), i > 0 { labelPlaces.removeFirst(i) }
+    // How each was drawn is for the replay of the seconds kept: a long recording goes on without it.
+    let replayed = now.addingTimeInterval(-keepSeconds)
+    var k = (labelPlaces.lastIndex { $0.time <= replayed } ?? 0) - 1
+    while k >= 0, !labelPlaces[k].drawn.isEmpty {
+      labelPlaces[k] = labelPlaces[k].withoutDrawn
+      k -= 1
+    }
     fileOld(now: now)
   }
 }

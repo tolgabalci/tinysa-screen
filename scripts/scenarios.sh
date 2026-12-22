@@ -20,7 +20,8 @@
 # trace the picture drew (LABELS_COUNTS for other counts, LABELS_ZERO=1 to fail on any).
 # TINYSA_SCREEN_CHURN=<folder> plays the raw captures in it through the window's own labels (label-churn): no label
 # moves with nothing new, nor goes and comes back from a spot still clean. The same captures are made into GIFs
-# (gif-room): as tall as the room their labels use, and the editor's preview the same picture.
+# (gif-room): as tall as the room their labels use, and the editor's preview the same picture. They're replayed too
+# (replay-labels): every label where the window had it, and no arrow longer than it was.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 
@@ -37,6 +38,7 @@ AREAS=(
   "setup;TinySAKitTests.AnalyzerSetupTests/testThePanelsReadingsOnTheBandCaptures;TinySAKitTests.AnalyzerSetupTests/testThePanelsReadingsFromPictures;Sources/TinySAKit/AnalyzerSetup\.swift"
   "leaving-replay;TinySAScreenTests.LeavingLinesReplayTests;Sources/TinySAScreen/(PeakOverlay|PeakSounds)\.swift;Sources/TinySAKit/(PeakSoundQueue|LabelWash)\.swift;Tests/TinySAScreenTests/LeavingLinesReplayTests\.swift"
   "label-churn;TinySAScreenTests.LabelChurnReplayTests;Sources/TinySAKit/(PeakLabels|LabelSolver|LabelRoom)\.swift;Sources/TinySAScreen/(PeakOverlay|LabelFlight)\.swift;Tests/TinySAScreenTests/LabelChurnReplayTests\.swift"
+  "replay-labels;TinySAScreenTests.ReplayLabelsTests;Sources/TinySAKit/(PeakLabels|LabelRoom|Replay|FrameRecorder)\.swift;Sources/TinySAScreen/(PeakOverlay|ScreenView)\.swift;Tests/TinySAScreenTests/ReplayLabelsTests\.swift"
   "gif-room;TinySAScreenTests.GIFRoomReplayTests;Sources/TinySAKit/(GIF/GIF|GIF/PeakPicture|LabelRoom)\.swift;Tests/TinySAScreenTests/GIFRoomReplayTests\.swift"
   "label-states;TinySAScreenTests.LabelStatesPictureTests;TinySAScreenTests.LabelsComeLateTests;Sources/TinySAScreen/(PeakOverlay|ScreenView|LabelFlight|LabelLook|WindowPicture)\.swift;Sources/TinySAKit/(LabelColours|LightPicture|ScreenParts)\.swift;Tests/TinySAScreenTests/(LabelStatesPictureTests|LabelsComeLateTests)\.swift"
   "themes;TinySAScreenTests.ThemeArtworkTests/testEveryPictureIsDrawn;TinySAScreenTests.ThemeArtworkTests/testTheTitleBarPicturesAreTheToolbars;Sources/TinySAScreen/(ThemeArtwork|ThemePicker|Showcase|AppDelegate|ToolbarPlan|ToolbarLook|LineIcon|GlassSegments|WindowTitle|Look|ThemeColor)\.swift;scripts/(theme-art|glass-debug)\.sh;Sources/TinySAKit/(HoldText|GIF/GIF|GIF/PeakPicture|GIF/Caption)\.swift;Resources/ThemeArt/;Tests/TinySAScreenTests/ThemeArtworkTests\.swift"

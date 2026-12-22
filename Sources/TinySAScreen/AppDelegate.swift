@@ -2921,7 +2921,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     view.peakReadouts = peaksShown.readouts(at: frame.time)
     let speed = frame.speed >= Replay.fastest - 0.5 ? Replay.fastest : max(1, frame.speed)
     // The replay's first picture: none new. A new label's wash as long as in a GIF at the replay's speed.
-    view.showPeaks(frame.peaks, continuing: replayRun?.shown != 1, speed: speed, at: frame.time)
+    view.showPeaks(
+      frame.peaks, continuing: replayRun?.shown != 1, speed: speed, at: frame.time, replay: .init(labels: frame.labels))
     view.showReplayBadge("Replay at \(Int(speed.rounded()))× · \(TimeText.duration(frame.behind)) behind")
   }
 

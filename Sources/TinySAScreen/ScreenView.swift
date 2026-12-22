@@ -314,13 +314,22 @@ final class ScreenView: NSView {
   /// `continuing` false: a replay begins or ends, and its labels aren't new. `speed`: how many times faster than it
   /// happened a replay plays, its new labels' wash shorter for it (`PeakOverlay.noteLabels`).
   /// `at`: when the picture was (a replay's, in its recording).
+  /// `replay`: a replay's picture, its labels drawn as the window drew them then (`PeakOverlay.replay`); nil live.
   /// What came and went on the picture, for the peaks' sounds (`PeakOverlay.noteLabels`).
   @discardableResult
   func showPeaks(
     _ state: PeakHold.State?, continuing: Bool = true, speed: Double = 1, at moment: Date = Date(), waits: Bool = false,
-    leavesWait: Bool = false
+    leavesWait: Bool = false, replay: PeakOverlay.Replayed? = nil
   ) -> PeakOverlay.LabelChanges {
     peakState = state
+    // The live picture has the room above it that it had before the replay, whatever the replay's labels took.
+    if replay != nil, peaks.replay == nil { liveRoom = labelRoom }
+    if replay == nil, let room = liveRoom {
+      if room.level != labelRoom.level { needsLayout = true }
+      labelRoom = room
+      liveRoom = nil
+    }
+    peaks.replay = replay
     let changes = peaks.noteLabels(
       state, continuing: continuing, speed: speed, at: moment, waits: waits, leavesWait: leavesWait)
     labelsShown &+= 1
@@ -354,6 +363,7 @@ final class ScreenView: NSView {
     }
     var leaving: [Int: TimeInterval?] { peaks.leaving }
     var labelsLayingOut: Bool { peaks.layingOut }
+    var replayed: (asDrawn: Int, laidOut: Int) { peaks.replayed }
     var lastForms: (forms: [PeakLabels.Form], seconds: Double?) {
       drawPeaksNow()
       return peaks.lastForms
@@ -925,6 +935,8 @@ final class ScreenView: NSView {
   /// The labels' room above the picture: the window's empty space there first, then more a step at a time where the
   /// labels want it (`LabelRoom.wants`), never the analyzer's range.
   private var labelRoom = LabelRoom()
+  /// The live screen's, while a replay shows.
+  private var liveRoom: LabelRoom?
   /// How many times the labels' room changed the picture's place or size (the tests).
   private(set) var labelRoomChanges = 0
   /// How much room above the picture the window's labels take now, in the screen's pixels: a screenshot has as much.

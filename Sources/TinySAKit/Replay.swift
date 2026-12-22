@@ -17,6 +17,9 @@ public final class Replay: @unchecked Sendable {
     public let time: Date
     /// The window's peak hold as drawn then: nil while it was off (or held back).
     public let peaks: PeakHold.State?
+    /// The window's labels as it had drawn them by the next picture (`Clip.labels(before:)`), for the replay to draw
+    /// so again: nil where none were noted.
+    public let labels: LabelPlaces?
     /// How far behind the live screen it is: its time to the latest picture's.
     public let behind: TimeInterval
     /// How fast it plays now, times as fast as it happened.
@@ -97,11 +100,13 @@ public final class Replay: @unchecked Sendable {
       if recent.count > 12 { recent.removeFirst() }
       let pace = Self.pace(recent, fastest: speed)
       let live = recorder.latestSnapshot()?.time ?? frame.time
+      // Its labels were laid out a few milliseconds after it came, before the next one.
+      let next = queue.first?.time ?? .distantFuture
       let done = DispatchSemaphore(value: 0)
       show(
         Frame(
           image: image, snapshot: snapshot, time: frame.time, peaks: clip.peaks(at: frame.time),
-          behind: max(0, live.timeIntervalSince(frame.time)), speed: pace),
+          labels: clip.labels(before: next), behind: max(0, live.timeIntervalSince(frame.time)), speed: pace),
         { done.signal() })
       // Until the window has shown it, however long its thread is held up: up to 1.7, 1 s at most, and frames that
       // piled up then were drawn one over the other in an instant, never seen. Stopping the replay ends the wait.

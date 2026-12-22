@@ -91,6 +91,52 @@ final class LabelsComeLateTests: XCTestCase {
     XCTAssertEqual(waiting.places[1].rect, above(after.peaks[1]), "the number's new signal waits by its own peak")
   }
 
+  /// A replay draws each label where the window had it noted, not where a layout would put it now, and notes none of
+  /// its own. One with none noted is laid out. The live screen's labels are back where they were after it.
+  func testAReplayDrawsTheLabelsWhereTheWindowHadThem() throws {
+    let parent = CALayer()
+    parent.frame = CGRect(x: 0, y: 0, width: 960, height: 640)
+    let overlay = PeakOverlay()
+    overlay.readouts = .labels
+    parent.addSublayer(overlay.layer)
+    var noted: [LabelPlaces] = []
+    overlay.labelsNoted = { noted.append($0) }
+    var boxes: [CGRect] = []
+    PeakOverlay.drewLabels = { drawn, _, _ in boxes = drawn.map(\.0) }
+    defer { PeakOverlay.drewLabels = nil }
+    func show(_ state: PeakHold.State) -> [CGRect] {
+      overlay.show(state, in: parent.bounds, scale: 2, contentsScale: 2)
+      return boxes
+    }
+    let then = state([(number: 1, column: 120), (number: 2, column: 150), (number: 3, column: 300)], frame: 0)
+    let live = state([(number: 1, column: 120), (number: 2, column: 260), (number: 4, column: 290)], frame: 3)
+    let came = show(then)
+    let was = try XCTUnwrap(noted.last)
+    let now = show(live)
+    let notes = noted.count
+    // The third label a way off to the right with an arrow, where no layout would put it.
+    var drawn = was.drawn
+    drawn[3]?.box.origin.x += 60
+    drawn[3]?.aim = 300.5
+    let moved = LabelPlaces(
+      time: was.time, since: was.since, graph: was.graph, boxes: was.boxes, columns: was.columns, drawn: drawn)
+    overlay.replay = .init(labels: moved)
+    let replayed = show(then)
+    XCTAssertEqual(overlay.replayed.asDrawn, 1)
+    XCTAssertEqual(overlay.replayed.laidOut, 0)
+    XCTAssertEqual(replayed.count, 3)
+    for (k, box) in replayed.enumerated() {
+      XCTAssertEqual(box.midX, came[k].midX + (k == 2 ? 120 : 0), accuracy: 0.01, "label \(k + 1)")
+      XCTAssertEqual(box.midY, came[k].midY, accuracy: 0.01, "label \(k + 1)")
+    }
+    overlay.replay = .init(labels: nil)
+    _ = show(then)
+    XCTAssertEqual(overlay.replayed.laidOut, 1, "with none noted, laid out")
+    XCTAssertEqual(noted.count, notes, "a replay's labels aren't the window's")
+    overlay.replay = nil
+    XCTAssertEqual(show(live), now, "the live screen's labels back where they were")
+  }
+
   func testALabelComesLateButNeverGoesMissing() throws {
     try XCTSkipUnless(ProcessInfo.processInfo.environment["TINYSA_SCREEN_SCENARIOS"] != nil, "scripts/scenarios.sh label-states")
     PeakOverlay.inline = false

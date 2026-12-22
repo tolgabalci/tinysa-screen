@@ -1737,17 +1737,80 @@ public struct LabelPlaces: Equatable, Sendable {
   public let graph: Graph?
   public let boxes: [Int: CGRect]
   public let columns: [Int: Int]
+  /// Each as the window drew it, by its peak's number, for a replay to draw it so again (`asDrawn`).
+  public let drawn: [Int: Drawn]
 
-  public init(time: Date, since: Date?, graph: Graph?, boxes: [Int: CGRect], columns: [Int: Int]) {
+  /// A label as the window drew it, in the screen's pixels.
+  public struct Drawn: Equatable, Sendable {
+    public var box: CGRect
+    public var form: PeakLabels.Form
+    /// Its peak's column, and where across the screen its arrow points (a real tip of its signal's): nil with no arrow.
+    public var column: Int
+    public var aim: CGFloat?
+  }
+
+  public init(
+    time: Date, since: Date?, graph: Graph?, boxes: [Int: CGRect], columns: [Int: Int], drawn: [Int: Drawn] = [:]
+  ) {
     (self.time, self.since, self.graph, self.boxes, self.columns) = (time, since, graph, boxes, columns)
+    self.drawn = drawn
   }
 
   /// The same labels, at another time.
-  func at(_ time: Date) -> LabelPlaces { LabelPlaces(time: time, since: since, graph: graph, boxes: boxes, columns: columns) }
+  func at(_ time: Date) -> LabelPlaces {
+    LabelPlaces(time: time, since: since, graph: graph, boxes: boxes, columns: columns, drawn: drawn)
+  }
+
+  /// The same without how each was drawn.
+  var withoutDrawn: LabelPlaces { LabelPlaces(time: time, since: since, graph: graph, boxes: boxes, columns: columns) }
 
   public static func == (a: LabelPlaces, b: LabelPlaces) -> Bool {
-    a.since == b.since && a.graph == b.graph && a.boxes == b.boxes && a.columns == b.columns
+    a.since == b.since && a.graph == b.graph && a.boxes == b.boxes && a.columns == b.columns && a.drawn == b.drawn
   }
+
+  /// `state`'s labels as the window drew them then, for its replay, in a layout `scale` times the screen's pixels:
+  /// where each arrow points, the places and the forms, and which of the labels leaving now (`taken`) are in their way
+  /// and go at once. `sizes`: each label's in each of `forms`. `room`: the most the window has or can make above the
+  /// picture. Nil where they can't all be drawn so, and the replay lays them out: a label the window hadn't drawn, one
+  /// of another size now (its words, a window so small that its labels are larger for it), or one above the room.
+  public func asDrawn(
+    _ state: PeakHold.State, sizes: [[CGSize]], forms: [PeakLabels.Form], scale: CGFloat, room: CGFloat,
+    taken: [PeakLabels.Taken] = []
+  ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>)? {
+    guard !state.peaks.isEmpty else { return ([], [], [], []) }
+    guard since == state.since, graph == state.graph, sizes.count == state.peaks.count else { return nil }
+    let near = LabelMemory.near(state)
+    var (tops, places, chosen): ([CGPoint], [PeakLabels.Place], [PeakLabels.Form]) = ([], [], [])
+    for (k, peak) in state.peaks.enumerated() {
+      guard let was = drawn[peak.number], abs(was.column - peak.column) <= near,
+        let form = forms.firstIndex(of: was.form), form < sizes[k].count
+      else { return nil }
+      let size = sizes[k][form]
+      guard abs(was.box.width * scale - size.width) <= size.width * Self.sameSize,
+        abs(was.box.height * scale - size.height) <= size.height * Self.sameSize
+      else { return nil }
+      let rect = CGRect(
+        x: was.box.midX * scale - size.width / 2, y: was.box.midY * scale - size.height / 2, width: size.width,
+        height: size.height)
+      guard rect.minY >= -room - 1 else { return nil }
+      let aim = CGPoint(
+        x: was.aim.map { $0 * scale } ?? (CGFloat(peak.column) + 0.5) * scale, y: (CGFloat(peak.row) + 0.5) * scale)
+      tops.append(aim)
+      places.append(
+        PeakLabels.Place(rect: rect, arrowStart: was.aim == nil ? nil : PeakLabels.arrow(from: rect, to: aim).from))
+      chosen.append(was.form)
+    }
+    let gone = taken.indices.filter { i in
+      places.indices.contains {
+        !taken[i].clear(of: places[$0].rect, start: places[$0].arrowStart, top: tops[$0], margin: 0)
+      }
+    }
+    return (tops, places, chosen, Set(gone))
+  }
+
+  /// How much a label's size may differ, of itself, and be the size it was drawn at: a level a figure longer by the
+  /// time its layout came, a window scaled a little (its edge stays 2 points).
+  static let sameSize: CGFloat = 0.15
 }
 
 public final class LabelMemory: @unchecked Sendable {
@@ -1756,10 +1819,13 @@ public final class LabelMemory: @unchecked Sendable {
   private var graph: Graph?
   private var places: [Int: (rect: CGRect, column: Int)] = [:]
   private var forms: [Int: (form: PeakLabels.Form, column: Int)] = [:]
-  /// Each label as the window last drew it, by number: its box, whether it had an arrow, and its peak's column
-  /// (`lastDrawn`). Only for the drawing while a layout is worked out; layouts go by `places`.
-  private var drawn: [Int: (rect: CGRect, arrow: Bool, column: Int)] = [:]
+  /// Each label as the window last drew it, by number: its box, where across its arrow points if it had one, its form
+  /// and its peak's column (`lastDrawn`). Only for the drawing while a layout is worked out, and for a replay
+  /// (`LabelPlaces.drawn`); layouts go by `places`.
+  private var drawn: [Int: LabelPlaces.Drawn] = [:]
   private var lastInputs: Inputs?
+  /// Whether the places were last set without a layout (`rememberDrawn`, `startOver`).
+  private var startsOver = false
   private var lastPlaced: [(place: PeakLabels.Place, form: PeakLabels.Form)] = []
   private var lastStanding: [Int8] = []
   /// What the layout (`LabelSolver`) keeps between layouts.
@@ -1934,6 +2000,7 @@ public final class LabelMemory: @unchecked Sendable {
     _ inputs: Inputs, _ placed: [(place: PeakLabels.Place, form: PeakLabels.Form)], others: [CGPoint] = []
   ) {
     lock.locked {
+      guard !startsOver else { return }
       lastInputs = inputs
       lastPlaced = placed
       lastStanding = Self.standing(placed, inputs, others: others)
@@ -1947,7 +2014,9 @@ public final class LabelMemory: @unchecked Sendable {
         CGRect(x: r.minX * ratio, y: r.minY * ratio, width: r.width * ratio, height: r.height * ratio)
       }
       places = places.mapValues { (scaled($0.rect), $0.column) }
-      drawn = drawn.mapValues { (scaled($0.rect), $0.arrow, $0.column) }
+      drawn = drawn.mapValues {
+        LabelPlaces.Drawn(box: scaled($0.box), form: $0.form, column: $0.column, aim: $0.aim.map { $0 * ratio })
+      }
       lastInputs = nil
       lastPlaced = []
       lastStanding = []
@@ -2021,16 +2090,22 @@ public final class LabelMemory: @unchecked Sendable {
   /// Where the labels went, those clear of the others, and in what form (`forms`, when they have forms).
   public func remember(_ placed: [PeakLabels.Place], forms: [PeakLabels.Form] = [], for state: PeakHold.State) {
     lock.locked {
-      since = state.since
-      graph = state.graph
-      places = [:]
-      self.forms = [:]
-      for (k, (peak, place)) in zip(state.peaks, placed).enumerated() {
-        if k < forms.count { self.forms[peak.number] = (forms[k], peak.column) }
-        // One with no clean spot too, a start for the next layout, which takes it only where it's clean
-        // (laid out afresh, anywhere, it moved its neighbours: 1.8.0 build 891).
-        places[peak.number] = (place.rect, peak.column)
-      }
+      // A layout begun before a replay's labels were drawn as they were: theirs stay.
+      guard !startsOver else { return }
+      take(placed, forms: forms, for: state)
+    }
+  }
+
+  private func take(_ placed: [PeakLabels.Place], forms: [PeakLabels.Form], for state: PeakHold.State) {
+    since = state.since
+    graph = state.graph
+    places = [:]
+    self.forms = [:]
+    for (k, (peak, place)) in zip(state.peaks, placed).enumerated() {
+      if k < forms.count { self.forms[peak.number] = (forms[k], peak.column) }
+      // One with no clean spot too, a start for the next layout, which takes it only where it's clean
+      // (laid out afresh, anywhere, it moved its neighbours: 1.8.0 build 891).
+      places[peak.number] = (place.rect, peak.column)
     }
   }
 
@@ -2041,8 +2116,31 @@ public final class LabelMemory: @unchecked Sendable {
       let boxes = places.filter { $0.value.rect != .zero }.mapValues {
         CGRect(x: $0.rect.minX / scale, y: $0.rect.minY / scale, width: $0.rect.width / scale, height: $0.rect.height / scale)
       }
-      return LabelPlaces(time: time, since: since, graph: graph, boxes: boxes, columns: places.mapValues(\.column))
+      let drawn = drawn.mapValues {
+        LabelPlaces.Drawn(
+          box: CGRect(
+            x: $0.box.minX / scale, y: $0.box.minY / scale, width: $0.box.width / scale, height: $0.box.height / scale),
+          form: $0.form, column: $0.column, aim: $0.aim.map { $0 / scale })
+      }
+      return LabelPlaces(
+        time: time, since: since, graph: graph, boxes: boxes, columns: places.mapValues(\.column), drawn: drawn)
     }
+  }
+
+  /// The labels of a replay's picture, drawn as they were (`LabelPlaces.asDrawn`), for a layout after it to go on from.
+  public func rememberDrawn(_ placed: [PeakLabels.Place], forms: [PeakLabels.Form], for state: PeakHold.State) {
+    lock.locked {
+      take(placed, forms: forms, for: state)
+      lastInputs = nil
+      startsOver = true
+    }
+  }
+
+  /// Before a layout, on its own thread: after places the layout before it didn't give (`rememberDrawn`), it goes by
+  /// them alone, none of what the solver kept.
+  public func startOver() {
+    guard lock.locked({ () -> Bool in defer { startsOver = false }; return startsOver }) else { return }
+    solver.reset()
   }
 
   /// Starts from the window's labels (`LabelPlaces`), for a layout `scale` times the screen's pixels: each label of the
@@ -2081,14 +2179,18 @@ public final class LabelMemory: @unchecked Sendable {
     }
   }
 
-  /// The labels as the window drew them (not a drawing that waited for its layout): each box and whether it had an
-  /// arrow, by its peak's number (`lastDrawn`).
-  public func noteDrawn(_ placed: [PeakLabels.Place], for state: PeakHold.State) {
+  /// The labels as the window drew them (not a drawing that waited for its layout), by their peaks' numbers: each box,
+  /// its form, and where its arrow points (`tops`) if it had one (`lastDrawn`, `LabelPlaces.drawn`).
+  public func noteDrawn(
+    _ placed: [PeakLabels.Place], forms: [PeakLabels.Form] = [], tops: [CGPoint] = [], for state: PeakHold.State
+  ) {
     lock.locked {
       guard since == state.since, graph == state.graph else { return }
       drawn = [:]
-      for (peak, place) in zip(state.peaks, placed) where place.rect != .zero {
-        drawn[peak.number] = (place.rect, place.arrowStart != nil, peak.column)
+      for (k, (peak, place)) in zip(state.peaks, placed).enumerated() where place.rect != .zero {
+        drawn[peak.number] = LabelPlaces.Drawn(
+          box: place.rect, form: k < forms.count ? forms[k] : .full, column: peak.column,
+          aim: place.arrowStart.map { k < tops.count ? tops[k].x : $0.x })
       }
     }
   }
@@ -2107,7 +2209,7 @@ public final class LabelMemory: @unchecked Sendable {
         guard let last = from[k].flatMap({ drawn[$0] }), abs(last.column - state.peaks[k].column) <= near else {
           return nil
         }
-        return (last.rect, last.arrow)
+        return (last.box, last.aim != nil)
       }
     }
   }

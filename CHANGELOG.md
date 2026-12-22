@@ -4,6 +4,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ## 1.8.2 (unreleased)
 
+### Changed
+
+- **A replay shows the labels as they were.** Each label is where the window had it, in the same form and with the same
+  arrow, where up to 1.8.1 a replay worked their places out again and a busy band's labels went elsewhere. The live
+  screen's labels are back where they were as the replay ends.
+
 ### Fixed
 
 - In a replay of a busy band, a label no longer stands where another signal's label was, with an arrow right across the

@@ -66,7 +66,33 @@ final class PeakOverlay {
   /// The peaks' times on a 24-hour clock, "17:05:32".
   var hours24 = false
   /// Where the labels went last frame: a label stays where it was, where it can.
-  private let labelMemory = LabelMemory()
+  private var labelMemory = LabelMemory()
+  /// A replay's picture: its labels as the window had drawn them (`LabelPlaces.asDrawn`), nil where none were noted.
+  struct Replayed {
+    var labels: LabelPlaces?
+  }
+  /// The replay's picture shown now, nil on the live screen. A replay has a memory of its own, so the live screen's
+  /// labels (`live`) are as they were when it ends, whatever layout of the replay's is still under way. A replay laid
+  /// its labels out again until 1.8.1: over two inventories only 17 and 24% of them were where the window had had them.
+  var replay: Replayed? {
+    didSet {
+      guard (replay == nil) != (oldValue == nil) else { return }
+      if replay != nil {
+        live = (labelMemory, labelScale)
+        labelMemory = labelMemory.copy()
+      } else if let live {
+        let replays = ObjectIdentifier(labelMemory)
+        laidOut[replays] = nil
+        arrived[replays] = nil
+        waiting[replays] = nil
+        (labelMemory, labelScale) = live
+        self.live = nil
+      }
+    }
+  }
+  private var live: (memory: LabelMemory, scale: CGFloat?)?
+  /// How many drawings of a replay had their labels as they were, and how many laid them out (the tests).
+  private(set) var replayed = (asDrawn: 0, laidOut: 0)
   /// Where the numbers' tags went last frame, the same way.
   private let tagMemory = LabelMemory()
   /// Which labels are new, for their wash (`noteLabels`).
@@ -636,8 +662,11 @@ final class PeakOverlay {
         sizes, forms, for: state, scale: scale, gap: PeakLabels.labelGap, memory: labelMemory, taken: taken,
         above: above, more: more, lastResort: lastResort)
       // As drawn, for a drawing that waits for its next layout (`asItWas`).
-      if !lastLayout.waiting { labelMemory.noteDrawn(places, for: state) }
-      if !lastLayout.cached, let noted = labelMemory.places(scale: scale, at: Date()) { labelsNoted?(noted) }
+      if !lastLayout.waiting { labelMemory.noteDrawn(places, forms: chosen, tops: tops, for: state) }
+      // Not a replay's: a recording and the next replay go by the live screen's.
+      if replay == nil, !lastLayout.cached, let noted = labelMemory.places(scale: scale, at: Date()) {
+        labelsNoted?(noted)
+      }
       if !lastLayout.cached {
         // How much of the room above the picture the labels take, in the screen's pixels, and whether they want more:
         // the window makes it (`LabelRoom`).
@@ -806,6 +835,19 @@ final class PeakOverlay {
     _ sizes: [[CGSize]], _ forms: [PeakLabels.Form], for state: PeakHold.State, scale: CGFloat, gap: Int,
     memory: LabelMemory, taken: [PeakLabels.Taken] = [], above: CGFloat = 0, more: [CGFloat] = [], lastResort: Int? = nil
   ) -> (tops: [CGPoint], places: [PeakLabels.Place], forms: [PeakLabels.Form], gone: Set<Int>) {
+    if memory === labelMemory, let replay {
+      // A replay: as the window drew them then, where they fit in the room above the picture it has or can make.
+      let room = max(above, more.max() ?? 0)
+      if let was = replay.labels?.asDrawn(state, sizes: sizes, forms: forms, scale: scale, room: room, taken: taken) {
+        let highest = -(was.places.map(\.rect.minY).min() ?? 0)
+        stepsWanted = highest <= above + 1 ? 0 : (more.firstIndex { $0 >= highest - 1 }.map { $0 + 1 } ?? 0)
+        memory.rememberDrawn(was.places, forms: was.forms, for: state)
+        replayed.asDrawn += 1
+        lastLayout = LabelFlight.Layout(why: "a replay, as they were drawn")
+        return was
+      }
+      if !state.peaks.isEmpty { replayed.laidOut += 1 }
+    }
     // The same as last time (a wash or a fade begun, the pointer over a row): the layout as it was, not worked out again.
     let key = PlaceKey(
       state: state, sizes: sizes, forms: forms, scale: scale, gap: gap, above: above, more: more,
@@ -1037,6 +1079,7 @@ final class PeakOverlay {
     memory: LabelMemory, taken: [PeakLabels.Taken], above: CGFloat = 0, more: [CGFloat] = [],
     lastResort: Int? = nil
   ) -> Laid {
+    memory.startOver()
     let tops = state.peaks.map { CGPoint(x: (CGFloat($0.column) + 0.5) * scale, y: (CGFloat($0.row) + 0.5) * scale) }
     // A signal's tips joined as one: its arrow points at a real tip (`PeakLabels.aimed`).
     let tips = state.peaks.map { peak in

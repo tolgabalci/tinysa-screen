@@ -450,6 +450,12 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   raw captures. A screenshot is as tall as the room the window's labels take then. A program's
   picture (`screenshot`, the picture of `peaks`) has the room its own labels want and use (`GIF.stillWithRoom`), never
   the window's, which may be hidden.
+- **A replay draws the labels as they were.** The window notes how it drew each label (`LabelPlaces.drawn`: its box, its
+  form, where its arrow points), and a replay draws them so again (`LabelPlaces.asDrawn`), asking for the room above the
+  picture they need. A label leaving that's in the way of one goes at once. It lays them out only where they can't be
+  drawn so: none noted while the window was hidden, a label of another size now, no room for them above the picture. A
+  replay's labels are never noted as the window's, and the live screen's labels and room come back as they were.
+  `scripts/scenarios.sh replay-labels` checks it on raw captures.
 - **Settings never clear the hold.** Another Peak hold time or Number of peaks keeps what's held (`PeakHold.window`,
   `peakCount`). Only Clear Peaks, another span, another unit or the Peaks choice start it over.
 - **A raised floor isn't held.** As the app connects, and just after the attenuation is set, the session marks its
