@@ -1989,6 +1989,10 @@ final class Filmstrip: ObservableObject {
 @MainActor
 final class SizeEstimate: ObservableObject {
   @Published private(set) var bytes: Int?
+  #if DEBUG
+    /// The sizes measured so far, by any editor: the showcase waits for the first (`Showcase.whenEditorReady`).
+    @MainActor static var measured = 0
+  #endif
   /// What `bytes` is of.
   private var size: RecordingEditor.SizeKey?
   private var current: Ticket?
@@ -2033,6 +2037,9 @@ final class SizeEstimate: ObservableObject {
         MainActor.assumeIsolated {
           guard let self, !ticket.isStopped else { return }
           self.bytes = bytes
+          #if DEBUG
+            if bytes != nil { Self.measured += 1 }
+          #endif
           if let used, options.labelRoom(1) > 0 { room(used) }
         }
       }

@@ -16,8 +16,9 @@
   /// _NOGIF leaves the app's GIF out; _STILL adds `still.png`, the app's screenshot (⌘S) of the last frame. TINYSA_SCREEN_SHOWCASE_SPAN
   /// pictures Custom Span (`spanIfAsked`), and TINYSA_SCREEN_SHOWCASE_TOOLBAR checks the title bar at every width
   /// (`AppDelegate.toolbarSweep`). TINYSA_SCREEN_SHOWCASE_EDITOR_SIZE plays the editor at that content size
-  /// ("1030x870") instead of its first size on this Mac's screen, TINYSA_SCREEN_SHOWCASE_EDITOR_SIZES pictures the
-  /// editor once at each content size it lists instead of playing it, and TINYSA_SCREEN_SHOWCASE_DRAG_TO drags its start back to that many seconds after
+  /// ("1030x1000", the README's) instead of its first size on this Mac's screen, TINYSA_SCREEN_SHOWCASE_EDITOR_SIZES
+  /// pictures the editor once at each content size it lists instead of playing it, each picture and the script waiting
+  /// for its peaks and estimated size at most TINYSA_SCREEN_SHOWCASE_EDITOR_WAIT seconds (120), and TINYSA_SCREEN_SHOWCASE_DRAG_TO drags its start back to that many seconds after
   /// the first frame as soon as it's ready, then plays it from there. TINYSA_SCREEN_SHOWCASE_BANDS pictures Edit Band
   /// List (`bandsIfAsked`), and TINYSA_SCREEN_SHOWCASE_SHORTCUTS Help › Keyboard Shortcuts in light and dark
   /// (`shortcutsIfAsked`), TINYSA_SCREEN_SHOWCASE_ABOUT the About box the same way (`aboutIfAsked`),
@@ -231,6 +232,37 @@
 
     /// `then` once `seconds` have gone and the themes' pictures are drawn and shown, if they're being drawn
     /// (`ThemeArtwork.ready`), a tenth of a second later: a debug build takes seconds to draw them. A minute at most.
+    /// `then` once the editor's peaks are worked out (`TrimModel.workingOutPeaks`) and its estimated size is in
+    /// (`SizeEstimate.measured`), looked at each 0.1 s for `longest` seconds at most, and its themes drawn. Says when
+    /// each came, as a debug build on a busy Mac takes half a minute for them and a script begun before shows none.
+    static func whenEditorReady(_ model: TrimModel, longest: TimeInterval, _ then: @escaping () -> Void) {
+      let began = Date()
+      var peaksIn: TimeInterval?
+      var sizeIn: TimeInterval?
+      func look() {
+        let waited = Date().timeIntervalSince(began)
+        let peaks = !model.workingOutPeaks && (model.heldPeaks != nil || !model.clip.hasPeaks)
+        if peaks, peaksIn == nil {
+          peaksIn = waited
+          print(String(format: "The editor's peaks were worked out in %.1f s", waited))
+        }
+        if SizeEstimate.measured > 0, sizeIn == nil {
+          sizeIn = waited
+          print(String(format: "The editor's estimated size came in %.1f s", waited))
+        }
+        guard peaksIn == nil || sizeIn == nil else { return whenThemesDrawn(after: 0.5, then) }
+        guard waited < longest else {
+          print(
+            String(format: "Waited %.0f s: ", waited) + (peaksIn == nil ? "the peaks are still being worked out" : "")
+              + (peaksIn == nil && sizeIn == nil ? " and " : "") + (sizeIn == nil ? "no estimated size yet" : ""))
+          return whenThemesDrawn(after: 0.5, then)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: look)
+      }
+      fflush(stdout)
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: look)
+    }
+
     static func whenThemesDrawn(after seconds: TimeInterval, waited: TimeInterval = 0, _ then: @escaping () -> Void) {
       DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
         let artwork = ThemeArtwork.shared
@@ -881,7 +913,7 @@
       let model = TrimModel(clip: clip, began: start, trim: Trim(clip, began: start, leadIn: 5))
       let editor = EditorWindow(model: model, note: nil, inFront: true) { _ in exit(0) }
       editor.show(over: parent)
-      // The editor at a content size of its own for the whole run (TINYSA_SCREEN_SHOWCASE_EDITOR_SIZE=1030x870), in
+      // The editor at a content size of its own for the whole run (TINYSA_SCREEN_SHOWCASE_EDITOR_SIZE=1030x1000), in
       // place of the first size the app gives it on this Mac's screen.
       let asked = (environment["TINYSA_SCREEN_SHOWCASE_EDITOR_SIZE"] ?? "").split(separator: "x").compactMap {
         Double($0)
@@ -890,6 +922,9 @@
       EditorDemo.drawInFront(editor.window)
       // The editor at given content sizes instead (TINYSA_SCREEN_SHOWCASE_EDITOR_SIZES="1036x1037,860x1100"): pictured
       // once at each, a moment after it's laid out, as `size-WxH.png`; then the app quits.
+      // Each picture, and the script below, waits for the editor's peaks and its estimated size, at most
+      // TINYSA_SCREEN_SHOWCASE_EDITOR_WAIT seconds (120).
+      let longest = Double(environment["TINYSA_SCREEN_SHOWCASE_EDITOR_WAIT"] ?? "") ?? 120
       if let sizes = environment["TINYSA_SCREEN_SHOWCASE_EDITOR_SIZES"] {
         let wanted = sizes.split(separator: ",").compactMap { size -> NSSize? in
           let parts = size.split(separator: "x").compactMap { Double($0) }
@@ -898,8 +933,7 @@
         func pose(_ index: Int) {
           guard index < wanted.count else { exit(0) }
           editor.window.setContentSize(wanted[index])
-          // TINYSA_SCREEN_SHOWCASE_EDITOR_WAIT seconds for each, for the estimated size to come (2.5).
-          whenThemesDrawn(after: Double(environment["TINYSA_SCREEN_SHOWCASE_EDITOR_WAIT"] ?? "") ?? 2.5) {
+          whenEditorReady(model, longest: longest) {
             let name = "size-\(Int(wanted[index].width))x\(Int(wanted[index].height)).png"
             save(picture(of: editor.window), pictures.appendingPathComponent(name))
             print("Pictured the editor at \(editor.window.contentLayoutRect.size): \(name)")
@@ -934,8 +968,8 @@
             + "\(Int(size.width)) × \(Int(size.height))")
         exit(0)
       }
-      let ready: (TimeInterval, () -> Void) = (2.5, { RunLoop.main.add(timer, forMode: .common) })  // the estimate
-      // and the first frame's labels ready
+      // Pictures from when it's ready, the script's times from there: the first step's wait is the drawing's.
+      let ready: (TimeInterval, () -> Void) = (0.5, { RunLoop.main.add(timer, forMode: .common) })
       let steps: [(TimeInterval, () -> Void)]
       if let dragTo = Double(environment["TINYSA_SCREEN_SHOWCASE_DRAG_TO"] ?? ""), let first = frames.first {
         // The start dragged back at once, far into what was kept before Record: eased, slow away and slow in, the
@@ -974,7 +1008,7 @@
           run(index + 1)
         }
       }
-      run(0)
+      whenEditorReady(model, longest: longest) { run(0) }
       app.run()
       return true
     }

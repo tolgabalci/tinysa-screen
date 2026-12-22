@@ -117,6 +117,11 @@ put a window on the screen and never open a USB port. A feature or a bug is chec
   drawn through its frame view, which `Showcase.picture(of:)` does, and `ShowcasePictureTests` checks it.
   `TINYSA_SCREEN_SHOWCASE_TYPING=2433.5m` types those keys on the last frame (a number keypad's picture, such as
   `Tests/TinySAKitTests/Fixtures/screen-keypad-center.png`) as the window gets them, a picture after each.
+- The editor's showcase waits for the editor's peaks and its estimated size before its first picture, at most
+  `TINYSA_SCREEN_SHOWCASE_EDITOR_WAIT` seconds (120), and prints how long each took. A debug build takes seconds for
+  them where an optimized one takes under one, and half a minute on a busy Mac. For the README's GIFs, build it
+  optimized with the showcase (`swift build -c release -Xswiftc -DDEBUG`), so its pictures come every 0.2 s as asked,
+  and play it at `TINYSA_SCREEN_SHOWCASE_EDITOR_SIZE=1030x1000`, where the whole column shows.
 - A SwiftPM debug build says macOS 13's SDK, so it has the app's own look. `scripts/glass-debug.sh` builds it and
   prints the path of a copy with macOS 26's look (`.build/debug/tinysa-screen-glass`, which says the SDK it was built
   with). Run the showcase with that copy, and remove its settings after: `defaults delete tinysa-screen-glass`.

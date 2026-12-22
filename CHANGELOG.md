@@ -71,6 +71,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 - CONTRIBUTING.md's release steps and the test scripts' comments say what runs where: the tests on your Mac, and only the
   build on CI and for a release's tag.
+- The editor's showcase waits for the editor's peaks and estimated size before it begins
+  (`TINYSA_SCREEN_SHOWCASE_EDITOR_WAIT`), and says how long they took. A debug build took seconds for them, so its
+  GIF began before they were in and showed no labels.
 
 ## 1.8.0 (2026-12-20)
 
