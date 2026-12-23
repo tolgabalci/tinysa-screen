@@ -3731,6 +3731,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Copy Animated GIF: the GIF itself, as a file and as GIF data.
   @objc func copyLastGIFAnimated(_ sender: Any?) {
     guard let url = lastRecording() else { return }
+    let access = Preferences.saveFolder.open()  // the pasteboard gives the file on to the app it's pasted in
+    defer { access.close() }
     guard let data = try? Data(contentsOf: url) else {
       view.flash("Couldn't read \(url.lastPathComponent).")
       return
@@ -6376,13 +6378,20 @@ final class LastRecordingOpener {
   static func openWhereItPlays(_ url: URL, done: @escaping (Error?) -> Void) {
     let workspace = NSWorkspace.shared
     let configuration = NSWorkspace.OpenConfiguration()
+    let access = Preferences.saveFolder.open()  // held until the other app has the file
     guard let app = viewer(for: url)?.app else {
       log.notice("Last recording: no app known for it, left to the Mac")
-      workspace.open(url, configuration: configuration) { _, error in done(error) }
+      workspace.open(url, configuration: configuration) { _, error in
+        access.close()
+        done(error)
+      }
       return
     }
     log.notice("Last recording: with \(app.lastPathComponent, privacy: .public)")
-    workspace.open([url], withApplicationAt: app, configuration: configuration) { _, error in done(error) }
+    workspace.open([url], withApplicationAt: app, configuration: configuration) { _, error in
+      access.close()
+      done(error)
+    }
   }
 }
 

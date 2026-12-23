@@ -1,11 +1,15 @@
 import Foundation
 
-/// Where the app saves GIFs and screenshots: the Desktop, or the folder the GIF editor last saved to. A chosen folder
-/// is kept as a bookmark as well as a path, so it is found again after it is moved or renamed. While it can't be found
-/// (on a drive that is unplugged, say) or can't be written to, files go to the Desktop instead, and the app says so: a
+/// Where the app saves GIFs and screenshots: the usual folder (the Desktop, and in the store edition Downloads, the one
+/// folder Apple's sandbox lets it write in unasked), or the folder the GIF editor last saved to. A chosen folder is
+/// kept as a bookmark as well as a path, so it is found again after it is moved or renamed. While it can't be found (on a
+/// drive that is unplugged, say) or can't be written to, files go to the usual folder instead, and the app says so: a
 /// recording is never lost for want of its folder.
+///
+/// In the sandbox the bookmark also carries the person's leave to use the folder (`scoped`), which holds only while the
+/// folder is open: `save` opens it for the writing, and `open()` for anything else, such as reading a GIF back.
 public struct SaveFolder: Equatable, Sendable {
-  /// A bookmark to the chosen folder, and its path when chosen; both nil for the Desktop.
+  /// A bookmark to the chosen folder, and its path when chosen; both nil for the usual folder.
   public let bookmark: Data?
   public let path: String?
 
@@ -14,24 +18,65 @@ public struct SaveFolder: Equatable, Sendable {
     self.path = path
   }
 
-  /// The Desktop, where files go unless another folder is chosen.
-  public static let desktop = SaveFolder()
+  /// The usual folder, where files go unless another is chosen.
+  public static let usual = SaveFolder()
 
-  public static var desktopURL: URL { FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0] }
+  /// Whether a chosen folder's bookmark carries leave to use it, as the store edition's sandbox needs.
+  public static let scoped = Edition.current == .store
 
-  /// `url` as the chosen folder (the Desktop itself is the default).
-  public static func chosen(_ url: URL, desktop: URL = desktopURL) throws -> SaveFolder {
-    let url = url.standardizedFileURL
-    if url.resolvingSymlinksInPath().path == desktop.resolvingSymlinksInPath().path { return .desktop }
-    return SaveFolder(bookmark: try url.bookmarkData(), path: url.path)
+  /// The usual folder. In the sandbox the app's own Downloads is a link to the Mac's.
+  public static var usualURL: URL { usualURL(of: .current) }
+
+  static func usualURL(of edition: Edition) -> URL {
+    switch edition {
+    case .download: FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
+    case .store: FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].resolvingSymlinksInPath()
+    }
   }
 
-  public var isDesktop: Bool { path == nil }
+  /// The usual folder's name.
+  public static var usualName: String { usualName(of: .current) }
+
+  static func usualName(of edition: Edition) -> String {
+    switch edition {
+    case .download: "Desktop"
+    case .store: "Downloads"
+    }
+  }
+
+  /// The usual folder in a sentence: "the Desktop", "Downloads".
+  public static var usualInWords: String { Edition.current == .store ? usualName : "the \(usualName)" }
+
+  /// The person's home folder. In the sandbox the app has a home of its own, which nobody should see or type.
+  public static var home: URL {
+    #if STORE_EDITION
+      if let entry = getpwuid(getuid()), let path = entry.pointee.pw_dir {
+        return URL(fileURLWithPath: String(cString: path), isDirectory: true)
+      }
+    #endif
+    return FileManager.default.homeDirectoryForCurrentUser
+  }
+
+  /// `url` as the chosen folder (the usual one itself is the default).
+  public static func chosen(_ url: URL, usual: URL = usualURL, scoped: Bool = scoped) throws -> SaveFolder {
+    let url = url.standardizedFileURL
+    if url.resolvingSymlinksInPath().path == usual.resolvingSymlinksInPath().path { return .usual }
+    return SaveFolder(bookmark: try url.bookmarkData(options: scoped ? .withSecurityScope : []), path: url.path)
+  }
+
+  public var isUsual: Bool { path == nil }
+
+  /// The chosen folder open for use until what this returns is closed or let go. Nothing to open for the usual folder,
+  /// or outside the sandbox.
+  public func open() -> FolderAccess {
+    guard Self.scoped, !isUsual else { return FolderAccess(nil) }
+    return FolderAccess(place().url)
+  }
 
   /// Where files go now.
   public struct Place: Equatable, Sendable {
     public let url: URL
-    /// The chosen folder's name while it can't be found: files go to the Desktop meanwhile.
+    /// The chosen folder's name while it can't be found: files go to the usual folder meanwhile.
     public let missing: String?
     /// The chosen folder again, when it was moved or renamed since: to keep in its place.
     public let moved: SaveFolder?
@@ -40,31 +85,38 @@ public struct SaveFolder: Equatable, Sendable {
     public var name: String { FileManager.default.displayName(atPath: url.path) }
   }
 
-  /// The folder files go to now: the chosen one where its bookmark (or else its path) finds it, else the Desktop.
-  public func place(desktop: URL = desktopURL) -> Place {
-    guard let path else { return Place(url: desktop, missing: nil, moved: nil) }
+  /// The folder files go to now: the chosen one where its bookmark (or else its path) finds it, else the usual one.
+  public func place(usual: URL = usualURL, scoped: Bool = scoped) -> Place {
+    guard let path else { return Place(url: usual, missing: nil, moved: nil) }
     let chosenURL = URL(fileURLWithPath: path, isDirectory: true)
     if let bookmark {
       var stale = false
       // Never mounting a volume or asking anything: a drive that isn't there is missing for now.
       if let url = try? URL(
-        resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting], relativeTo: nil,
-        bookmarkDataIsStale: &stale),
+        resolvingBookmarkData: bookmark,
+        options: scoped ? [.withSecurityScope, .withoutUI, .withoutMounting] : [.withoutUI, .withoutMounting],
+        relativeTo: nil, bookmarkDataIsStale: &stale),
         Self.isFolder(url)
       {
+        let access = FolderAccess(url, scoped: scoped)  // a bookmark is made again only while it's open
+        defer { access.close() }
         let same = url.resolvingSymlinksInPath().path == chosenURL.resolvingSymlinksInPath().path
-        return Place(url: url, missing: nil, moved: stale || !same ? try? Self.chosen(url, desktop: desktop) : nil)
+        let moved = stale || !same ? try? Self.chosen(url, usual: usual, scoped: scoped) : nil
+        return Place(url: url, missing: nil, moved: moved)
       }
     }
-    if Self.isFolder(chosenURL) { return Place(url: chosenURL, missing: nil, moved: nil) }
-    return Place(url: desktop, missing: chosenURL.lastPathComponent, moved: nil)
+    // In the sandbox a path alone gives no leave to use a folder, unless it's one the app may use anyway.
+    if Self.isFolder(chosenURL), !scoped || FileManager.default.isWritableFile(atPath: chosenURL.path) {
+      return Place(url: chosenURL, missing: nil, moved: nil)
+    }
+    return Place(url: usual, missing: chosenURL.lastPathComponent, moved: nil)
   }
 
   /// What `save` did.
   public struct Saved: Equatable, Sendable {
     /// The file written.
     public let url: URL
-    /// Why it isn't in the chosen folder, when it went to the Desktop instead.
+    /// Why it isn't in the chosen folder, when it went to the usual folder instead.
     public let instead: String?
     /// The chosen folder again, when it was moved or renamed since: to keep in its place.
     public let moved: SaveFolder?
@@ -73,19 +125,21 @@ public struct SaveFolder: Equatable, Sendable {
     public var folder: String { FileManager.default.displayName(atPath: url.deletingLastPathComponent().path) }
   }
 
-  /// Writes a new file named after `start` (`fileName`, never over another file) in the folder, with `write`; on the
-  /// Desktop when the folder can't be found, or writing in it fails.
+  /// Writes a new file named after `start` (`fileName`, never over another file) in the folder, with `write`; in the
+  /// usual one when the folder can't be found, or writing in it fails.
   public func save(
-    for start: Date, extension kind: String, label: String? = nil, desktop: URL = desktopURL,
+    for start: Date, extension kind: String, label: String? = nil, usual: URL = usualURL,
     _ write: (URL) throws -> Void
   ) throws -> Saved {
-    let place = place(desktop: desktop)
+    let place = place(usual: usual)
+    let access = FolderAccess(isUsual ? nil : place.url)
+    defer { access.close() }
     let url = Self.newFile(in: place.url, for: start, extension: kind, label: label)
     do {
       try write(url)
       return Saved(url: url, instead: place.missing.map { "Couldn't find the folder \($0)" }, moved: place.moved)
-    } catch where place.missing == nil && !isDesktop {
-      let fallback = Self.newFile(in: desktop, for: start, extension: kind, label: label)
+    } catch where place.missing == nil && !isUsual {
+      let fallback = Self.newFile(in: usual, for: start, extension: kind, label: label)
       try write(fallback)
       return Saved(url: fallback, instead: "Couldn't save to \(place.name)", moved: place.moved)
     }
@@ -152,7 +206,7 @@ extension SaveFolder {
   }
 
   /// `text` as a folder: "~" is the home folder, and a path starting with neither "/" nor "~" goes from it.
-  public static func typed(_ text: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Typed {
+  public static func typed(_ text: String, home: URL = SaveFolder.home) -> Typed {
     let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { return Typed(url: nil, status: .empty) }
     let path: String
@@ -181,7 +235,7 @@ extension SaveFolder {
   }
 
   /// A folder's path as Finder's Go to Folder takes it, the home folder as "~".
-  public static func shortPath(_ url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> String {
+  public static func shortPath(_ url: URL, home: URL = SaveFolder.home) -> String {
     let home = home.standardizedFileURL.path
     let path = url.standardizedFileURL.path
     return path == home || path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path

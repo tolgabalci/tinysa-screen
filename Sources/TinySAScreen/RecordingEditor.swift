@@ -698,7 +698,7 @@ struct RecordingEditor: View {
   // MARK: The bottom: the copies, and where the GIF is saved
 
   /// Copy Frame and Copy GIF at the left, as the window's ⌘C and ⌥⌘C copy the picture and the recording; at the
-  /// right, the folder the GIF goes to (the one kept from the last GIF saved, the Desktop at first: typed over,
+  /// right, the folder the GIF goes to (the one kept from the last GIF saved, the usual one at first: typed over,
   /// chosen with Choose…, or a folder dropped on it), then Save and Cancel. The folder is kept for the next once the
   /// GIF is saved there, and made then if it's new.
   private var bottomBar: some View {
@@ -733,7 +733,7 @@ struct RecordingEditor: View {
         .frame(maxWidth: 16)
       Text("Save to:")
         .fixedSize()
-      TextField("Folder", text: $model.folder, prompt: Text("~/Desktop"))
+      TextField("Folder", text: $model.folder, prompt: Text("~/\(SaveFolder.usualName)"))
         .textFieldStyle(.roundedBorder)
         .truncationMode(.head)  // a long path shows its end: the folder's own name
         .focused($typingFolder)
@@ -831,13 +831,17 @@ struct RecordingEditor: View {
 
   private var folderNote: (text: String, problem: Bool)? {
     if model.folder == model.keptFolder, model.keptFolderMissing {
-      return ("Folder not found. GIFs go to the Desktop until it's available again.", false)
+      return ("Folder not found. GIFs go to \(SaveFolder.usualInWords) until it's available again.", false)
     }
     switch model.folderStatus {
     case .ready: return nil
     case .new: return ("New folder. It's created when the GIF is saved.", false)
     case .file: return ("That's a file, not a folder.", true)
-    case .locked: return ("Can't save here. Choose another folder.", true)
+    case .locked:
+      // In the sandbox a folder typed is the app's to use only once it's been picked in the panel.
+      return SaveFolder.scoped
+        ? ("Can't save here yet. Click Choose… and select the folder.", true)
+        : ("Can't save here. Choose another folder.", true)
     case .empty: return ("Type a folder, or choose one.", true)
     }
   }
@@ -1380,12 +1384,15 @@ final class TrimModel: ObservableObject {
   /// Cancel, or the window's close button, is asking before the recording is deleted.
   @Published var confirmingDelete = false
   /// Save to: the folder as typed, chosen or dropped, and what it comes to.
-  @Published var folder: String { didSet { folderStatus = SaveFolder.typed(folder).status } }
+  @Published var folder: String { didSet { folderStatus = status(of: folder) } }
   @Published private(set) var folderStatus: SaveFolder.Typed.Status
   /// The folder kept from the last GIF saved, as Save to first shows it, and whether it's missing (on a drive that's
-  /// unplugged, say: the GIF then goes to the Desktop, as before).
+  /// unplugged, say: the GIF then goes to the usual folder, as before).
   let keptFolder: String
   let keptFolderMissing: Bool
+  /// The folder kept, whose own folders can be typed too, and the last one dropped, the app's to use while it's held.
+  private let saveFolder: SaveFolder
+  private var droppedFolder: FolderAccess?
   /// The editor's window: for Choose…'s panel, and its undo (⌘Z takes a change of the GIF's ends back).
   weak var window: NSWindow?
   /// The room for the picture and the picture's size, and the choices' height in one column beside it, at their last
@@ -1544,15 +1551,24 @@ final class TrimModel: ObservableObject {
     self.began = began
     self.trim = trim
     playhead = trim.start
+    self.saveFolder = saveFolder
     let place = saveFolder.place()
     let shown = place.missing != nil ? saveFolder.path.map { URL(fileURLWithPath: $0) } ?? place.url : place.url
     keptFolder = SaveFolder.shortPath(shown)
     keptFolderMissing = place.missing != nil
     folder = keptFolder
+    let access = saveFolder.open()
     folderStatus = SaveFolder.typed(keptFolder).status
+    access.close()
   }
 
-  /// Save can save: to the folder kept (or the Desktop while it's missing), or to one typed that's there to write in
+  private func status(of folder: String) -> SaveFolder.Typed.Status {
+    let access = saveFolder.open()
+    defer { access.close() }
+    return SaveFolder.typed(folder).status
+  }
+
+  /// Save can save: to the folder kept (or the usual one while it's missing), or to one typed that's there to write in
   /// or can be made.
   var canSave: Bool { folder == keptFolder || folderStatus == .ready || folderStatus == .new }
 
@@ -1566,7 +1582,7 @@ final class TrimModel: ObservableObject {
     panel.canChooseFiles = false
     panel.canCreateDirectories = true
     panel.allowsMultipleSelection = false
-    var start = SaveFolder.typed(folder).url ?? SaveFolder.desktopURL
+    var start = SaveFolder.typed(folder).url ?? SaveFolder.usualURL
     while !FileManager.default.fileExists(atPath: start.path), start.path != "/" {
       start = start.deletingLastPathComponent()
     }
@@ -1584,6 +1600,7 @@ final class TrimModel: ObservableObject {
 
   /// A folder dropped on Save to, or a file: its folder.
   func dropped(_ url: URL) {
+    droppedFolder = FolderAccess.dropped(url)
     var isFolder: ObjCBool = false
     let there = FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder)
     folder = SaveFolder.shortPath(there && isFolder.boolValue ? url : url.deletingLastPathComponent())

@@ -4,7 +4,7 @@ import XCTest
 
 final class SaveFolderTests: XCTestCase {
   private var root: URL!
-  /// Stands in for the Desktop, so no test writes on the real one.
+  /// Stands in for the usual folder (the Desktop, the store's Downloads), so no test writes in the real one.
   private var desktop: URL!
   private let start = Date(timeIntervalSince1970: 1_792_000_000)
 
@@ -28,22 +28,59 @@ final class SaveFolderTests: XCTestCase {
     XCTAssertEqual(a.resolvingSymlinksInPath().path, b.resolvingSymlinksInPath().path, file: file, line: line)
   }
 
-  func testTheDesktopIsTheDefault() {
-    let place = SaveFolder.desktop.place(desktop: desktop)
+  /// The Desktop, and in the store edition Downloads, the one folder its sandbox lets it write in unasked: where it
+  /// is, and as the app says it.
+  func testTheUsualFolder() {
+    XCTAssertEqual(SaveFolder.usualURL(of: .download).lastPathComponent, "Desktop")
+    XCTAssertEqual(SaveFolder.usualURL(of: .store).lastPathComponent, "Downloads")
+    XCTAssertEqual(SaveFolder.usualName(of: .download), "Desktop")
+    XCTAssertEqual(SaveFolder.usualName(of: .store), "Downloads")
+    XCTAssertEqual(SaveFolder.usualURL, SaveFolder.usualURL(of: .current))
+    XCTAssertEqual(SaveFolder.usualInWords, Edition.current == .store ? "Downloads" : "the Desktop")
+    XCTAssertEqual(SaveFolder.scoped, Edition.current == .store)
+    XCTAssertEqual(SaveFolder.home.path, NSHomeDirectory())
+  }
+
+  /// In the store edition's sandbox the bookmark carries leave to use the folder (made and found with the security
+  /// scope), is followed when the folder is moved, and means the usual folder when it's gone, as in the download.
+  /// These tests aren't in a sandbox, so they show that it's found and followed, not that the leave is needed.
+  func testAFolderIsKeptWithLeaveToUseIt() throws {
+    let chosen = try SaveFolder.chosen(try folder("Recordings"), usual: desktop, scoped: true)
+    let place = chosen.place(usual: desktop, scoped: true)
+    same(place.url, root.appendingPathComponent("Recordings"))
+    XCTAssertNil(place.moved)
+    let access = FolderAccess(place.url, scoped: true)
+    try Data("gif".utf8).write(to: place.url.appendingPathComponent("a.gif"))
+    access.close()
+    access.close()  // closed once, however often it's asked
+
+    let renamed = root.appendingPathComponent("Band recordings", isDirectory: true)
+    try FileManager.default.moveItem(at: root.appendingPathComponent("Recordings"), to: renamed)
+    let after = chosen.place(usual: desktop, scoped: true)
+    same(after.url, renamed)
+    XCTAssertNotNil(after.moved?.bookmark)
+    try FileManager.default.removeItem(at: renamed)
+    let gone = chosen.place(usual: desktop, scoped: true)
+    same(gone.url, desktop)
+    XCTAssertEqual(gone.missing, "Recordings")
+  }
+
+  func testTheUsualFolderIsTheDefault() {
+    let place = SaveFolder.usual.place(usual: desktop)
     same(place.url, desktop)
     XCTAssertNil(place.missing)
     XCTAssertNil(place.moved)
   }
 
-  func testChoosingTheDesktopIsTheDefault() throws {
-    XCTAssertEqual(try SaveFolder.chosen(desktop, desktop: desktop), .desktop)
+  func testChoosingTheUsualFolderIsTheDefault() throws {
+    XCTAssertEqual(try SaveFolder.chosen(desktop, usual: desktop), .usual)
   }
 
   func testFilesGoToTheChosenFolder() throws {
     let recordings = try folder("Recordings")
-    let chosen = try SaveFolder.chosen(recordings, desktop: desktop)
-    XCTAssertFalse(chosen.isDesktop)
-    let saved = try chosen.save(for: start, extension: "gif", desktop: desktop) { try Data("gif".utf8).write(to: $0) }
+    let chosen = try SaveFolder.chosen(recordings, usual: desktop)
+    XCTAssertFalse(chosen.isUsual)
+    let saved = try chosen.save(for: start, extension: "gif", usual: desktop) { try Data("gif".utf8).write(to: $0) }
     same(saved.url.deletingLastPathComponent(), recordings)
     XCTAssertEqual(saved.url.lastPathComponent, SaveFolder.fileName(for: start))
     XCTAssertEqual(saved.folder, "Recordings")
@@ -51,43 +88,43 @@ final class SaveFolderTests: XCTestCase {
   }
 
   func testAFolderMovedOrRenamedIsFollowed() throws {
-    let chosen = try SaveFolder.chosen(try folder("Recordings"), desktop: desktop)
+    let chosen = try SaveFolder.chosen(try folder("Recordings"), usual: desktop)
     let renamed = root.appendingPathComponent("Band recordings", isDirectory: true)
     try FileManager.default.moveItem(at: root.appendingPathComponent("Recordings"), to: renamed)
-    let place = chosen.place(desktop: desktop)
+    let place = chosen.place(usual: desktop)
     same(place.url, renamed)
     XCTAssertNil(place.missing)
     let moved = try XCTUnwrap(place.moved, "the bookmark to keep from now on")
     same(URL(fileURLWithPath: try XCTUnwrap(moved.path)), renamed)
-    XCTAssertNil(moved.place(desktop: desktop).moved)
+    XCTAssertNil(moved.place(usual: desktop).moved)
   }
 
-  func testAFolderThatIsGoneMeansTheDesktopAndSaysSo() throws {
+  func testAFolderThatIsGoneMeansTheUsualFolderAndSaysSo() throws {
     let recordings = try folder("Recordings")
-    let chosen = try SaveFolder.chosen(recordings, desktop: desktop)
+    let chosen = try SaveFolder.chosen(recordings, usual: desktop)
     try FileManager.default.removeItem(at: recordings)
-    let place = chosen.place(desktop: desktop)
+    let place = chosen.place(usual: desktop)
     same(place.url, desktop)
     XCTAssertEqual(place.missing, "Recordings")
-    let saved = try chosen.save(for: start, extension: "png", desktop: desktop) { try Data("png".utf8).write(to: $0) }
+    let saved = try chosen.save(for: start, extension: "png", usual: desktop) { try Data("png".utf8).write(to: $0) }
     same(saved.url.deletingLastPathComponent(), desktop)
     XCTAssertEqual(saved.instead, "Couldn't find the folder Recordings")
   }
 
   func testAFolderThrownAwayIsGoneThoughItsBookmarkFindsIt() throws {
-    let chosen = try SaveFolder.chosen(try folder("Recordings"), desktop: desktop)
+    let chosen = try SaveFolder.chosen(try folder("Recordings"), usual: desktop)
     let trash = try folder(".Trash")
     try FileManager.default.moveItem(
       at: root.appendingPathComponent("Recordings"), to: trash.appendingPathComponent("Recordings"))
-    let place = chosen.place(desktop: desktop)
+    let place = chosen.place(usual: desktop)
     same(place.url, desktop)
     XCTAssertEqual(place.missing, "Recordings")
   }
 
-  func testAFolderThatCantBeWrittenToMeansTheDesktop() throws {
+  func testAFolderThatCantBeWrittenToMeansTheUsualFolder() throws {
     let recordings = try folder("Recordings")
-    let chosen = try SaveFolder.chosen(recordings, desktop: desktop)
-    let saved = try chosen.save(for: start, extension: "gif", desktop: desktop) { url in
+    let chosen = try SaveFolder.chosen(recordings, usual: desktop)
+    let saved = try chosen.save(for: start, extension: "gif", usual: desktop) { url in
       if url.deletingLastPathComponent().lastPathComponent == "Recordings" { throw CocoaError(.fileWriteNoPermission) }
       try Data("gif".utf8).write(to: url)
     }
@@ -96,9 +133,9 @@ final class SaveFolderTests: XCTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: saved.url.path))
   }
 
-  func testWritingOnTheDesktopFailingIsAnError() {
+  func testWritingInTheUsualFolderFailingIsAnError() {
     XCTAssertThrowsError(
-      try SaveFolder.desktop.save(for: start, extension: "gif", desktop: desktop) { _ in
+      try SaveFolder.usual.save(for: start, extension: "gif", usual: desktop) { _ in
         throw CocoaError(.fileWriteOutOfSpace)
       })
   }

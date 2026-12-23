@@ -145,7 +145,9 @@ final class LastRecordingReader {
   /// own.
   var read: (URL, [NSSize], @escaping @MainActor (RecordingPicture.Read?) -> Void) -> Void = { url, sizes, done in
     DispatchQueue.global(qos: .utility).async {
+      let access = Preferences.saveFolder.open()
       let read = RecordingPicture.read(url, sizes: sizes)
+      access.close()
       DispatchQueue.main.async { MainActor.assumeIsolated { done(read) } }
     }
   }

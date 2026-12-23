@@ -47,13 +47,12 @@
           $0.seconds = 10
           $0.output = downloads.appendingPathComponent("tinysa-store-trial.gif").path
         }
-        // The app's own folder for GIFs and screenshots, the Desktop until another is chosen.
+        // The app's own folder for GIFs and screenshots, Downloads until another is chosen.
         do {
-          let file = SaveFolder.desktopURL.appendingPathComponent("tinysa-store-trial.txt")
-          try Data("trial".utf8).write(to: file)
-          say("save on the Desktop", "written")
-          try? FileManager.default.removeItem(at: file)
-        } catch { say("save on the Desktop", error.localizedDescription) }
+          let saved = try Preferences.saveFolder.save(for: Date(), extension: "txt") { try Data("trial".utf8).write(to: $0) }
+          say("save", "\(SaveFolder.shortPath(saved.url))\(saved.instead.map { ", instead: \($0)" } ?? "")")
+          try? FileManager.default.removeItem(at: saved.url)
+        } catch { say("save", error.localizedDescription) }
         ask("status again", "status")
         DispatchQueue.main.async {
           if let png = picture(of: window) { say("window", png.base64EncodedString()) } else { say("window", "no picture") }

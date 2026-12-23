@@ -705,7 +705,7 @@ enum Preferences {
     set { defaults.set(newValue, forKey: Key.floatOnTop) }
   }
 
-  /// Where GIFs and screenshots are saved: the Desktop, or the folder the editor last saved a GIF to (its Save to).
+  /// Where GIFs and screenshots are saved: the usual folder, or the one the editor last saved a GIF to (its Save to).
   static var saveFolder: SaveFolder {
     get {
       let bookmark = defaults.data(forKey: Key.saveFolderBookmark)
@@ -719,7 +719,7 @@ enum Preferences {
     }
   }
 
-  /// The name of the folder files go to now, as Finder shows it ("Desktop" while a chosen folder can't be found).
+  /// The name of the folder files go to now, as Finder shows it (the usual one while a chosen one can't be found).
   static var saveFolderName: String { saveFolder.place().name }
 
   /// The size the editor's window was last left at: the next one's.

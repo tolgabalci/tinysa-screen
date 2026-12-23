@@ -193,7 +193,7 @@ struct SettingsView: View {
     switch section {
     case .gifs:
       return "Stop & Save uses these settings, and the editor starts with them. GIFs and screenshots "
-        + "(\(Shortcut.saveScreenshot.text)) are saved to the folder in the editor's Save to field. It's the Desktop "
+        + "(\(Shortcut.saveScreenshot.text)) are saved to the folder in the editor's Save to field. It's \(SaveFolder.usualInWords) "
         + "until you change it."
     case .peaks:
       return "Peak hold (\(Shortcut.peakHold.text)) reads the live trace from the tinySA's screen after each sweep. "

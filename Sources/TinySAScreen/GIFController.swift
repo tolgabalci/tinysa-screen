@@ -5,7 +5,7 @@ import TinySAKit
 /// Record: GIFs of the analyzer's screen. A recording holds on to the seconds kept from before Record was pressed
 /// (Settings › Recording), runs from ⌘R until it is stopped or has run as long as Settings lets it, and Stop opens the
 /// editor with its GIF starting the lead-in set in Settings before Record, to trim it or take in more of the seconds
-/// before; ⌥ Stop & Save saves that GIF as it is. GIFs go to the folder chosen in Settings (the Desktop at first).
+/// before; ⌥ Stop & Save saves that GIF as it is. GIFs go to the folder the editor's Save to has (`SaveFolder`).
 @MainActor
 final class GIFController {
   private let recorder: FrameRecorder
@@ -183,6 +183,8 @@ final class GIFController {
   /// new; a note when it can't be made (the GIF then goes where the GIFs went before).
   private func keepFolder(_ model: TrimModel) -> String {
     guard model.folder != model.keptFolder else { return "" }  // as it was: the folder kept, followed when moved
+    let access = Preferences.saveFolder.open()  // a folder typed in the one before
+    defer { access.close() }
     let typed = SaveFolder.typed(model.folder)
     guard let url = typed.url, typed.canSave else { return "" }
     do {
@@ -335,12 +337,12 @@ final class GIFController {
 extension SaveFolder.Saved {
   /// What the window says once the file is written: where it went, and why not to the chosen folder when it didn't.
   func note(size: String? = nil) -> String {
-    let onDesktop =
+    let usual =
       url.deletingLastPathComponent().resolvingSymlinksInPath().path
-      == SaveFolder.desktopURL.resolvingSymlinksInPath().path
+      == SaveFolder.usualURL.resolvingSymlinksInPath().path
     let file = url.lastPathComponent + (size.map { " (\($0))" } ?? "")
-    if let instead { return "\(instead). Saved to Desktop: \(file)" }
-    return "Saved to \(onDesktop ? "Desktop" : folder): \(file)"
+    if let instead { return "\(instead). Saved to \(SaveFolder.usualName): \(file)" }
+    return "Saved to \(usual ? SaveFolder.usualName : folder): \(file)"
   }
 }
 
