@@ -15,7 +15,10 @@ for option in "$@"; do
 done
 VERSION=$(cat VERSION)
 BUILD=$(git rev-list --count HEAD 2>/dev/null || echo 1)
-APP="build/tinySA Screen.app"
+source scripts/edition.sh
+NAME=$(edition download name)
+IDENTIFIER=$(edition download bundleIdentifier)
+APP="build/$NAME.app"
 
 swift build -c release --arch arm64 --arch x86_64
 BINARY=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/tinysa-screen
@@ -63,7 +66,8 @@ else
   GLASS_BINARY=
   echo "One look, the app's own: the macOS $SDK SDK has no Liquid Glass"
 fi
-sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD/" Resources/Info.plist >"$APP/Contents/Info.plist"
+sed -e "s/@NAME@/$NAME/" -e "s/@IDENTIFIER@/$IDENTIFIER/" -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD/" \
+  Resources/Info.plist >"$APP/Contents/Info.plist"
 
 ICONS=$(mktemp -d)/AppIcon.iconset
 mkdir -p "$ICONS"
@@ -75,7 +79,6 @@ iconutil -c icns "$ICONS" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$(dirname "$ICONS")"
 
 # The second copy first, under the app's own identifier: it's the same program, and macOS knows it as the same app.
-IDENTIFIER=$(plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist")
 if [[ -n "${SIGN_IDENTITY:-}" ]]; then
   if [[ -n "$GLASS_BINARY" ]]; then
     codesign --force --options runtime --timestamp --identifier "$IDENTIFIER" --sign "$SIGN_IDENTITY" "$GLASS_BINARY"

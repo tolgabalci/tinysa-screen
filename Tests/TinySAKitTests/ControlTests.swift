@@ -604,7 +604,7 @@ final class ControlTests: XCTestCase {
     // An app before 1.6.0 says no build: told apart by its version (a build from source isn't).
     let released = VersionInfo(version: "1.6.0", build: "182")
     let older = VersionInfo.mismatch(app: VersionInfo(version: "1.5.0", build: nil), cli: released)
-    XCTAssertEqual(older?.hasPrefix("tinySA Screen 1.5.0 is open, but this command line is 1.6.0 (build 182)"), true)
+    XCTAssertEqual(older?.hasPrefix("\(Edition.name) 1.5.0 is open, but this command line is 1.6.0 (build 182)"), true)
     XCTAssertNil(VersionInfo.mismatch(app: VersionInfo(version: "1.6.0", build: nil), cli: released))
     XCTAssertNil(VersionInfo.mismatch(app: VersionInfo(version: "(built from source)", build: nil), cli: released))
     for feature in [
@@ -639,7 +639,7 @@ final class ControlTests: XCTestCase {
     // The session isn't started: no picture comes.
     XCTAssertEqual(
       error(ControlRequest(command: "record", seconds: 5, output: folder.path + "/x.gif")), "No picture from the tinySA. Starting…")
-    XCTAssertTrue(error(ControlRequest(command: "capture", output: folder.path + "/x.gif"))?.hasPrefix("tinySA Screen isn't open") == true)
+    XCTAssertTrue(error(ControlRequest(command: "capture", output: folder.path + "/x.gif"))?.hasPrefix("\(Edition.name) isn't open") == true)
     let status = automation.handle(ControlRequest(command: "status"))
     XCTAssertTrue(status.ok)
     XCTAssertEqual(status.app, false)

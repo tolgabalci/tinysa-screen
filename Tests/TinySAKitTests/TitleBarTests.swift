@@ -12,33 +12,34 @@ final class TitleBarTests: XCTestCase {
     let version = try String(contentsOf: root.appendingPathComponent("VERSION"), encoding: .utf8)
       .trimmingCharacters(in: .whitespacesAndNewlines)
     let template = try String(contentsOf: root.appendingPathComponent("Resources/Info.plist"), encoding: .utf8)
-    let plist = template.replacingOccurrences(of: "@VERSION@", with: version)
+    let plist = template.replacingOccurrences(of: "@NAME@", with: Edition.name)
+      .replacingOccurrences(of: "@VERSION@", with: version)
       .replacingOccurrences(of: "@BUILD@", with: "1")
     let info = try XCTUnwrap(
       PropertyListSerialization.propertyList(from: Data(plist.utf8), format: nil) as? [String: Any])
-    XCTAssertEqual(TitleBar.title(info), "tinySA Screen v\(version)")
+    XCTAssertEqual(TitleBar.title(info), "\(Edition.name) v\(version)")
   }
 
   /// Run from source, without a bundle, the app has no Info.plist: just its name.
   func testWithoutAVersionJustTheName() {
-    XCTAssertEqual(TitleBar.title(nil), "tinySA Screen")
-    XCTAssertEqual(TitleBar.title([:]), "tinySA Screen")
-    XCTAssertEqual(TitleBar.title(["CFBundleName": "tinySA Screen", "CFBundleShortVersionString": ""]), "tinySA Screen")
+    XCTAssertEqual(TitleBar.title(nil), Edition.name)
+    XCTAssertEqual(TitleBar.title([:]), Edition.name)
+    XCTAssertEqual(TitleBar.title(["CFBundleName": Edition.name, "CFBundleShortVersionString": ""]), Edition.name)
   }
 
   /// Short of room, the title is the name over the version, in the tagline's place. What programs do with the tinySA
   /// stays the subtitle.
   func testTheShortTitleIsTheNameOverTheVersion() {
-    let short = TitleBar.compact(title: "tinySA Screen v1.8.0", subtitle: TitleBar.tagline)
-    XCTAssertEqual(short.title, "tinySA Screen")
+    let short = TitleBar.compact(title: "\(Edition.name) v1.8.0", subtitle: TitleBar.tagline)
+    XCTAssertEqual(short.title, Edition.name)
     XCTAssertEqual(short.subtitle, "v1.8.0")
     let recording = TitleBar.subtitle(recordingFor: ["sweep-logger.py"])
     XCTAssertEqual(
-      TitleBar.compact(title: "tinySA Screen v1.8.0", subtitle: recording).subtitle, "Recording for sweep-logger.py")
-    let bare = TitleBar.compact(title: "tinySA Screen", subtitle: TitleBar.tagline)
-    XCTAssertEqual(bare.title, "tinySA Screen")
+      TitleBar.compact(title: "\(Edition.name) v1.8.0", subtitle: recording).subtitle, "Recording for sweep-logger.py")
+    let bare = TitleBar.compact(title: Edition.name, subtitle: TitleBar.tagline)
+    XCTAssertEqual(bare.title, Edition.name)
     XCTAssertEqual(bare.subtitle, "", "no version to show, and no tagline")
-    XCTAssertEqual(TitleBar.compact(title: "tinySA Screen v1.8.0-beta 2", subtitle: "").title, "tinySA Screen")
+    XCTAssertEqual(TitleBar.compact(title: "\(Edition.name) v1.8.0-beta 2", subtitle: "").title, Edition.name)
   }
 
   func testTheSubtitleIsTheTaglineUnlessAProgramRecords() {

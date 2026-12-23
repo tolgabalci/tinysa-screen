@@ -342,7 +342,7 @@ public final class Automation: @unchecked Sendable {
     case "close":
       guard let close = onClose else {
         var reply = ControlReply(ok: true)
-        reply.note = "tinySA Screen's window isn't open."
+        reply.note = "\(Edition.name)'s window isn't open."
         return reply
       }
       // Asked in a session: closing the window quits the app, which would end the session under its program. The
@@ -408,7 +408,7 @@ public final class Automation: @unchecked Sendable {
 
   /// What `close` answers in a session.
   static let closesAtSessionEnd =
-    "tinySA Screen's window closes when this session ends, if a program opened it and nothing else is using it."
+    "\(Edition.name)'s window closes when this session ends, if a program opened it and nothing else is using it."
 
   /// The names of the programs recording through the app now.
   public var recordingsNow: [String] { lock.locked { recordingNames.values.sorted() } }
@@ -1030,7 +1030,7 @@ public final class Automation: @unchecked Sendable {
     let entry = request.session.flatMap(UUID.init(uuidString:)).flatMap(sessions.entry) ?? taking
     if entry?.ended == true {
       return (
-        .failure("The person using tinySA Screen took the tinySA back. This session's hold has ended.", code: .held),
+        .failure("The person using \(Edition.name) took the tinySA back. This session's hold has ended.", code: .held),
         false, nil
       )
     }
@@ -1064,8 +1064,8 @@ public final class Automation: @unchecked Sendable {
       if holder == nil, kept || recording, let deadline, Date() > deadline {
         let refusal = ControlReply.failure(
           kept
-            ? "The person using tinySA Screen is keeping the tinySA to themselves."
-            : "The person using tinySA Screen is recording. Changes to the tinySA wait until the recording ends.",
+            ? "The person using \(Edition.name) is keeping the tinySA to themselves."
+            : "The person using \(Edition.name) is recording. Changes to the tinySA wait until the recording ends.",
           code: .held)
         return (refusal, waited, heldBy)
       }
@@ -1137,10 +1137,10 @@ public final class Automation: @unchecked Sendable {
     switch why {
     case .person:
       event.`for` = "person"
-      event.note = "Waiting while the person using tinySA Screen is keeping the tinySA to themselves."
+      event.note = "Waiting while the person using \(Edition.name) is keeping the tinySA to themselves."
     case .recording:
       event.`for` = "recording"
-      event.note = "Waiting until the person using tinySA Screen stops recording."
+      event.note = "Waiting until the person using \(Edition.name) stops recording."
     case .holder(let name):
       event.`for` = "holder"
       event.holder = holder?.holder
@@ -2066,8 +2066,8 @@ public final class Automation: @unchecked Sendable {
   static func heldBack(_ seconds: TimeInterval, by why: Sessions.WaitingFor?) -> String {
     let waited = "Waited \(String(format: "%g", tenths(seconds))) s"
     switch why {
-    case .person?: return "\(waited) while the person using tinySA Screen kept the tinySA to themselves."
-    case .recording?: return "\(waited) while the person using tinySA Screen recorded."
+    case .person?: return "\(waited) while the person using \(Edition.name) kept the tinySA to themselves."
+    case .recording?: return "\(waited) while the person using \(Edition.name) recorded."
     case .holder(let name)?: return "\(waited) while \(name) held the tinySA."
     case nil: return "\(waited) for other programs' changes to the tinySA."
     }
@@ -2627,7 +2627,7 @@ public final class Automation: @unchecked Sendable {
     // The seconds kept: the app's window keeps them (a debug check's host too); the command line on its own doesn't.
     guard isApp || session.recorder.keepRecent > 0 else {
       return .failure(
-        "tinySA Screen isn't open, and capture saves the seconds its window keeps. Open the app, or use record.",
+        "\(Edition.name) isn't open, and capture saves the seconds its window keeps. Open the app, or use record.",
         code: .unavailable)
     }
     let output: URL
@@ -2638,7 +2638,7 @@ public final class Automation: @unchecked Sendable {
     let recorder = session.recorder
     guard recorder.keepRecent > 0 else {
       return .failure(
-        "Instant replay memory is off, so there's nothing to capture. Turn it on in tinySA Screen's Settings › Recording.",
+        "Instant replay memory is off, so there's nothing to capture. Turn it on in \(Edition.name)'s Settings › Recording.",
         code: .unavailable)
     }
     if let seconds = request.seconds, seconds < 1 { return .failure("Capture at least 1 second.", code: .usage) }
@@ -3419,7 +3419,7 @@ public final class Automation: @unchecked Sendable {
     clock.locale = Locale(identifier: "en_US_POSIX")
     clock.dateFormat = "HH:mm:ss.SSS"
     let marked = marks.map { "at \(clock.string(from: Date(timeIntervalSince1970: $0.t))): \($0.text)" }
-    options.comment = ([source.isEmpty ? nil : source, "\(Self.iso(clip.start)) to \(Self.iso(clip.end))", "tinySA Screen \(version)"] + marked)
+    options.comment = ([source.isEmpty ? nil : source, "\(Self.iso(clip.start)) to \(Self.iso(clip.end))", "\(Edition.name) \(version)"] + marked)
       .compactMap { $0 }.joined(separator: " · ")
     // Written as it's made, an image at a time: an hours-long recording's GIF is never all in memory.
     let gif: GIFResult

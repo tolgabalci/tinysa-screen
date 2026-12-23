@@ -190,7 +190,7 @@ extension ControlRequest {
       let near = fields.first { $0.lowercased() == key.lowercased() } ?? fields.sorted().first { distance($0, key) <= 2 }
       return problem(
         key, "no request has this field" + (near.map { " (\($0)?)" } ?? "")
-          + ". Check the spelling, or update tinySA Screen.")
+          + ". Check the spelling, or update \(Edition.name).")
     }
     guard object["command"] is String else { return problem("command", "the request's name, as text, such as \"status\"") }
     do {
@@ -720,12 +720,12 @@ public struct VersionInfo: Codable, Equatable, Sendable {
     guard let cliBuild = cli.build, app.version.first?.isNumber == true else { return nil }
     guard let appBuild = app.build else {
       guard app.version != cli.version else { return nil }
-      return "tinySA Screen \(app.version) is open, but this command line is \(cli.version) (build \(cliBuild)). Quit "
-        + "and reopen tinySA Screen to use the same version."
+      return "\(Edition.name) \(app.version) is open, but this command line is \(cli.version) (build \(cliBuild)). Quit "
+        + "and reopen \(Edition.name) to use the same version."
     }
     guard appBuild != cliBuild || app.version != cli.version else { return nil }
-    return "tinySA Screen \(app.version) (build \(appBuild)) is open, but this command line is \(cli.version) (build "
-      + "\(cliBuild)). Quit and reopen tinySA Screen to use the same version."
+    return "\(Edition.name) \(app.version) (build \(appBuild)) is open, but this command line is \(cli.version) (build "
+      + "\(cliBuild)). Quit and reopen \(Edition.name) to use the same version."
   }
 }
 
@@ -959,9 +959,9 @@ public enum ControlClient {
     let reader = LineReader(fd: fd)
     guard let line = reader.next(timeout: timeout, quiet: quiet, cancelled: cancelled) else {
       if cancelled() { return .failure("Cancelled", code: .cancelled) }  // the connection closed: the app gives it up
-      if reader.closed { return .failure("tinySA Screen closed before answering.", code: .unanswered) }
+      if reader.closed { return .failure("\(Edition.name) closed before answering.", code: .unanswered) }
       return .failure(
-        "tinySA Screen didn't answer for \(Int(min(timeout, quiet ?? timeout))) seconds.",
+        "\(Edition.name) didn't answer for \(Int(min(timeout, quiet ?? timeout))) seconds.",
         code: .unanswered)
     }
     return try JSONDecoder().decode(ControlReply.self, from: Data(line.trimmingCharacters(in: .whitespaces).utf8))
@@ -1064,7 +1064,7 @@ public enum ControlClient {
       let first = try? JSONDecoder().decode(ControlReply.self, from: Data(line.trimmingCharacters(in: .whitespaces).utf8))
     else {
       close(fd)
-      return (.failure("tinySA Screen didn't answer the session request.", code: .unanswered), SessionConnection(fd: -1))
+      return (.failure("\(Edition.name) didn't answer the session request.", code: .unanswered), SessionConnection(fd: -1))
     }
     let connection = SessionConnection(fd: fd)
     if first.ok {

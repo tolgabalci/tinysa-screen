@@ -89,7 +89,7 @@ extension CommandLineTool {
         }
       }
     } catch {
-      return failed("Couldn't read tinySA Screen's answer. \(error.localizedDescription)", code: .unanswered)
+      return failed("Couldn't read \(Edition.name)'s answer. \(error.localizedDescription)", code: .unanswered)
     }
     let span = range.map { String(format: " from %.3f to %.3f MHz", Double($0.lowerBound) / 1e6, Double($0.upperBound) / 1e6) }
     guard let reply = found.get() else {
@@ -183,7 +183,7 @@ extension CommandLineTool {
         own = (session, automation, id)
       }
     } catch {
-      return failed("Couldn't read tinySA Screen's answer. \(error.localizedDescription)", code: .unanswered)
+      return failed("Couldn't read \(Edition.name)'s answer. \(error.localizedDescription)", code: .unanswered)
     }
     signal(SIGINT, SIG_IGN)
     let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
@@ -210,7 +210,7 @@ extension CommandLineTool {
     }
     interrupt.resume()
     if terminal {
-      let place = own == nil ? "through tinySA Screen's window" : "over USB with tinySA Screen's window closed"
+      let place = own == nil ? "through \(Edition.name)'s window" : "over USB with \(Edition.name)'s window closed"
       FileHandle.standardError.write(
         Data("The tinySA's console, \(place). Type a command, or help to list them. Press Control-D to end.\n".utf8))
     }
@@ -302,7 +302,7 @@ extension CommandLineTool {
     }
     var script = """
       #compdef tinysa-screen
-      # tinySA Screen's command line. In ~/.zshrc, after compinit: eval "$(tinysa-screen completions zsh)"
+      # \(Edition.name)'s command line. In ~/.zshrc, after compinit: eval "$(tinysa-screen completions zsh)"
       _tinysa_screen() {
         local -a commands
         commands=(

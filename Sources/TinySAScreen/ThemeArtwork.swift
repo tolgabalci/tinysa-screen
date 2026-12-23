@@ -124,10 +124,10 @@ final class ThemeArtwork: ObservableObject {
   static func tip(_ theme: AppTheme) -> String {
     switch theme {
     case .glass:
-      "Shows the window on the Mac's Liquid Glass, always dark. tinySA Screen restarts to change to it or from it."
-    case .dark: "Shows tinySA Screen's windows dark."
-    case .light: "Shows tinySA Screen's windows light."
-    case .auto: "Shows tinySA Screen's windows light or dark as the Mac is set in \(AppTheme.macSetting)."
+      "Shows the window on the Mac's Liquid Glass, always dark. \(Edition.name) restarts to change to it or from it."
+    case .dark: "Shows \(Edition.name)'s windows dark."
+    case .light: "Shows \(Edition.name)'s windows light."
+    case .auto: "Shows \(Edition.name)'s windows light or dark as the Mac is set in \(AppTheme.macSetting)."
     }
   }
 

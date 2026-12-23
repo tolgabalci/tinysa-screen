@@ -89,7 +89,7 @@ final class MaxDecayButtonTests: XCTestCase {
   func testTheTooltipNamesTheTraceAndTheRule() {
     let two = DecayButton(trace: AnalyzerTraces.decayTrace(keeping: nil), state: nil).tip
     XCTAssertTrue(two.hasPrefix("⌘D\nShows or hides the tinySA's Max Decay trace, Trace 2 in green. "), two)
-    XCTAssertTrue(two.contains("While peaks are held for under a minute, tinySA Screen hides it"), two)
+    XCTAssertTrue(two.contains("While peaks are held for under a minute, \(Edition.name) hides it"), two)
     XCTAssertTrue(
       two.contains(
         "A choice made here stays until the Peaks choice changes or, while peaks are kept, Peak hold time crosses 1 "

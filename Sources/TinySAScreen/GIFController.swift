@@ -211,7 +211,7 @@ final class GIFController {
     return [
       source.isEmpty ? nil : source,
       "\(format.string(from: clip.start)) to \(format.string(from: clip.end))",
-      "tinySA Screen" + (version.map { " \($0)" } ?? ""),
+      Edition.name + (version.map { " \($0)" } ?? ""),
     ].compactMap { $0 }.joined(separator: " · ")
   }
 

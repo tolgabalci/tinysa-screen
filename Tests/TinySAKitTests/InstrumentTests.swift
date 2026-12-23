@@ -96,13 +96,13 @@ final class InstrumentTests: XCTestCase {
   func testThePortsUsersAreNamedForTheirPrograms() throws {
     let send = ["/usr/local/bin/tinysa-screen", "send", "--stdin", "--name", "survey.py", "--hold"]
     XCTAssertEqual(
-      PortUsers.commandLine(arguments: send, parent: "python3"), "survey.py via tinySA Screen's command line")
+      PortUsers.commandLine(arguments: send, parent: "python3"), "survey.py via \(Edition.name)'s command line")
     XCTAssertEqual(
       PortUsers.commandLine(arguments: ["tinysa-screen", "peaks", "-s", "10"], parent: "bench.sh"),
-      "bench.sh via tinySA Screen's command line")
+      "bench.sh via \(Edition.name)'s command line")
     XCTAssertEqual(
       PortUsers.commandLine(arguments: ["tinysa-screen", "console", "--hold"], parent: "zsh"),
-      "console via tinySA Screen's command line")
+      "console via \(Edition.name)'s command line")
     XCTAssertNil(PortUsers.commandLine(arguments: ["tinysa-screen"], parent: "launchd"), "the app")
     XCTAssertNil(PortUsers.commandLine(arguments: ["tinysa-screen", "-psn_0_12345"], parent: "launchd"), "the app")
     XCTAssertNil(PortUsers.commandLine(arguments: ["tinysa-screen", "trace"], parent: nil), "no name to give")

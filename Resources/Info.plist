@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>tinySA Screen</string>
+  <string>@NAME@</string>
   <key>CFBundleDisplayName</key>
-  <string>tinySA Screen</string>
+  <string>@NAME@</string>
   <key>CFBundleIdentifier</key>
-  <string>io.github.tolgabalci.tinysa-screen</string>
+  <string>@IDENTIFIER@</string>
   <key>CFBundleExecutable</key>
   <string>tinysa-screen</string>
   <key>CFBundleIconFile</key>

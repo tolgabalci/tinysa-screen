@@ -69,7 +69,7 @@ final class MCPServer: @unchecked Sendable {
   /// Opens the app's window without the focus when it's closed (another one in tests).
   var openWindow: () -> Result<Bool, WindowFailure> = CommandLineTool.openWindow
   /// What a result's notes say once a call opened tinySA Screen again after the person quit it.
-  static let openedAgain = "tinySA Screen was quit, and this call opened it again."
+  static let openedAgain = "\(Edition.name) was quit, and this call opened it again."
   /// The latest a `record` running now may end (its seconds, then its GIF made): let finish if the client goes.
   private var recordingUntil = Date.distantPast
   private var notes: [String] = []
@@ -176,7 +176,7 @@ final class MCPServer: @unchecked Sendable {
     if !JSONSerialization.isValidJSONObject(message) {
       Self.log.error("A message couldn't be written as JSON: \(String(describing: message["id"] ?? message["method"] ?? ""), privacy: .public)")
       guard let id = message["id"] else { return }
-      message = ["jsonrpc": "2.0", "id": id, "error": ["code": -32603, "message": "Couldn't write tinySA Screen's reply as JSON."]]
+      message = ["jsonrpc": "2.0", "id": id, "error": ["code": -32603, "message": "Couldn't write \(Edition.name)'s reply as JSON."]]
     }
     guard let data = try? JSONSerialization.data(withJSONObject: message, options: [.withoutEscapingSlashes]) else { return }
     output.lock()
@@ -220,7 +220,7 @@ final class MCPServer: @unchecked Sendable {
         [
           "protocolVersion": agreed,
           "capabilities": ["tools": ["listChanged": false], "resources": ["listChanged": false], "logging": [:]],
-          "serverInfo": ["name": "tinysa-screen", "title": "tinySA Screen", "version": CommandLineTool.version],
+          "serverInfo": ["name": "tinysa-screen", "title": Edition.name, "version": CommandLineTool.version],
           "instructions": Self.instructions(limits),
         ])
     case "notifications/initialized", "notifications/roots/list_changed": break
@@ -254,7 +254,7 @@ final class MCPServer: @unchecked Sendable {
         [
           "resources": [
             ["uri": "tinysa://screen", "name": "screen", "title": "Current tinySA screen", "mimeType": "image/png"],
-            ["uri": "tinysa://status", "name": "status", "title": "tinySA Screen status", "mimeType": "application/json"],
+            ["uri": "tinysa://status", "name": "status", "title": "\(Edition.name) status", "mimeType": "application/json"],
           ]
         ])
     case "resources/read":
@@ -292,7 +292,7 @@ final class MCPServer: @unchecked Sendable {
 
   static func instructions(_ limits: Limits) -> String {
     var text =
-      "tinySA Screen shows a tinySA spectrum analyzer's screen on the Mac and lets programs use the analyzer through "
+      "\(Edition.name) shows a tinySA spectrum analyzer's screen on the Mac and lets programs use the analyzer through "
       + "it. The person at its window comes first. They can keep the analyzer to themselves, and then your changes "
       + "wait or fail with held. They can also ask for it back, and then this server lets go of your hold, at once "
       + "between calls or as the running call ends. Read the screen with screenshot and peaks, the span with "
@@ -300,7 +300,7 @@ final class MCPServer: @unchecked Sendable {
       + "record_start and record_stop. capture_last saves the seconds the app kept. Each failure has a code: busy, "
       + "held, keypad and timeout mean try again later, and usage means the arguments are wrong. Peaks have times. "
       + "read_sweeps gives each sweep's own peaks, and peaks holds them over its own seconds only. A recording starts "
-      + "with the peaks tinySA Screen's window holds, so it can list peaks from before it began. Each peak's first "
+      + "with the peaks \(Edition.name)'s window holds, so it can list peaks from before it began. Each peak's first "
       + "and at say when it came, and clear_peaks just before a recording starts it with none. In any picture, the "
       + "analyzer's own green trace, Trace 2 in Max Decay, can show signals from before the call, so green spikes "
       + "without labels aren't missed peaks. GIFs and pictures are dark, as the analyzer's screen is, and theme: light "
@@ -386,7 +386,7 @@ final class MCPServer: @unchecked Sendable {
     string(
       "The \(what)'s theme. light has dark words and traces on a light grey background: use it when the person asks for a "
         + "light or white \(what), or one for a white page. dark, the default, has the analyzer's own colours on black. "
-        + "window matches the GIFs the person makes in tinySA Screen (Settings › GIFs › Theme). It never changes the "
+        + "window matches the GIFs the person makes in \(Edition.name) (Settings › GIFs › Theme). It never changes the "
         + "window's own theme. The result's theme says which it has.",
       of: ControlRequest.ThemeChoice.allCases.map(\.rawValue))
   }
@@ -457,13 +457,13 @@ final class MCPServer: @unchecked Sendable {
     var list = [
       Tool(
         name: "status", title: "Status",
-        description: "What tinySA Screen sees: whether its window is open, the analyzer's model and firmware, the last "
+        description: "What \(Edition.name) sees: whether its window is open, the analyzer's model and firmware, the last "
           + "known span, who holds the analyzer, programs waiting, and whether the person is keeping the analyzer or "
           + "recording.",
         readOnly: true, idempotent: true),
       Tool(
         name: "screenshot", title: "Screenshot",
-        description: "The analyzer's screen now, as a PNG image with tinySA Screen's held peaks labelled unless peaks is "
+        description: "The analyzer's screen now, as a PNG image with \(Edition.name)'s held peaks labelled unless peaks is "
           + "false. They're a running recording's, else the window's while its peak hold is on, so they can be older "
           + "than the call, else the screen's own peaks now. For peaks held over seconds of your own, use peaks with "
           + "image. The analyzer's own green trace, Trace 2 in Max Decay, can also show older signals. "
@@ -508,7 +508,7 @@ final class MCPServer: @unchecked Sendable {
       Tool(
         name: "record", title: "Record a GIF",
         description: "Records the analyzer's screen as a GIF in the server's folder. Returns the file, a still of the "
-          + "last frame and every peak it held, and reports progress while recording. While tinySA Screen's window "
+          + "last frame and every peak it held, and reports progress while recording. While \(Edition.name)'s window "
           + "holds peaks, the recording starts with them, so its list can have peaks from before it began. Each "
           + "peak's first and at say when it came. Call clear_peaks just before to start with none"
           + (limits.readOnly
@@ -520,7 +520,7 @@ final class MCPServer: @unchecked Sendable {
       Tool(
         name: "record_start", title: "Start recording",
         description: "Starts recording a GIF until record_stop. Returns its id and file. Like record, it starts with "
-          + "the peaks tinySA Screen's window holds, unless clear_peaks comes just before"
+          + "the peaks \(Edition.name)'s window holds, unless clear_peaks comes just before"
           + (limits.readOnly ? ". " : " or clean_start is true. ")
           + "It may apply Settings › Recommended Setup first, unless reset is false.",
         properties: Self.gifOptions.merging(
@@ -536,7 +536,7 @@ final class MCPServer: @unchecked Sendable {
         ], required: ["id"]),
       Tool(
         name: "capture_last", title: "Save the last seconds",
-        description: "Saves the seconds tinySA Screen's window kept as a GIF, all of them or the last ones asked for, "
+        description: "Saves the seconds \(Edition.name)'s window kept as a GIF, all of them or the last ones asked for, "
           + "with a still and the peak list.",
         properties: [
           "seconds": Self.number(
@@ -551,7 +551,7 @@ final class MCPServer: @unchecked Sendable {
         properties: ["id": Self.string("Clears only this recording's peaks.")]),
       Tool(
         name: "set_purpose", title: "Set the purpose",
-        description: "Says what this session is doing. tinySA Screen's window shows it, and a GIF's caption can too.",
+        description: "Says what this session is doing. \(Edition.name)'s window shows it, and a GIF's caption can too.",
         properties: ["text": Self.string("A few words, such as \"step 2 of 5: 915 MHz\".")], required: ["text"]),
       Tool(
         name: "read_sweeps", title: "Read sweeps",
@@ -792,7 +792,7 @@ final class MCPServer: @unchecked Sendable {
       guard reply.ok else { return failed(reply) }  // open, but it didn't answer
       var text = CommandLineTool.describe(reply, command: "status")
       if reply.app != true {  // this server never takes the analyzer itself: it opens the app
-        text = "tinySA Screen isn't open. Tools that need the analyzer open it without taking the focus.\n"
+        text = "\(Edition.name) isn't open. Tools that need the analyzer open it without taking the focus.\n"
           + text.split(separator: "\n").dropFirst().joined(separator: "\n")
       }
       return result(reply, text: text)
@@ -1183,9 +1183,9 @@ final class MCPServer: @unchecked Sendable {
       if request.wait == nil { request.wait = Self.patience }  // the person keeping it: held after that, not a hang
       do {
         return try ControlClient.send(request, timeout: CommandLineTool.answerTime(request), cancelled: cancelled)
-          ?? .failure("tinySA Screen closed before answering.", code: .unanswered)
+          ?? .failure("\(Edition.name) closed before answering.", code: .unanswered)
       } catch {
-        return .failure("Couldn't read tinySA Screen's answer. \(error.localizedDescription)", code: .unanswered)
+        return .failure("Couldn't read \(Edition.name)'s answer. \(error.localizedDescription)", code: .unanswered)
       }
     }
   }
@@ -1217,7 +1217,7 @@ final class MCPServer: @unchecked Sendable {
       guard
         let (first, connection) = try ControlClient.openSession(
           opening, timeout: 30, event: { [weak self] event in self?.heard(event) })
-      else { return .failure(.failure("tinySA Screen isn't open.", code: .unavailable)) }
+      else { return .failure(.failure("\(Edition.name) isn't open.", code: .unavailable)) }
       guard first.ok, let id = first.session else { return .failure(first) }
       lock.locked {
         sessionID = id
@@ -1232,10 +1232,10 @@ final class MCPServer: @unchecked Sendable {
         lock.locked { notes.append(warning) }
         say(warning, level: "warning")
       }
-      say("Opened the tinySA Screen session for \(name) \(first.app == true ? "through its window" : "without the app").")
+      say("Opened the \(Edition.name) session for \(name) \(first.app == true ? "through its window" : "without the app").")
       return .success(id)
     } catch {
-      return .failure(.failure("Couldn't read tinySA Screen's answer. \(error.localizedDescription)", code: .unanswered))
+      return .failure(.failure("Couldn't read \(Edition.name)'s answer. \(error.localizedDescription)", code: .unanswered))
     }
   }
 

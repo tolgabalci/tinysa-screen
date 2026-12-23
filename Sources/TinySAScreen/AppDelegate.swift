@@ -1001,7 +1001,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       ? "\(first.name) is using the tinySA" + (first.purpose.map { " (\($0))" } ?? "")
       : "\(names.dropLast().joined(separator: ", ")) and \(names.last!) are using the tinySA"
     alert.informativeText =
-      "Quitting tinySA Screen ends \(names.count == 1 ? "its session" : "their sessions"). Recordings are saved and "
+      "Quitting \(Edition.name) ends \(names.count == 1 ? "its session" : "their sessions"). Recordings are saved and "
       + "closing commands run. Anything else \(names.count == 1 ? "it's" : "they're") doing stops. Quit anyway?"
     alert.addButton(withTitle: "Quit")
     alert.addButton(withTitle: "Cancel")
@@ -1142,7 +1142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     guard LookChoice.restartChangesLook else { return }
     let alert = NSAlert()
     alert.messageText =
-      "Liquid Glass turns \(Preferences.liquidGlass ? "on" : "off") when tinySA Screen restarts"
+      "Liquid Glass turns \(Preferences.liquidGlass ? "on" : "off") when \(Edition.name) restarts"
     alert.informativeText = Self.restartNote(recording: gifs.isRecording)
     alert.addButton(withTitle: "Restart")
     alert.addButton(withTitle: "Later")
@@ -2001,22 +2001,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         var reply = ControlReply(ok: true)
         reply.closed = false
         if !Self.openedInBackground {
-          reply.note = "tinySA Screen's window stays open because the person opened it."
+          reply.note = "\(Edition.name)'s window stays open because the person opened it."
           return reply
         }
         if self.personTurnedToWindow {
-          reply.note = "tinySA Screen's window stays open because the person is using it."
+          reply.note = "\(Edition.name)'s window stays open because the person is using it."
           return reply
         }
         if self.gifs.isBusy {
           return .failure(
-            "tinySA Screen's window stays open. Closing it would cut short a recording or a GIF open in the editor.",
+            "\(Edition.name)'s window stays open. Closing it would cut short a recording or a GIF open in the editor.",
             code: .busy)
         }
         let others = self.automation.sessions.all.map(\.name) + self.automation.recordingsNow
         if !others.isEmpty {
           return .failure(
-            "tinySA Screen's window stays open. Still using it: \(others.joined(separator: ", ")).", code: .busy)
+            "\(Edition.name)'s window stays open. Still using it: \(others.joined(separator: ", ")).", code: .busy)
         }
         reply.closed = true
         self.quitAgreed = true  // the program asked: nothing to ask the person
@@ -2041,7 +2041,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       control = server
     } catch {
       // Another copy of the app answers already, or the socket can't be made: the window works without it.
-      FileHandle.standardError.write(Data("tinySA Screen: no control socket (\(error))\n".utf8))
+      FileHandle.standardError.write(Data("\(Edition.name): no control socket (\(error))\n".utf8))
     }
   }
 
@@ -4193,7 +4193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var ownMarkersUnavailable: String {
     if let feeder = status.feeder {
       if !status.lends {
-        return "\(feeder) is using the tinySA and doesn't lend it, so tinySA Screen can't change its markers."
+        return "\(feeder) is using the tinySA and doesn't lend it, so \(Edition.name) can't change its markers."
       }
       return status.note.map { "\(feeder) can't lend the tinySA right now. \($0)" }
         ?? "The tinySA's markers need a tinySA Ultra."

@@ -1,4 +1,5 @@
 import AppKit
+import TinySAKit
 
 /// A keyboard shortcut, kept in one place for the menu bar (where it works from the keyboard), the window's own menus
 /// (which show it at the right, as the menu bar does) and the tooltips of the buttons it stands for, which start with it.
@@ -212,7 +213,7 @@ extension Shortcut {
       title: "Window",
       entries: [
         Entry("Settings…", .settings), Entry("Enter Full Screen", .fullScreen), Entry("Minimize", .minimize), Entry("Close", .close),
-        Entry("Hide tinySA Screen", .hide), Entry("Hide Others", .hideOthers), Entry("Quit tinySA Screen", .quit),
+        Entry("Hide \(Edition.name)", .hide), Entry("Hide Others", .hideOthers), Entry("Quit \(Edition.name)", .quit),
       ]),
     Group(
       title: "Text Fields",

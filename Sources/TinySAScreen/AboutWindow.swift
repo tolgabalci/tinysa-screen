@@ -146,7 +146,7 @@ struct AboutBox: View {
           .frame(width: Self.iconSize, height: Self.iconSize)
           .accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 2) {
-          Text("tinySA Screen")
+          Text(Edition.name)
             .font(.system(size: 22, weight: .semibold))
             .foregroundStyle(.white)
           Text(TitleBar.tagline)
@@ -333,7 +333,7 @@ final class AboutWindow: NSObject, NSWindowDelegate {
       contentRect: NSRect(origin: .zero, size: content.fittingSize), styleMask: [.titled, .closable],
       backing: .buffered, defer: false)
     window.contentView = content
-    window.title = "About tinySA Screen"  // for the Window menu and VoiceOver: the bar shows none
+    window.title = "About \(Edition.name)"  // for the Window menu and VoiceOver: the bar shows none
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
     window.backgroundColor = Look.window

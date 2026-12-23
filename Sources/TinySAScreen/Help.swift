@@ -297,7 +297,7 @@ enum Help {
       options: [], examples: ["autoload -Uz compinit && compinit", "eval \"$(tinysa-screen completions zsh)\""]),
     Command(
       name: "status", synopsis: "status [--json]",
-      summary: "what tinySA Screen sees, and who has the analyzer",
+      summary: "what \(Edition.name) sees, and who has the analyzer",
       about:
         "Shows whether the app is open and what it shows, the kept seconds, the tinySAs on USB, and a feeding or "
         + "borrowing program. With --json, also the analyzer, its last known span, the programs using it or waiting, "
@@ -351,7 +351,7 @@ enum Help {
     let width = commands.map(\.name.count).max() ?? 12
     let lines = commands.map { "  \($0.name.padding(toLength: width + 2, withPad: " ", startingAt: 0))\($0.summary)" }
     return """
-      tinySA Screen shows a tinySA spectrum analyzer's screen live on the Mac.
+      \(Edition.name) shows a tinySA spectrum analyzer's screen live on the Mac.
 
       Usage: tinysa-screen COMMAND [options]      (tinysa-screen alone opens the app)
 
@@ -387,7 +387,7 @@ enum Help {
   }
 
   static let json = """
-    Sessions let a program work through tinySA Screen, with the window open or closed (docs/SESSIONS.md).
+    Sessions let a program work through \(Edition.name), with the window open or closed (docs/SESSIONS.md).
 
       tinysa-screen send --stdin [--name NAME] [--purpose TEXT] [--hold] [--wait S] [--show [--close-after]]
 

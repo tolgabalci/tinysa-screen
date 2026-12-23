@@ -268,7 +268,7 @@
         try? NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:])?.write(to: url)
         print("Pictured \(name): \(Int(window.frame.width)) × \(Int(window.frame.height)) points")
       }
-      func settingsWindow() -> NSWindow? { NSApp.windows.first { $0.title == "tinySA Screen Settings" } }
+      func settingsWindow() -> NSWindow? { NSApp.windows.first { $0.title == "\(Edition.name) Settings" } }
       // Settings scrolled `down` points from its top (its form scrolls).
       func scrollSettings(_ down: CGFloat) {
         func scroller(in view: NSView) -> NSScrollView? {

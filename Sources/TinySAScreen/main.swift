@@ -44,17 +44,17 @@ func makeMenuBar() -> NSMenu {
   }
 
   _ = menu(
-    "tinySA Screen",
+    Edition.name,
     [
-      item("About tinySA Screen", #selector(AppDelegate.showAbout(_:))),
+      item("About \(Edition.name)", #selector(AppDelegate.showAbout(_:))),
       .separator(),
       item("Settings…", #selector(AppDelegate.showSettings(_:)), .settings),
       .separator(),
-      item("Hide tinySA Screen", #selector(NSApplication.hide(_:)), .hide),
+      item("Hide \(Edition.name)", #selector(NSApplication.hide(_:)), .hide),
       item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), .hideOthers),
       item("Show All", #selector(NSApplication.unhideAllApplications(_:))),
       .separator(),
-      item("Quit tinySA Screen", #selector(NSApplication.terminate(_:)), .quit),
+      item("Quit \(Edition.name)", #selector(NSApplication.terminate(_:)), .quit),
     ])
   _ = menu(
     "File",
@@ -148,7 +148,7 @@ func makeMenuBar() -> NSMenu {
     [
       item("Keyboard Shortcuts", #selector(AppDelegate.showKeyboardShortcuts(_:))),
       .separator(),
-      item("tinySA Screen on GitHub", #selector(AppDelegate.openRepository(_:))),
+      item("\(Edition.name) on GitHub", #selector(AppDelegate.openRepository(_:))),
       item("Working with Other Programs", #selector(AppDelegate.openIntegrationGuide(_:))),
     ])
   NSApp.windowsMenu = window

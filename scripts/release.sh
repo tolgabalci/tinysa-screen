@@ -24,7 +24,9 @@ cd "$(dirname "$0")/.."
 VERSION=$(cat VERSION)
 TAG="v$VERSION"
 ZIP="build/tinySA-Screen-$VERSION.zip"
-APP="build/tinySA Screen.app"
+source scripts/edition.sh
+NAME=$(edition download name)
+APP="build/$NAME.app"
 CONFIG="$HOME/.config/tinysa-screen/notary.env"
 [[ -f "$CONFIG" ]] && source "$CONFIG"
 
@@ -79,7 +81,7 @@ if gh release view "$TAG" >/dev/null 2>&1; then
   gh release upload "$TAG" "$ZIP" --clobber
 else
   awk -v v="## $VERSION" 'index($0, v) == 1 {on=1; next} /^## / {on=0} on' CHANGELOG.md > build/notes.md
-  gh release create "$TAG" "$ZIP" --draft --title "tinySA Screen $VERSION" --notes-file build/notes.md
+  gh release create "$TAG" "$ZIP" --draft --title "$NAME $VERSION" --notes-file build/notes.md
 fi
 # Only now, with the notarized zip in it, is the release published (a release published already stays so).
 echo "Publishing the release"

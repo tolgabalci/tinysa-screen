@@ -65,7 +65,7 @@ enum CommandLineTool {
       return 0
     }
     if command == "--version", !json {
-      print("tinySA Screen \(version)")
+      print("\(Edition.name) \(version)")
       return 0
     }
     if command == "--version" { command = "version" }
@@ -457,7 +457,7 @@ enum CommandLineTool {
       reply.notes = (reply.notes ?? []) + ["Only the peaks \(only)."]
       if labelsMore {
         reply.notes = (reply.notes ?? [])
-          + ["The picture labels other peaks too, because the open tinySA Screen is an older copy. Quit and reopen it."]
+          + ["The picture labels other peaks too, because the open \(Edition.name) is an older copy. Quit and reopen it."]
       }
       filtered = only
     }
@@ -583,7 +583,7 @@ enum CommandLineTool {
     let id: String
     do {
       guard let (first, connection) = try ControlClient.openSession(opening, timeout: wait, event: said) else {
-        return fail("tinySA Screen isn't open and couldn't be opened.")
+        return fail("\(Edition.name) isn't open and couldn't be opened.")
       }
       warnIfOtherCopy(first)
       guard first.ok, let session = first.session else {
@@ -595,7 +595,7 @@ enum CommandLineTool {
       id = session
       setenv("TINYSA_SCREEN_SESSION", session, 1)
     } catch {
-      return fail("Couldn't read tinySA Screen's answer. \(error.localizedDescription)")
+      return fail("Couldn't read \(Edition.name)'s answer. \(error.localizedDescription)")
     }
     // The command, its input and output this process's, in this process's group: Control-C at the terminal reaches it
     // (and it may read the terminal), the session ending with it. SIGTERM and SIGHUP sent to this process are passed
@@ -644,7 +644,7 @@ enum CommandLineTool {
     let last = waitForClosing(closed, link)
     link.end()
     if last == nil {
-      FileHandle.standardError.write(Data("tinysa-screen: tinySA Screen closed during the session.\n".utf8))
+      FileHandle.standardError.write(Data("tinysa-screen: \(Edition.name) closed during the session.\n".utf8))
     }
     return status
   }
@@ -669,8 +669,8 @@ enum CommandLineTool {
   /// What a session's event says to the person running the script, on the standard error (nil: nothing to say).
   static func wrapperNote(_ line: ControlReply) -> String? {
     switch line.event {
-    case "hold.wanted": return "the person using tinySA Screen wants the tinySA back"
-    case "hold.ended": return "the person using tinySA Screen ended the hold, so the script's changes now wait"
+    case "hold.wanted": return "the person using \(Edition.name) wants the tinySA back"
+    case "hold.ended": return "the person using \(Edition.name) ended the hold, so the script's changes now wait"
     case "analyzer.gone": return "the tinySA is unavailable" + (line.reason.map { " (\($0))" } ?? "")
     case "analyzer.back": return "the tinySA is available again"
     case "session.closed" where line.reason != "ended":
@@ -718,7 +718,7 @@ enum CommandLineTool {
         sessionID = automation.openLocalSession(name: name, pid: getpid(), purpose: nil, hold: false)
       }
     } catch {
-      let failure = ControlReply.failure("Couldn't read tinySA Screen's answer. \(error.localizedDescription)", code: .unanswered)
+      let failure = ControlReply.failure("Couldn't read \(Edition.name)'s answer. \(error.localizedDescription)", code: .unanswered)
       json ? print(failure.line()) : complain(failure)
       return 1
     }
@@ -734,7 +734,7 @@ enum CommandLineTool {
           stoppable: request, cancelled: { signals.saveNow.isSet }, stopped: { stoppable && stop.stopped })
       }
       return (try? ControlClient.send(request, timeout: answerTime(request), stopper: stoppable ? stop : nil))
-        ?? .failure("tinySA Screen closed before answering.", code: .unanswered)
+        ?? .failure("\(Edition.name) closed before answering.", code: .unanswered)
     }
     func end() {
       guard !joined else { return }
@@ -958,7 +958,7 @@ enum CommandLineTool {
           link.waitUntilEnded()
           guard !ending.isSet else { return }
           if let last = closed.get() { exit(last.reason == "ended" ? 0 : 1) }
-          out.line(closing("app-gone", note: "tinySA Screen closed during the session."))
+          out.line(closing("app-gone", note: "\(Edition.name) closed during the session."))
           exit(1)
         }.start()
       } else {
@@ -1006,7 +1006,7 @@ enum CommandLineTool {
         watcher.start()
       }
     } catch {
-      out.first(.failure("Couldn't read tinySA Screen's answer. \(error.localizedDescription)", code: .unanswered))
+      out.first(.failure("Couldn't read \(Edition.name)'s answer. \(error.localizedDescription)", code: .unanswered))
       return 1
     }
 
@@ -1059,7 +1059,7 @@ enum CommandLineTool {
       out.line(
         reply.ok
           ? closing("ended", ref: finished.ref, files: reply.files, onEnd: reply.onEnd)
-          : closing("app-gone", ref: finished.ref, note: reply.error ?? "tinySA Screen closed during the session."))
+          : closing("app-gone", ref: finished.ref, note: reply.error ?? "\(Edition.name) closed during the session."))
       return reply.ok ? 0 : 1
     }
     // The program's lines go to the app as they come, those already waiting together in one write: the session's
@@ -1077,7 +1077,7 @@ enum CommandLineTool {
     while closed.get() == nil, !link.hasEnded { Thread.sleep(forTimeInterval: 0.05) }
     guard let last = closed.get() else {
       waitIfInterrupted(interrupted)
-      out.line(closing("app-gone", note: "tinySA Screen closed during the session."))
+      out.line(closing("app-gone", note: "\(Edition.name) closed during the session."))
       return 1
     }
     link.end()
@@ -1092,9 +1092,9 @@ enum CommandLineTool {
   static func askAlone(_ request: ControlRequest) -> ControlReply {
     do {
       return try ControlClient.send(request, timeout: answerTime(request))
-        ?? .failure("tinySA Screen closed during the session.", code: .unanswered)
+        ?? .failure("\(Edition.name) closed during the session.", code: .unanswered)
     } catch {
-      return .failure("Couldn't read tinySA Screen's answer. \(error.localizedDescription)", code: .unanswered)
+      return .failure("Couldn't read \(Edition.name)'s answer. \(error.localizedDescription)", code: .unanswered)
     }
   }
 
@@ -1183,7 +1183,7 @@ enum CommandLineTool {
         return followStatus(failure: failed.get())
       }
     } catch {
-      say(.failure("Couldn't read tinySA Screen's answer. \(error.localizedDescription)", code: .unanswered))
+      say(.failure("Couldn't read \(Edition.name)'s answer. \(error.localizedDescription)", code: .unanswered))
       return 1
     }
     let session = Session()
@@ -1275,7 +1275,7 @@ enum CommandLineTool {
         return traceStatus(failure: failed.get(), ended: ended.get())
       }
     } catch {
-      say(.failure("Couldn't read tinySA Screen's answer. \(error.localizedDescription)", code: .unanswered))
+      say(.failure("Couldn't read \(Edition.name)'s answer. \(error.localizedDescription)", code: .unanswered))
       return 1
     }
     let session = Session()
@@ -1332,7 +1332,7 @@ enum CommandLineTool {
     #if DEBUG
       // A check's own home: no app opened for it (a check puts no window on the screen, and takes no analyzer).
       if ProcessInfo.processInfo.environment["TINYSA_SCREEN_HOME"] != nil {
-        return .failure(WindowFailure(message: "No tinySA Screen answers in this check's home (TINYSA_SCREEN_HOME), and none is opened for a check"))
+        return .failure(WindowFailure(message: "No \(Edition.name) answers in this check's home (TINYSA_SCREEN_HOME), and none is opened for a check"))
       }
     #endif
     let launcher = Process()
@@ -1356,7 +1356,7 @@ enum CommandLineTool {
     do {
       try launcher.run()
     } catch {
-      return .failure(WindowFailure(message: "Couldn't open tinySA Screen's window. \(error.localizedDescription)"))
+      return .failure(WindowFailure(message: "Couldn't open \(Edition.name)'s window. \(error.localizedDescription)"))
     }
     // Waited for as long as the app is running, however long a busy Mac (or the first start after an update) takes
     // to open it: up to 1.7, 20 s, and the caller failed while the app went on opening. Said once it takes a while.
@@ -1372,11 +1372,11 @@ enum CommandLineTool {
       seenRunning = seenRunning || running
       // Gone once it ran, or never seen running in half a minute (`open` hands it to macOS, which may take a moment).
       if !running, seenRunning || Date().timeIntervalSince(started) > 30 {
-        return .failure(WindowFailure(message: "tinySA Screen quit as its window was opening."))
+        return .failure(WindowFailure(message: "\(Edition.name) quit as its window was opening."))
       }
       if !said, Date().timeIntervalSince(started) > 10 {
         said = true
-        FileHandle.standardError.write(Data("tinysa-screen: tinySA Screen is still opening.\n".utf8))
+        FileHandle.standardError.write(Data("tinysa-screen: \(Edition.name) is still opening.\n".utf8))
       }
       Thread.sleep(forTimeInterval: 0.25)
     }
@@ -1425,7 +1425,7 @@ enum CommandLineTool {
         }
       }
     } catch {
-      return .failure("Couldn't read tinySA Screen's answer. \(error.localizedDescription)", code: .unanswered)
+      return .failure("Couldn't read \(Edition.name)'s answer. \(error.localizedDescription)", code: .unanswered)
     }
     let session = Session()
     // Commands and screenshots need no live screen here (no window): straight to the console, a capture when asked.
@@ -1434,12 +1434,12 @@ enum CommandLineTool {
     Preferences.configure(automation)
     if request.command == "close" {
       var reply = ControlReply(ok: true)
-      reply.note = "tinySA Screen's window isn't open."
+      reply.note = "\(Edition.name)'s window isn't open."
       return reply
     }
     if ["record-start", "record-stop", "clear-peaks"].contains(request.command) {
       return .failure(
-        "\(request.command) needs tinySA Screen open, or a session, because the recording continues after the command "
+        "\(request.command) needs \(Edition.name) open, or a session, because the recording continues after the command "
           + "ends. Use --show to open it, or send --stdin for a session.", code: .usage)
     }
     guard ["record", "screenshot", "sweep", "peaks", "send", "escape"].contains(request.command) else {
@@ -1545,9 +1545,9 @@ enum CommandLineTool {
       lines.append(reply.note ?? "Marked.")
     case "close":
       lines.append(
-        reply.note ?? (reply.closed == true ? "Closed tinySA Screen's window." : "tinySA Screen's window stays open."))
+        reply.note ?? (reply.closed == true ? "Closed \(Edition.name)'s window." : "\(Edition.name)'s window stays open."))
     case "version":
-      lines.append("tinySA Screen \(reply.version ?? version)" + (reply.build.map { " (build \($0))" } ?? ""))
+      lines.append("\(Edition.name) \(reply.version ?? version)" + (reply.build.map { " (build \($0))" } ?? ""))
       lines.append("Features: " + (reply.features ?? []).joined(separator: ", "))
     default:
       let size = ByteCountFormatter.string(fromByteCount: Int64(reply.bytes ?? 0), countStyle: .file)
@@ -1620,10 +1620,10 @@ enum CommandLineTool {
     if reply.app == true {
       if reply.picture == true {
         lines.append(
-          "tinySA Screen \(reply.version ?? "")\(reply.build.map { " (build \($0))" } ?? "") is open, showing \(reply.source ?? "a picture")"
+          "\(Edition.name) \(reply.version ?? "")\(reply.build.map { " (build \($0))" } ?? "") is open, showing \(reply.source ?? "a picture")"
             + (reply.usb == true ? ", live over USB." : "."))
       } else {
-        lines.append("tinySA Screen \(reply.version ?? "")\(reply.build.map { " (build \($0))" } ?? "") is open, with no picture. \(reply.note ?? "")")
+        lines.append("\(Edition.name) \(reply.version ?? "")\(reply.build.map { " (build \($0))" } ?? "") is open, with no picture. \(reply.note ?? "")")
       }
       if let kept = reply.keptSeconds, kept > 0 {
         lines.append(
@@ -1662,7 +1662,7 @@ enum CommandLineTool {
             : "\(editing) stopped recordings are open in editors and aren't saved yet.")
       }
     } else {
-      lines.append("tinySA Screen isn't open, so record and screenshot use the tinySA directly.")
+      lines.append("\(Edition.name) isn't open, so record and screenshot use the tinySA directly.")
     }
     let devices = reply.devices ?? []
     lines.append(devices.isEmpty ? "No tinySA on USB." : "On USB: " + devices.joined(separator: ", ") + ".")

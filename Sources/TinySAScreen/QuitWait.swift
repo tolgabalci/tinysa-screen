@@ -1,4 +1,5 @@
 import AppKit
+import TinySAKit
 
 /// A quit that waits for recordings to be saved: however long that takes on a busy Mac or for a long recording, the
 /// app stays until they are, and says so on its window with Quit Now, for the person who chooses to lose what isn't
@@ -19,7 +20,7 @@ final class QuitWait: NSObject {
       }
     return (
       "Saving before quitting",
-      "tinySA Screen quits as soon as \(what). Quit Now loses what isn't saved yet."
+      "\(Edition.name) quits as soon as \(what). Quit Now loses what isn't saved yet."
     )
   }
 

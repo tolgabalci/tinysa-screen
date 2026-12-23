@@ -64,7 +64,7 @@ public enum AnalyzerSetup {
       case .analyzer: return "Spectrum analyzer mode, not the signal generator (MODE › LOW INPUT)"
       case .dBm: return "Shows levels in dBm (LEVEL › UNIT). Peak hold reads levels as dBm."
       case .span:
-        return "Sweeps a span instead of zero span (FREQUENCY). Reset returns to the last span tinySA Screen saw, or "
+        return "Sweeps a span instead of zero span (FREQUENCY). Reset returns to the last span \(Edition.name) saw, or "
           + "0–800 MHz."
       case .reference:
         return "Sets the reference level to Auto, the tinySA's default (LEVEL › REF LEVEL › AUTO). A manual level can "

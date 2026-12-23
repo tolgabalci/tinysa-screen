@@ -155,7 +155,7 @@ struct BandListEditor: View {
         .accessibilityLabel("Move down")
         Spacer()
         Button("Reset to Built-in Bands…") { confirmingReset = true }
-          .help("Replaces this list with the bands tinySA Screen comes with")
+          .help("Replaces this list with the bands \(Edition.name) comes with")
       }
     }
     .padding(16)

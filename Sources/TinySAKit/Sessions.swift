@@ -87,8 +87,8 @@ public final class Sessions: @unchecked Sendable {
           event.event = newValue ? "person.keeps" : "person.released"
           event.note =
             newValue
-            ? "The person using tinySA Screen is keeping the tinySA to themselves. Changes wait until they release it."
-            : "The person using tinySA Screen released the tinySA. Changes go through again."
+            ? "The person using \(Edition.name) is keeping the tinySA to themselves. Changes wait until they release it."
+            : "The person using \(Edition.name) released the tinySA. Changes go through again."
           return event
         }
       }
@@ -113,11 +113,11 @@ public final class Sessions: @unchecked Sendable {
               event.event = "person.recording"
               event.note =
                 entry.opened < newValue
-                ? "The person using tinySA Screen is recording, including this session's work. Changes still go through."
-                : "The person using tinySA Screen is recording. Changes to the tinySA wait until the recording ends."
+                ? "The person using \(Edition.name) is recording, including this session's work. Changes still go through."
+                : "The person using \(Edition.name) is recording. Changes to the tinySA wait until the recording ends."
             } else {
               event.event = "person.recording-ended"
-              event.note = "The person using tinySA Screen stopped recording."
+              event.note = "The person using \(Edition.name) stopped recording."
             }
             return event
           }
@@ -338,7 +338,7 @@ public final class Sessions: @unchecked Sendable {
       event.event = "hold.wanted"
       event.t = Automation.seconds(Date())
       event.by = "window"
-      event.note = "The person using tinySA Screen wants the tinySA back. End the hold as soon as it's safe."
+      event.note = "The person using \(Edition.name) wants the tinySA back. End the hold as soon as it's safe."
       entry.events.append(event)
     }
     return holder
@@ -355,7 +355,7 @@ public final class Sessions: @unchecked Sendable {
       var event = ControlReply(ok: true)
       event.event = "hold.ended"
       event.t = Automation.seconds(Date())
-      event.note = "The person using tinySA Screen took the tinySA back. The hold has ended."
+      event.note = "The person using \(Edition.name) took the tinySA back. The hold has ended."
       entry.events.append(event)
     }
     return (holder, lines)

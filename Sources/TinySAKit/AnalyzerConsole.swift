@@ -22,7 +22,7 @@ public enum AnalyzerConsole {
     if withheld.contains(word) {
       switch word {
       case "capture", "scanraw": return "\"\(word)\" isn't sent because its reply is binary. Use screenshot for the screen."
-      case "refresh": return "\"refresh\" isn't sent because tinySA Screen manages the live screen itself."
+      case "refresh": return "\"refresh\" isn't sent because \(Edition.name) manages the live screen itself."
       default: return "\"\(word)\" isn't sent because it could make the tinySA unreachable or erase its settings."
       }
     }

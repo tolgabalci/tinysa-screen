@@ -59,10 +59,10 @@ final class ToolbarFitTests: XCTestCase {
   /// room. It's the title bar's to drag and double-click: no press of its own.
   func testTheTitleItemIsAsWideAsItsWords() {
     let title = WindowTitleView()
-    title.words = ("tinySA Screen v1.8.0", TitleBar.tagline)
-    XCTAssertEqual(title.shown(.full).title, "tinySA Screen v1.8.0")
+    title.words = ("\(Edition.name) v1.8.0", TitleBar.tagline)
+    XCTAssertEqual(title.shown(.full).title, "\(Edition.name) v1.8.0")
     XCTAssertEqual(title.shown(.full).subtitle, TitleBar.tagline)
-    XCTAssertEqual(title.shown(.short).title, "tinySA Screen")
+    XCTAssertEqual(title.shown(.short).title, Edition.name)
     XCTAssertEqual(title.shown(.short).subtitle, "v1.8.0")
     func width(_ text: String, _ font: NSFont) -> CGFloat {
       (text as NSString).size(withAttributes: [.font: font]).width
@@ -71,13 +71,13 @@ final class ToolbarFitTests: XCTestCase {
     XCTAssertEqual(
       title.width(.full), width(TitleBar.tagline, WindowTitleView.subtitleFont).rounded(.up) + 2 + WindowTitleView.before + WindowTitleView.after)
     XCTAssertEqual(
-      title.width(.short), width("tinySA Screen", WindowTitleView.titleFont).rounded(.up) + 2 + WindowTitleView.before + WindowTitleView.after)
+      title.width(.short), width(Edition.name, WindowTitleView.titleFont).rounded(.up) + 2 + WindowTitleView.before + WindowTitleView.after)
     XCTAssertGreaterThan(title.width(.full) - title.width(.short), 80, "the short title saves room")
     title.form = .short
     title.layoutSubtreeIfNeeded()
     XCTAssertEqual(title.fittingSize.width, title.width(.short))
     // Programs recording: their names stay under the short title, which is as wide as they are then.
-    title.words = ("tinySA Screen v1.8.0", TitleBar.subtitle(recordingFor: ["sweep-logger.py"]))
+    title.words = ("\(Edition.name) v1.8.0", TitleBar.subtitle(recordingFor: ["sweep-logger.py"]))
     XCTAssertEqual(title.shown(.short).subtitle, "Recording for sweep-logger.py")
     XCTAssertEqual(
       title.width(.short),

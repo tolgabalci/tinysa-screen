@@ -924,7 +924,7 @@ public final class Session {
     // Each turn in a pool of its own: this thread runs as long as the app, and what Foundation lends a turn (frames
     // packed, text read off the screen, files written) is let go of at its end rather than piling up for hours.
     while !isStopping { autoreleasepool { turn() } }
-    failJobs("tinySA Screen is quitting.")
+    failJobs("\(Edition.name) is quitting.")
     passTaps(false)
     letGo()
     endBorrow()
@@ -1047,7 +1047,7 @@ public final class Session {
         endBorrow()  // lent by its feeder, but gone: given back at once, before the work hears why
         failJobs(
           borrowPorts.isEmpty && tinySAs.count > 1 && !ultras.isEmpty
-            ? "More than one tinySA is connected, and tinySA Screen can't tell which one \(lastFeeder?.state.name ?? "the feeding program") uses. Make the change in that program."
+            ? "More than one tinySA is connected, and \(Edition.name) can't tell which one \(lastFeeder?.state.name ?? "the feeding program") uses. Make the change in that program."
             : "The tinySA isn't connected to this Mac.")
         return
       }

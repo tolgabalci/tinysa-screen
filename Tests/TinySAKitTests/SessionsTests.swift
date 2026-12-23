@@ -195,7 +195,7 @@ final class SessionsTests: XCTestCase {
     let recordingReply = automation.handle(newcomer)
     XCTAssertEqual(recordingReply.code, "held")
     XCTAssertEqual(
-      recordingReply.error, "The person using tinySA Screen is recording. Changes to the tinySA wait until the recording ends.")
+      recordingReply.error, "The person using \(Edition.name) is recording. Changes to the tinySA wait until the recording ends.")
     sessions.personRecordingSince = nil
     XCTAssertTrue(automation.handle(ControlRequest(command: "picture", sweeps: 1)).ok)
     _ = sessions.remove(before.id)

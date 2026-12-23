@@ -514,10 +514,10 @@ struct SettingsView: View {
 
   static func themeTip(glassOffered: Bool) -> String {
     (glassOffered
-      ? "Liquid Glass shows the window on the Mac's Liquid Glass, always dark. tinySA Screen restarts to change "
+      ? "Liquid Glass shows the window on the Mac's Liquid Glass, always dark. \(Edition.name) restarts to change "
         + "to it or from it. "
       : "")
-      + "Dark and Light show tinySA Screen's windows that way. Auto follows the Mac's appearance."
+      + "Dark and Light show \(Edition.name)'s windows that way. Auto follows the Mac's appearance."
   }
 
   static let lineAtPeakMinimumTip =
@@ -534,7 +534,7 @@ struct SettingsView: View {
     "Sets the color of buttons and switches that are on, checkmarks, highlighted rows, selected text, the circles "
     + "around the list's peaks, and the peak labels where their color is Theme Color. macOS Theme Color follows the "
     + "color chosen in "
-    + PeakColor.themeColorPlace + ". The others set it for tinySA Screen alone."
+    + PeakColor.themeColorPlace + ". The others set it for \(Edition.name) alone."
 
   /// The names the three Peaks settings have in Appearance, where nothing else says they're the peaks'. In Peaks
   /// they keep their short names. Each is one setting shown in both sections.
@@ -601,7 +601,7 @@ struct SettingsView: View {
               "Same as instant replay memory (\(Self.spoken(keepRecent ? keepRecentSeconds : 300)))"),
             .divider, PopupChoice(0, "Off"),
           ] + Self.refLevelHoldChoices.map { PopupChoice($0, Self.spoken($0)) },
-          help: "After the tinySA's AUTO raises the reference level for a strong signal, tinySA Screen keeps it there "
+          help: "After the tinySA's AUTO raises the reference level for a strong signal, \(Edition.name) keeps it there "
             + "until nothing strong has come for this long and no recording is running, then turns AUTO back on")
         setupToggle(.attenuation, $setupAttenuation)
         popup(
@@ -612,7 +612,7 @@ struct SettingsView: View {
               "Same as instant replay memory (\(Self.spoken(keepRecent ? keepRecentSeconds : 300)))"),
             .divider, PopupChoice(0, "Off"),
           ] + Self.refLevelHoldChoices.map { PopupChoice($0, Self.spoken($0)) },
-          help: "While the tinySA's attenuation is on AUTO (LEVEL › ATTENUATE), tinySA Screen sets it by hand to what the "
+          help: "While the tinySA's attenuation is on AUTO (LEVEL › ATTENUATE), \(Edition.name) sets it by hand to what the "
             + "signals need, raises it at once when a signal nears the tinySA's compression level, and lowers it once "
             + "the signals have needed less for this long and no recording is running.")
         toggle(
@@ -1474,7 +1474,7 @@ final class SettingsWindow {
     #else
       let window = ThemedWindow(contentViewController: host)
     #endif
-    window.title = "tinySA Screen Settings"
+    window.title = "\(Edition.name) Settings"
     // Resizable and scrolling: a section can be taller than a small display.
     window.styleMask = [.titled, .closable, .resizable, .fullSizeContentView]
     window.titlebarAppearsTransparent = true
