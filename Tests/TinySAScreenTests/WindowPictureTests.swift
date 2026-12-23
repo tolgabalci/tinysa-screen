@@ -45,20 +45,22 @@ final class WindowPictureTests: XCTestCase {
     return Array(UnsafeBufferPointer(start: data, count: image.width * image.height))
   }
 
-  /// Whether a program has a file open, from its own list of open files, as the port's check asks while another
-  /// program holds it (`PortUsers.holds`).
-  func testAProgramsOpenFileIsSeen() throws {
-    let path = NSTemporaryDirectory() + "holds-\(getpid())"
-    FileManager.default.createFile(atPath: path, contents: Data())
-    defer { try? FileManager.default.removeItem(atPath: path) }
-    let real = try XCTUnwrap(realpath(path, nil).map { String(cString: $0) })  // as the kernel names it
-    let fd = open(real, O_RDONLY)
-    XCTAssertGreaterThanOrEqual(fd, 0)
-    XCTAssertTrue(PortUsers.holds(getpid(), real))
-    close(fd)
-    XCTAssertFalse(PortUsers.holds(getpid(), real))
-    XCTAssertFalse(PortUsers.holds(999_999, real), "a program gone has nothing open")
-  }
+  #if !STORE_EDITION
+    /// Whether a program has a file open, from its own list of open files, as the port's check asks while another
+    /// program holds it (`PortUsers.holds`).
+    func testAProgramsOpenFileIsSeen() throws {
+      let path = NSTemporaryDirectory() + "holds-\(getpid())"
+      FileManager.default.createFile(atPath: path, contents: Data())
+      defer { try? FileManager.default.removeItem(atPath: path) }
+      let real = try XCTUnwrap(realpath(path, nil).map { String(cString: $0) })  // as the kernel names it
+      let fd = open(real, O_RDONLY)
+      XCTAssertGreaterThanOrEqual(fd, 0)
+      XCTAssertTrue(PortUsers.holds(getpid(), real))
+      close(fd)
+      XCTAssertFalse(PortUsers.holds(getpid(), real))
+      XCTAssertFalse(PortUsers.holds(999_999, real), "a program gone has nothing open")
+    }
+  #endif
 }
 
 /// While the window can't be seen nothing is drawn, the picture, the peaks' labels or the side list, and each is drawn

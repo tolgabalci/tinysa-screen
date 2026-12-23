@@ -36,3 +36,14 @@ enum Fixture {
 //   span's start by the firmware's tracking ("7T 902.000MHz");
 // - `screen-915-markers-white.png`: markers on Trace 3 (magenta) over Trace 2 (green, Max Decay): where the live trace
 //   meets both at a peak (913.5 MHz) it's drawn white.
+
+/// A value read and written from more than one thread.
+final class Locked<Value>: @unchecked Sendable {
+  private let lock = NSLock()
+  private var stored: Value
+  init(_ value: Value) { stored = value }
+  var value: Value {
+    get { lock.locked { stored } }
+    set { lock.locked { stored = newValue } }
+  }
+}

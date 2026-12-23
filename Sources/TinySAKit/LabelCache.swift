@@ -12,7 +12,7 @@ public final class LabelCache: @unchecked Sendable {
 
   /// The cache in the feed folder of the home in use (a debug check's own, with TINYSA_SCREEN_HOME).
   public static var shared: LabelCache {
-    let file = Integration.feedFolder.appendingPathComponent("labels.json")
+    let file = Integration.folder.appendingPathComponent("labels.json")
     return caches.locked {
       if let cache = caches.value[file] { return cache }
       let cache = LabelCache(file: file)

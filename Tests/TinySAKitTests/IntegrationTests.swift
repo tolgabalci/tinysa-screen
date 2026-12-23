@@ -1607,14 +1607,3 @@ private final class Flag: @unchecked Sendable {
   var isSet: Bool { lock.withLock { value } }
   func set() { lock.withLock { value = true } }
 }
-
-/// A value read and written from more than one thread.
-final class Locked<Value>: @unchecked Sendable {
-  private let lock = NSLock()
-  private var stored: Value
-  init(_ value: Value) { stored = value }
-  var value: Value {
-    get { lock.locked { stored } }
-    set { lock.locked { stored = newValue } }
-  }
-}

@@ -448,13 +448,26 @@ struct SettingsView: View {
     }
   }
 
+  /// What tooltips say of other programs, which the store edition doesn't work with (`Edition`).
+  #if STORE_EDITION
+    private static let clicksWork = "Clicks work over USB."
+    private static let setUpForPrograms = ""
+    private static let levelsElsewhere = " and the side list"
+  #else
+    private static let clicksWork =
+      "Clicks work over USB, or through another program that sends the pictures, if it passes clicks on."
+    private static let setUpForPrograms =
+      " When a program asks for screenshots, recordings, peaks or levels, the checked items are applied first, unless "
+      + "it uses --no-reset."
+    private static let levelsElsewhere = ", the side list, programs and the command line"
+  #endif
+
   private var clicks: some View {
     VStack(alignment: .leading, spacing: 0) {
       toggle(
         "Send clicks to the tinySA", $controlEnabled,
-        help: "Clicks work over USB, or through another program that sends the pictures, if it passes clicks on. While "
-          + "Pointer (\(Shortcut.pointer.text)) or Pen (\(Shortcut.pen.text)) is on, clicks go to it instead. Press "
-          + "Esc to turn it off.")
+        help: Self.clicksWork + " While Pointer (\(Shortcut.pointer.text)) or Pen (\(Shortcut.pen.text)) is on, "
+          + "clicks go to it instead. Press Esc to turn it off.")
       stepper(
         "Pen strokes fade after", $inkSeconds, in: 1...30, text: "\(inkSeconds) s", spoken: "\(inkSeconds) seconds")
     }
@@ -626,8 +639,7 @@ struct SettingsView: View {
           }
           .help(
             "Applies the checked items and changes only what differs. Reset is in the toolbar, View › Traces and each "
-              + "Trace menu too. When a program asks for screenshots, recordings, peaks or levels, the checked items "
-              + "are applied first, unless it uses --no-reset. Trace 1 is always set to Live because Peak hold reads "
+              + "Trace menu too." + Self.setUpForPrograms + " Trace 1 is always set to Live because Peak hold reads "
               + "it.")
         }
         .padding(.top, 14)
@@ -688,7 +700,7 @@ struct SettingsView: View {
       Binding(get: { current ?? Int.min }, set: { tenths in if tenths != Int.min { input.set(-Double(tenths) / 10) } }),
       choices,
       help: "The attenuator on the tinySA's input, if you use one. It sets the tinySA's own EXT GAIN (LEVEL › EXT GAIN) "
-        + "to minus the pad, so the tinySA, its markers, the labels, the side list, programs and the command line all "
+        + "to minus the pad, so the tinySA, its markers, the labels" + Self.levelsElsewhere + " all "
         + "show levels at the antenna. Reset and Recommended Setup leave it as it is.",
       enabled: input.available && current != nil)
   }

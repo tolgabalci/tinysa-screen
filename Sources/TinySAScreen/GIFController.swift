@@ -317,7 +317,7 @@ final class GIFController {
   }
 
   /// Where copied GIFs are kept for the apps they're pasted into: a day.
-  static var copiesFolder: URL { Integration.feedFolder.appendingPathComponent("Copied GIFs", isDirectory: true) }
+  static var copiesFolder: URL { Integration.folder.appendingPathComponent("Copied GIFs", isDirectory: true) }
 
   private static func removeOldCopies() {
     let manager = FileManager.default

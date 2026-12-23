@@ -1897,22 +1897,6 @@ final class SignalCount: @unchecked Sendable {
   }
 }
 
-/// A flag set from a signal handler and read from another thread.
-final class Flag: @unchecked Sendable {
-  private let lock = NSLock()
-  private var value = false
-  var isSet: Bool {
-    lock.lock()
-    defer { lock.unlock() }
-    return value
-  }
-  func set() {
-    lock.lock()
-    value = true
-    lock.unlock()
-  }
-}
-
 /// A recording's signals (Control-C, SIGTERM, SIGHUP), one after another, once where it runs reads its stop (an app
 /// with `record-stop-line`, or the command line's own session, `here`): the first stops it and saves it, its span put
 /// back; through the app a second quits at once (the app still saves it); here a second saves it at once, without

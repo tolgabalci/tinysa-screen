@@ -24,15 +24,17 @@ final class EditionTests: XCTestCase {
   /// store, and the app's name may have to.
   func testTheBundleIDs() {
     XCTAssertEqual(Edition.download.bundleIdentifier, "io.github.tolgabalci.tinysa-screen")
-    XCTAssertEqual(Edition.store.bundleIdentifier, "io.github.tolgabalci.analyzer-screen")
+    XCTAssertEqual(Edition.store.bundleIdentifier, "com.tolgabalci.analyzerscreen")
   }
 
-  /// What programs know the app by isn't its name: a feeder says it lent the analyzer to "tinySA Screen", in the
-  /// folder of that name, whatever the edition is called.
-  func testWhatProgramsMatchOnStays() {
-    XCTAssertEqual(Integration.ownName, "tinySA Screen")
-    XCTAssertTrue(Integration.feedFolder.path.hasSuffix("Library/Caches/tinySA Screen"))
-  }
+  #if !STORE_EDITION
+    /// What programs know the app by isn't its name: a feeder says it lent the analyzer to "tinySA Screen", in the
+    /// folder of that name, whatever the edition is called.
+    func testWhatProgramsMatchOnStays() {
+      XCTAssertEqual(Integration.ownName, "tinySA Screen")
+      XCTAssertTrue(Integration.feedFolder.path.hasSuffix("Library/Caches/tinySA Screen"))
+    }
+  #endif
 
   /// The build scripts read the names and bundle IDs out of Edition.swift (scripts/edition.sh).
   func testTheBuildScriptsReadTheSame() throws {

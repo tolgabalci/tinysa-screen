@@ -83,6 +83,17 @@ func makeMenuBar() -> NSMenu {
       item("Paste", #selector(NSText.paste(_:)), .paste),
       item("Select All", #selector(NSText.selectAll(_:)), .selectAll),
     ])
+  // For the programs that use the tinySA through the app, which the store edition has none of (`Edition`).
+  #if STORE_EDITION
+    let sharing: [NSMenuItem] = []
+    let guides: [NSMenuItem] = []
+  #else
+    let sharing = [
+      item("Take the tinySA Back…", #selector(AppDelegate.takeBack(_:)), ""),
+      item("Keep the tinySA to Myself", #selector(AppDelegate.toggleKeep(_:)), ""),
+    ]
+    let guides = [item("Working with Other Programs", #selector(AppDelegate.openIntegrationGuide(_:)))]
+  #endif
   _ = menu(
     "View",
     [
@@ -92,8 +103,7 @@ func makeMenuBar() -> NSMenu {
       .separator(),
       item("Send Clicks to the tinySA", #selector(AppDelegate.toggleControl(_:)), .sendClicks),
       item("Back to the tinySA's Main Screen", #selector(AppDelegate.escape(_:)), .escape),
-      item("Take the tinySA Back…", #selector(AppDelegate.takeBack(_:)), ""),
-      item("Keep the tinySA to Myself", #selector(AppDelegate.toggleKeep(_:)), ""),
+    ] + sharing + [
       item("Pointer", #selector(AppDelegate.togglePointer(_:)), .pointer),
       item("Pen", #selector(AppDelegate.togglePen(_:)), .pen),
       item("Replay", #selector(AppDelegate.toggleReplay(_:)), .replay),
@@ -149,8 +159,7 @@ func makeMenuBar() -> NSMenu {
       item("Keyboard Shortcuts", #selector(AppDelegate.showKeyboardShortcuts(_:))),
       .separator(),
       item("\(Edition.name) on GitHub", #selector(AppDelegate.openRepository(_:))),
-      item("Working with Other Programs", #selector(AppDelegate.openIntegrationGuide(_:))),
-    ])
+    ] + guides)
   NSApp.windowsMenu = window
   NSApp.helpMenu = help
   return bar
@@ -161,9 +170,11 @@ PeakHold.flatLine = Preferences.lineAtPeakMinimum
 // Allow label overflow as Settings › Peaks has it (`LabelRoom`).
 PeakOverlay.roomAbove = Preferences.allowLabelOverflow && !PeakOverlay.roomRefused
 
-if CommandLineTool.isAsked(CommandLine.arguments) {
-  exit(CommandLineTool.run(CommandLine.arguments))
-}
+#if !STORE_EDITION
+  if CommandLineTool.isAsked(CommandLine.arguments) {
+    exit(CommandLineTool.run(CommandLine.arguments))
+  }
+#endif
 
 // The app's other copy in this one's place, if its look is the one wanted (`LookChoice`): before anything of AppKit's.
 LookChoice.handOver()

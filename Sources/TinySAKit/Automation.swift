@@ -8,6 +8,9 @@ import os
 /// A recording or screenshot starts only from a live picture: one that stopped coming (the analyzer unplugged, a feeder
 /// gone quiet) is waited for, then refused with the reason, never recorded stale. Whatever happens while it records is
 /// in the reply's notes.
+///
+/// The store edition (`Edition`) keeps what the window asks of it, with no way in for programs: `handle` and `start`,
+/// which carry requests out, and programs' sessions are left out, and with them all that only they use.
 public final class Automation: @unchecked Sendable {
   public let session: Session
   /// Whether this is the open app (with its window), or the command line alone.
@@ -167,28 +170,30 @@ public final class Automation: @unchecked Sendable {
     return outcome.fixedTitles
   }
 
-  /// Carries out a request that came on a connection to the app (`ControlServer`): a session's further lines on it are
-  /// its requests, read as they come. A `record` alone on it stops early when its program writes `stop` there (the
-  /// command line's first Control-C): its GIF saved, its span put back, as at its end. A `record-start` that starts
-  /// clean stops so while it waits for the quiet spell, and nothing is recorded.
-  public func handle(_ request: ControlRequest, on connection: ControlConnection) -> ControlReply {
-    guard Self.readsStop(request), let lines = connection.lines() else {
-      return handle(request, cancelled: { !connection.isOpen() }, send: connection.send, connection: connection)
-    }
-    defer { lines.close() }
-    // `stop`, however its line ends (CR LF too), blank lines before it passed over; any other line is no stop.
-    let stop = { () -> Bool in
-      while let line = lines.peek() {
-        let word = line.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if word == "stop" { return true }
-        guard word.isEmpty else { return false }
-        _ = lines.next(cancelled: { true })  // a blank line, taken: the one after it looked at
+  #if !STORE_EDITION
+    /// Carries out a request that came on a connection to the app (`ControlServer`): a session's further lines on it are
+    /// its requests, read as they come. A `record` alone on it stops early when its program writes `stop` there (the
+    /// command line's first Control-C): its GIF saved, its span put back, as at its end. A `record-start` that starts
+    /// clean stops so while it waits for the quiet spell, and nothing is recorded.
+    public func handle(_ request: ControlRequest, on connection: ControlConnection) -> ControlReply {
+      guard Self.readsStop(request), let lines = connection.lines() else {
+        return handle(request, cancelled: { !connection.isOpen() }, send: connection.send, connection: connection)
       }
-      return false
+      defer { lines.close() }
+      // `stop`, however its line ends (CR LF too), blank lines before it passed over; any other line is no stop.
+      let stop = { () -> Bool in
+        while let line = lines.peek() {
+          let word = line.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+          if word == "stop" { return true }
+          guard word.isEmpty else { return false }
+          _ = lines.next(cancelled: { true })  // a blank line, taken: the one after it looked at
+        }
+        return false
+      }
+      return handle(
+        request, cancelled: { !connection.isOpen() }, send: connection.send, stopped: stop, connection: connection)
     }
-    return handle(
-      request, cancelled: { !connection.isOpen() }, send: connection.send, stopped: stop, connection: connection)
-  }
+  #endif
 
   /// Whether a request alone on its connection reads `stop` there: a `record`, and a `record-start` that starts clean.
   static func readsStop(_ request: ControlRequest) -> Bool {
@@ -198,21 +203,23 @@ public final class Automation: @unchecked Sendable {
   /// A recording stopped before it began, as a clean start waited: nothing recorded.
   static let stoppedBeforeItBegan = "Stopped before the recording began. Nothing was recorded."
 
-  /// Carries out a request; `cancelled` is asked while it waits (the asking program went away, Control-C).
-  public func handle(
-    _ request: ControlRequest, cancelled: () -> Bool = { false },
-    send line: @escaping (ControlReply) -> Bool = { _ in true }
-  ) -> ControlReply {
-    handle(request, cancelled: cancelled, send: line, connection: nil)
-  }
+  #if !STORE_EDITION || STORE_TRIAL
+    /// Carries out a request; `cancelled` is asked while it waits (the asking program went away, Control-C).
+    public func handle(
+      _ request: ControlRequest, cancelled: () -> Bool = { false },
+      send line: @escaping (ControlReply) -> Bool = { _ in true }
+    ) -> ControlReply {
+      handle(request, cancelled: cancelled, send: line, connection: nil)
+    }
 
-  /// Carries out a request that may be asked to stop early: a recording stops when `stopped` says so (the command
-  /// line's first Control-C), its GIF saved and its span put back. `cancelled` as `handle`'s.
-  public func handle(stoppable request: ControlRequest, cancelled: () -> Bool = { false }, stopped: () -> Bool)
-    -> ControlReply
-  {
-    handle(request, cancelled: cancelled, send: { _ in true }, stopped: stopped, connection: nil)
-  }
+    /// Carries out a request that may be asked to stop early: a recording stops when `stopped` says so (the command
+    /// line's first Control-C), its GIF saved and its span put back. `cancelled` as `handle`'s.
+    public func handle(stoppable request: ControlRequest, cancelled: () -> Bool = { false }, stopped: () -> Bool)
+      -> ControlReply
+    {
+      handle(request, cancelled: cancelled, send: { _ in true }, stopped: stopped, connection: nil)
+    }
+  #endif
 
   /// The tinySA's level unit as the app knows it (`UnitWatch`): replies with levels say it when it isn't dBm. Nil
   /// (dBm assumed) for the command line alone.
@@ -262,7 +269,7 @@ public final class Automation: @unchecked Sendable {
     // commands): on for them, as it was after. Recordings and followed peaks keep it on as long as they run.
     var reply: ControlReply
     if request.command == "session" {
-      reply = openSession(request, cancelled: cancelled, send: line, connection: connection)
+      reply = newSession(request, cancelled: cancelled, send: line, connection: connection)
     } else if ["record", "capture", "peaks"].contains(request.command), request.follow == nil {
       acquireLive()
       reply = carryOut(request, cancelled: cancelled, send: line, stopped: stopped)
@@ -333,7 +340,7 @@ public final class Automation: @unchecked Sendable {
     case "escape": return escape(cancelled: cancelled)
     case "version": return versionReply()
     case "picture": return picture(request)
-    case "session": return openSession(request, cancelled: cancelled, send: line, connection: nil)
+    case "session": return newSession(request, cancelled: cancelled, send: line, connection: nil)
     case "purpose": return purpose(request)
     case "mark": return mark(request)
     case "hold": return hold(request, cancelled: cancelled)
@@ -799,13 +806,15 @@ public final class Automation: @unchecked Sendable {
     return true
   }
 
-  /// A session's events queued since it last looked, for the command line's own sessions (the app sends them).
-  public func events(for id: String) -> [ControlReply] {
-    guard let mine = UUID(uuidString: id) else { return [] }
-    syncHold()
-    noteBorrower(for: mine)
-    return sessions.takeEvents(mine)
-  }
+  #if !STORE_EDITION
+    /// A session's events queued since it last looked, for the command line's own sessions (the app sends them).
+    public func events(for id: String) -> [ControlReply] {
+      guard let mine = UUID(uuidString: id) else { return [] }
+      syncHold()
+      noteBorrower(for: mine)
+      return sessions.takeEvents(mine)
+    }
+  #endif
 
   /// How programs' GIFs and screenshots hold the peaks: the window's period, count and rule for labels (Settings › Peak
   /// hold), drawn as labels in the window's colours. The app and the command line set it from Settings.
@@ -1149,106 +1158,114 @@ public final class Automation: @unchecked Sendable {
     return event
   }
 
-  /// A session: the program named in the window (and what for) as long as its connection stays open, holding the
-  /// analyzer with hold. Its first line says it's made; then its events (`Sessions`), the analyzer going off USB and
-  /// coming back, and the replies to the requests it writes on its connection (`listen`); when the program goes, its
-  /// end commands are sent.
-  private func openSession(
-    _ request: ControlRequest, cancelled: () -> Bool, send: @escaping (ControlReply) -> Bool,
-    connection: ControlConnection?
-  ) -> ControlReply {
-    let id = UUID()
-    let entry = Sessions.Entry(
-      id: id, name: request.name ?? "a program", pid: request.pid, purpose: request.purpose, holds: request.hold == true)
-    if entry.holds {
-      if let refusal = admit(request, cancelled: cancelled, taking: entry) { return refusal }
-    } else {
-      sessions.add(entry)
-    }
-    learnSetUpBeforeASession()
-    let first = hello(session: id.uuidString)
-    var watch = PictureWatch()
-    var numbers = EventNumbers()
-    if send(first) {
-      if let connection { listen(to: connection, in: id, asked: request, send: send) }
-      events: while !cancelled(), sessions.entry(id)?.closing == nil {
-        syncHold()  // the window may have ended the hold
-        noteBorrower(for: id)
-        for event in sessions.takeEvents(id) where !send(numbers.next(event)) { break events }
-        if let event = watch.event(session.status, newest: session.pictureCame, span: { self.spanOnScreenNow(stop: { cancelled() || self.sessions.entry(id)?.closing != nil }) }),
-          !send(numbers.next(event))
-        {
-          break
-        }
-        Thread.sleep(forTimeInterval: 0.1)
+  #if !STORE_EDITION
+    /// A session: the program named in the window (and what for) as long as its connection stays open, holding the
+    /// analyzer with hold. Its first line says it's made; then its events (`Sessions`), the analyzer going off USB and
+    /// coming back, and the replies to the requests it writes on its connection (`listen`); when the program goes, its
+    /// end commands are sent.
+    private func newSession(
+      _ request: ControlRequest, cancelled: () -> Bool, send: @escaping (ControlReply) -> Bool,
+      connection: ControlConnection?
+    ) -> ControlReply {
+      let id = UUID()
+      let entry = Sessions.Entry(
+        id: id, name: request.name ?? "a program", pid: request.pid, purpose: request.purpose, holds: request.hold == true)
+      if entry.holds {
+        if let refusal = admit(request, cancelled: cancelled, taking: entry) { return refusal }
+      } else {
+        sessions.add(entry)
       }
-    }
-    // Ended, however it ended: its program asked (end), went away, or the app is quitting. Gone: said so at once, so
-    // the requests it left unread on its connection aren't carried out after it.
-    _ = sessions.update(id) { entry in if entry.closing == nil { entry.closing = "gone" } }
-    let asked = sessions.entry(id)
-    let reason = asked?.closing ?? "gone"
-    // The app quitting waits for its recordings, labels and all, as long as they take (its window says so).
-    let (files, onEnd) = closeSession(id)
-    // The window its program's --show opened, or that it asked to close, closed as it ends (as close would, so not
-    // one the person turned to, nor while another program uses it).
-    if request.closeAtEnd == true || asked?.closeAtEnd == true, reason != "app-quit", sessions.all.isEmpty,
-      recordingsNow.isEmpty
-    {
-      _ = onClose?()
-    }
-    var last = ControlReply(ok: true)
-    last.event = "session.closed"
-    last.reason = reason
-    last.ref = asked?.closingRef
-    last.files = files
-    last.onEnd = onEnd
-    return numbers.next(last)
-  }
-
-  /// A session's requests, written on its connection after the one that made it: read and answered there as the
-  /// session protocol has it (`SessionInput`), a thread of their own beside its events. `end`, or the input's end
-  /// (the program having closed its sending side), ends the session; the program gone, it's gone.
-  private func listen(
-    to connection: ControlConnection, in id: UUID, asked opening: ControlRequest,
-    send: @escaping (ControlReply) -> Bool
-  ) {
-    guard let lines = connection.lines() else { return }
-    let name = opening.name
-    let thread = Thread { [self] in
-      defer { lines.close() }
-      let over = { self.sessions.entry(id).map { $0.closing != nil } ?? true }
-      let ending = SessionInput.run(
-        next: { lines.next(cancelled: over) },
-        peek: { lines.peek() },
-        prepare: { request in
-          request.session = id.uuidString
-          if request.name == nil { request.name = name }
-          if request.wait == nil { request.wait = opening.wait }
-          if let output = request.output { request.output = SessionInput.absolute(output, from: opening.cwd) }
-        },
-        carry: { request in
-          guard !over(), connection.isOpen() else {  // gone: what it left unread isn't carried out
-            var ended = ControlReply.failure("The session has ended.", code: .cancelled)
-            ended.ref = request.ref
-            return ended
+      learnSetUpBeforeASession()
+      let first = hello(session: id.uuidString)
+      var watch = PictureWatch()
+      var numbers = EventNumbers()
+      if send(first) {
+        if let connection { listen(to: connection, in: id, asked: request, send: send) }
+        events: while !cancelled(), sessions.entry(id)?.closing == nil {
+          syncHold()  // the window may have ended the hold
+          noteBorrower(for: id)
+          for event in sessions.takeEvents(id) where !send(numbers.next(event)) { break events }
+          if let event = watch.event(session.status, newest: session.pictureCame, span: { self.spanOnScreenNow(stop: { cancelled() || self.sessions.entry(id)?.closing != nil }) }),
+            !send(numbers.next(event))
+          {
+            break
           }
-          return self.handle(request, cancelled: { !connection.isOpen() || over() }, send: send)
-        },
-        out: { _ = send($0) },
-        start: { request in
-          guard !over(), connection.isOpen() else { return nil }  // carried, and refused there
-          return self.start(request, cancelled: { !connection.isOpen() || over() })
-        })
-      _ = self.sessions.update(id) { entry in
-        guard entry.closing == nil else { return }
-        entry.closing = ending.asked || connection.isOpen() ? "ended" : "gone"
-        entry.closingRef = ending.ref
+          Thread.sleep(forTimeInterval: 0.1)
+        }
       }
+      // Ended, however it ended: its program asked (end), went away, or the app is quitting. Gone: said so at once, so
+      // the requests it left unread on its connection aren't carried out after it.
+      _ = sessions.update(id) { entry in if entry.closing == nil { entry.closing = "gone" } }
+      let asked = sessions.entry(id)
+      let reason = asked?.closing ?? "gone"
+      // The app quitting waits for its recordings, labels and all, as long as they take (its window says so).
+      let (files, onEnd) = closeSession(id)
+      // The window its program's --show opened, or that it asked to close, closed as it ends (as close would, so not
+      // one the person turned to, nor while another program uses it).
+      if request.closeAtEnd == true || asked?.closeAtEnd == true, reason != "app-quit", sessions.all.isEmpty,
+        recordingsNow.isEmpty
+      {
+        _ = onClose?()
+      }
+      var last = ControlReply(ok: true)
+      last.event = "session.closed"
+      last.reason = reason
+      last.ref = asked?.closingRef
+      last.files = files
+      last.onEnd = onEnd
+      return numbers.next(last)
     }
-    thread.name = "tinySA Screen session requests"
-    thread.start()
-  }
+
+    /// A session's requests, written on its connection after the one that made it: read and answered there as the
+    /// session protocol has it (`SessionInput`), a thread of their own beside its events. `end`, or the input's end
+    /// (the program having closed its sending side), ends the session; the program gone, it's gone.
+    private func listen(
+      to connection: ControlConnection, in id: UUID, asked opening: ControlRequest,
+      send: @escaping (ControlReply) -> Bool
+    ) {
+      guard let lines = connection.lines() else { return }
+      let name = opening.name
+      let thread = Thread { [self] in
+        defer { lines.close() }
+        let over = { self.sessions.entry(id).map { $0.closing != nil } ?? true }
+        let ending = SessionInput.run(
+          next: { lines.next(cancelled: over) },
+          peek: { lines.peek() },
+          prepare: { request in
+            request.session = id.uuidString
+            if request.name == nil { request.name = name }
+            if request.wait == nil { request.wait = opening.wait }
+            if let output = request.output { request.output = SessionInput.absolute(output, from: opening.cwd) }
+          },
+          carry: { request in
+            guard !over(), connection.isOpen() else {  // gone: what it left unread isn't carried out
+              var ended = ControlReply.failure("The session has ended.", code: .cancelled)
+              ended.ref = request.ref
+              return ended
+            }
+            return self.handle(request, cancelled: { !connection.isOpen() || over() }, send: send)
+          },
+          out: { _ = send($0) },
+          start: { request in
+            guard !over(), connection.isOpen() else { return nil }  // carried, and refused there
+            return self.start(request, cancelled: { !connection.isOpen() || over() })
+          })
+        _ = self.sessions.update(id) { entry in
+          guard entry.closing == nil else { return }
+          entry.closing = ending.asked || connection.isOpen() ? "ended" : "gone"
+          entry.closingRef = ending.ref
+        }
+      }
+      thread.name = "tinySA Screen session requests"
+      thread.start()
+    }
+  #else
+    /// No program's session in the store edition.
+    private func newSession(
+      _ request: ControlRequest, cancelled: () -> Bool, send: @escaping (ControlReply) -> Bool,
+      connection: ControlConnection?
+    ) -> ControlReply { .failure("No sessions here.", code: .unavailable) }
+  #endif
 
   /// How a session ends, however it ends: its recordings saved (their labels waited for, however long a busy Mac
   /// takes), the peaks it follows let go of, its end commands sent while it still holds the analyzer (no other
@@ -1407,20 +1424,22 @@ public final class Automation: @unchecked Sendable {
     session.quiet = holder?.quiet == true  // a holder's quiet ends with its hold
   }
 
-  /// Programs that asked to borrow the analyzer, told to each session holding it once each: (process, session).
-  private var borrowersTold: Set<String> = []
+  #if !STORE_EDITION
+    /// Programs that asked to borrow the analyzer, told to each session holding it once each: (process, session).
+    private var borrowersTold: Set<String> = []
 
-  /// A program asking to borrow the analyzer while this session holds it: a hold.wanted event, by a program, once.
-  private func noteBorrower(for id: UUID) {
-    guard let holder = sessions.holder, holder.id == id, let borrower = BorrowRequest.current() else { return }
-    let key = "\(borrower.pid) \(id)"
-    guard lock.locked({ borrowersTold.insert(key).inserted }) else { return }
-    var event = ControlReply(ok: true)
-    event.event = "hold.wanted"
-    event.by = "program"
-    event.note = "\(borrower.name) (process \(borrower.pid)) wants to borrow the tinySA. It waits while you hold it."
-    sessions.queue(event, for: id)
-  }
+    /// A program asking to borrow the analyzer while this session holds it: a hold.wanted event, by a program, once.
+    private func noteBorrower(for id: UUID) {
+      guard let holder = sessions.holder, holder.id == id, let borrower = BorrowRequest.current() else { return }
+      let key = "\(borrower.pid) \(id)"
+      guard lock.locked({ borrowersTold.insert(key).inserted }) else { return }
+      var event = ControlReply(ok: true)
+      event.event = "hold.wanted"
+      event.by = "program"
+      event.note = "\(borrower.name) (process \(borrower.pid)) wants to borrow the tinySA. It waits while you hold it."
+      sessions.queue(event, for: id)
+    }
+  #endif
 
   /// That session ended: its recordings saved, labels and all, however long they take, its end commands sent. A
   /// Control-C waits for them too: up to 1.7 its labels got 3 s, and a new process's first read takes most of a
@@ -2867,41 +2886,43 @@ public final class Automation: @unchecked Sendable {
     return reply
   }
 
-  /// What's left of a session's request begun in order (`start`): its reply now, or the rest to carry out beside the
-  /// console work, its reply when that's done.
-  public enum Begun: Sendable {
-    case done(ControlReply)
-    case beside(@Sendable () -> ControlReply)
-  }
-
-  /// A session's request asked with a ref that's begun in order and may finish beside the console work: a screenshot.
-  /// Its picture is taken now, in order, as the commands before it left the screen; a wait for the screen's labels,
-  /// and its file, are left to run beside, so the commands after it don't wait for them. Nil for any other request
-  /// (carried out whole, `handle`). `cancelled`: as `handle`'s, asked later too.
-  public func start(_ request: ControlRequest, cancelled: @escaping @Sendable () -> Bool) -> Begun? {
-    guard request.command == "screenshot" else { return nil }
-    var reply: ControlReply
-    if let problem = request.validate() {
-      reply = problem
-    } else if let mine = request.session.flatMap(UUID.init(uuidString:)),
-      sessions.entry(mine).map({ $0.closing != nil }) ?? !lock.locked({ localSessions.contains(mine) })
-    {
-      reply = .failure("The session has ended.", code: .cancelled)
-    } else {
-      switch screenshotPicture(request, cancelled: cancelled) {
-      case .failure(let failure): reply = failure
-      case .success(let shot) where shot.waits:
-        return .beside { [self] in
-          var reply = screenshotFile(shot, cancelled: cancelled)
-          reply.ref = reply.ref ?? request.ref
-          return reply
-        }
-      case .success(let shot): reply = screenshotFile(shot, cancelled: cancelled)
-      }
+  #if !STORE_EDITION
+    /// What's left of a session's request begun in order (`start`): its reply now, or the rest to carry out beside the
+    /// console work, its reply when that's done.
+    public enum Begun: Sendable {
+      case done(ControlReply)
+      case beside(@Sendable () -> ControlReply)
     }
-    if reply.ref == nil { reply.ref = request.ref }
-    return .done(reply)
-  }
+
+    /// A session's request asked with a ref that's begun in order and may finish beside the console work: a screenshot.
+    /// Its picture is taken now, in order, as the commands before it left the screen; a wait for the screen's labels,
+    /// and its file, are left to run beside, so the commands after it don't wait for them. Nil for any other request
+    /// (carried out whole, `handle`). `cancelled`: as `handle`'s, asked later too.
+    public func start(_ request: ControlRequest, cancelled: @escaping @Sendable () -> Bool) -> Begun? {
+      guard request.command == "screenshot" else { return nil }
+      var reply: ControlReply
+      if let problem = request.validate() {
+        reply = problem
+      } else if let mine = request.session.flatMap(UUID.init(uuidString:)),
+        sessions.entry(mine).map({ $0.closing != nil }) ?? !lock.locked({ localSessions.contains(mine) })
+      {
+        reply = .failure("The session has ended.", code: .cancelled)
+      } else {
+        switch screenshotPicture(request, cancelled: cancelled) {
+        case .failure(let failure): reply = failure
+        case .success(let shot) where shot.waits:
+          return .beside { [self] in
+            var reply = screenshotFile(shot, cancelled: cancelled)
+            reply.ref = reply.ref ?? request.ref
+            return reply
+          }
+        case .success(let shot): reply = screenshotFile(shot, cancelled: cancelled)
+        }
+      }
+      if reply.ref == nil { reply.ref = request.ref }
+      return .done(reply)
+    }
+  #endif
 
   /// The span the analyzer sweeps, or with start and stop, sets it: the span now and, after a change, before.
   private func sweep(_ request: ControlRequest, cancelled: () -> Bool) -> ControlReply {
@@ -3296,8 +3317,10 @@ public final class Automation: @unchecked Sendable {
     reply.personKeeps = sessions.keptByPerson
     reply.personRecording = sessions.personRecordingSince != nil
     if let held = windowPeaks?() { reply.labels = held.scale == nil ? "reading" : "read" }
-    if let feed = FeedState.current() { reply.feeder = "\(feed.name ?? "a program") (\(feed.state))" }
-    if let borrow = BorrowRequest.current() { reply.borrower = "\(borrow.name) (process \(borrow.pid))" }
+    #if !STORE_EDITION
+      if let feed = FeedState.current() { reply.feeder = "\(feed.name ?? "a program") (\(feed.state))" }
+      if let borrow = BorrowRequest.current() { reply.borrower = "\(borrow.name) (process \(borrow.pid))" }
+    #endif
     guard isApp else { return reply }
     reply.source = status.source
     reply.picture = status.note == nil

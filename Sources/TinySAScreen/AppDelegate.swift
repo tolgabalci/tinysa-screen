@@ -84,7 +84,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var decaySetThisRun = false
   /// Other programs' requests (the command line, scripts, AI agents), through the control socket.
   private var automation: Automation!
-  private var control: ControlServer?
+  #if !STORE_EDITION
+    private var control: ControlServer?
+  #endif
   private var otherRecordings: [String] = []
   private let recordButton = ToolbarButton()
   /// ⌥ is down: Stop is Stop & Save.
@@ -612,15 +614,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
       }
     }
-    // A feeding program left out a click it got too late to type on the analyzer: said, as for other clicks that
-    // can't reach it.
-    session.onClicksDropped = { [weak self] feeder in
-      DispatchQueue.main.async {
-        MainActor.assumeIsolated {
-          self?.view.flash("\(feeder) got a click too late to pass on to the tinySA, so it was left out. Click again.")
+    #if !STORE_EDITION
+      // A feeding program left out a click it got too late to type on the analyzer: said, as for other clicks that
+      // can't reach it.
+      session.onClicksDropped = { [weak self] feeder in
+        DispatchQueue.main.async {
+          MainActor.assumeIsolated {
+            self?.view.flash("\(feeder) got a click too late to pass on to the tinySA, so it was left out. Click again.")
+          }
         }
       }
-    }
+    #endif
     // What covers the analyzer's graph in each picture (its keypad, a menu), for the peak hold not to be drawn over it.
     let keeper: SetupKeeper = setupKeeper  // made above
     let panelWatch = self.panelWatch
@@ -769,11 +773,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return
       }
       // The window alone, pictured, without the analyzer or the control socket: EditorDemo.window.
-      // A program holding the analyzer, pictured: the subtitle, the locks, Keep and Take Back (programDemo).
-      if let screen = ProcessInfo.processInfo.environment["TINYSA_SCREEN_PROGRAM_DEMO"] {
-        programDemo(screen: URL(fileURLWithPath: screen))
-        return
-      }
+      #if !STORE_EDITION
+        // A program holding the analyzer, pictured: the subtitle, the locks, Keep and Take Back (programDemo).
+        if let screen = ProcessInfo.processInfo.environment["TINYSA_SCREEN_PROGRAM_DEMO"] {
+          programDemo(screen: URL(fileURLWithPath: screen))
+          return
+        }
+      #endif
       if let screen = ProcessInfo.processInfo.environment["TINYSA_SCREEN_WINDOW_DEMO"] {
         EditorDemo.window(
           window, screen: URL(fileURLWithPath: screen),
@@ -789,10 +795,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     startControl(listening: false)
     startReferenceHold()
     startInputWatch()
-    startListening()
+    #if STORE_TRIAL
+      StoreTrial.run(automation, window: window)
+    #elseif !STORE_EDITION
+      startListening()
+    #endif
     session.delegate = self
     session.start()
-    #if DEBUG
+    #if DEBUG && !STORE_EDITION
       if let out = ProcessInfo.processInfo.environment["TINYSA_SCREEN_LIVE_CHECK"] {
         liveCheck(out: URL(fileURLWithPath: out))
       }
@@ -809,7 +819,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// Opened by a program (`--show`, TINYSA_SCREEN_BACKGROUND set): the window shown without taking the focus.
-  static let openedInBackground = ProcessInfo.processInfo.environment["TINYSA_SCREEN_BACKGROUND"] != nil
+  #if STORE_EDITION
+    static let openedInBackground = false
+  #else
+    static let openedInBackground = ProcessInfo.processInfo.environment["TINYSA_SCREEN_BACKGROUND"] != nil
+  #endif
   /// The window drawn for the README's pictures, never shown (Showcase, in debug builds only): not while the showcase
   /// is asked onto the screen (`Showcase.onScreen`).
   static var pictured: Bool {
@@ -835,54 +849,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// Why the window's controls that would reach the analyzer are locked: a program holds it (its name and purpose).
+  /// None does in the store edition (`Edition`).
   var programLock: String? {
-    guard let holder = automation?.sessions.holder else { return nil }
-    return "\(holder.name) is using the tinySA" + (holder.purpose.map { " (\($0))" } ?? "")
-      + ". To take it back, choose View › Take the tinySA Back…"
+    #if STORE_EDITION
+      return nil
+    #else
+      guard let holder = automation?.sessions.holder else { return nil }
+      return "\(holder.name) is using the tinySA" + (holder.purpose.map { " (\($0))" } ?? "")
+        + ". To take it back, choose View › Take the tinySA Back…"
+    #endif
   }
 
-  /// View › Take the tinySA Back…: asks the program holding the analyzer to let go (an event in its session, which lets
-  /// go at its next safe point); a minute later, if it hasn't, ends its hold. Each confirmed first.
-  @objc func takeBack(_ sender: Any?) {
-    guard let holder = automation.sessions.holder else { return }
-    let purpose = holder.purpose.map { " (\($0))" } ?? ""
-    let alert = NSAlert()
-    if let wanted = holder.wanted, Date().timeIntervalSince(wanted) >= 60 {
-      alert.messageText = "End \(holder.name)'s hold on the tinySA?"
-      alert.informativeText =
-        "\(holder.name) was asked to release the tinySA \(Int(Date().timeIntervalSince(wanted))) seconds ago and is "
-        + "still using it\(purpose). Ending its hold stops its work on the tinySA and runs its closing commands."
-      alert.addButton(withTitle: "End Hold")
-    } else if holder.wanted != nil {
-      view.flash("Already asked \(holder.name) to release the tinySA. If it hasn't within a minute, you can end its hold.")
-      return
-    } else {
-      alert.messageText = "Ask \(holder.name) to release the tinySA?"
-      alert.informativeText =
-        "\(holder.name) is using the tinySA\(purpose). It releases the tinySA at its next safe point. If it hasn't "
-        + "within a minute, you can end its hold."
-      alert.addButton(withTitle: "Ask to Release")
-    }
-    alert.addButton(withTitle: "Cancel")
-    quitQuestions.showing(alert, .change("Take the tinySA Back's question"), on: window)
-    alert.beginSheetModal(for: window) { [weak self] response in
-      self?.quitQuestions.answered(alert)
-      guard let self, response == .alertFirstButtonReturn else { return }
-      if holder.wanted == nil {
-        self.automation.sessions.askHolderToLetGo()
-      } else if let ended = self.automation.sessions.endHold(), !ended.onEnd.isEmpty {
-        // Its end commands, as its session's end would send them (checked when it left them).
-        let session = self.session
-        DispatchQueue.global(qos: .userInitiated).async { _ = session.console(ended.onEnd) }
+  #if !STORE_EDITION
+    /// View › Take the tinySA Back…: asks the program holding the analyzer to let go (an event in its session, which lets
+    /// go at its next safe point); a minute later, if it hasn't, ends its hold. Each confirmed first.
+    @objc func takeBack(_ sender: Any?) {
+      guard let holder = automation.sessions.holder else { return }
+      let purpose = holder.purpose.map { " (\($0))" } ?? ""
+      let alert = NSAlert()
+      if let wanted = holder.wanted, Date().timeIntervalSince(wanted) >= 60 {
+        alert.messageText = "End \(holder.name)'s hold on the tinySA?"
+        alert.informativeText =
+          "\(holder.name) was asked to release the tinySA \(Int(Date().timeIntervalSince(wanted))) seconds ago and is "
+          + "still using it\(purpose). Ending its hold stops its work on the tinySA and runs its closing commands."
+        alert.addButton(withTitle: "End Hold")
+      } else if holder.wanted != nil {
+        view.flash("Already asked \(holder.name) to release the tinySA. If it hasn't within a minute, you can end its hold.")
+        return
+      } else {
+        alert.messageText = "Ask \(holder.name) to release the tinySA?"
+        alert.informativeText =
+          "\(holder.name) is using the tinySA\(purpose). It releases the tinySA at its next safe point. If it hasn't "
+          + "within a minute, you can end its hold."
+        alert.addButton(withTitle: "Ask to Release")
+      }
+      alert.addButton(withTitle: "Cancel")
+      quitQuestions.showing(alert, .change("Take the tinySA Back's question"), on: window)
+      alert.beginSheetModal(for: window) { [weak self] response in
+        self?.quitQuestions.answered(alert)
+        guard let self, response == .alertFirstButtonReturn else { return }
+        if holder.wanted == nil {
+          self.automation.sessions.askHolderToLetGo()
+        } else if let ended = self.automation.sessions.endHold(), !ended.onEnd.isEmpty {
+          // Its end commands, as its session's end would send them (checked when it left them).
+          let session = self.session
+          DispatchQueue.global(qos: .userInitiated).async { _ = session.console(ended.onEnd) }
+        }
       }
     }
-  }
 
-  /// View › Keep the tinySA to Myself: programs' changes to the analyzer wait while it's on (a call, the person's own
-  /// recording); what only looks at it goes on.
-  @objc func toggleKeep(_ sender: Any?) {
-    automation.sessions.keptByPerson.toggle()
-  }
+    /// View › Keep the tinySA to Myself: programs' changes to the analyzer wait while it's on (a call, the person's own
+    /// recording); what only looks at it goes on.
+    @objc func toggleKeep(_ sender: Any?) {
+      automation.sessions.keptByPerson.toggle()
+    }
+  #endif
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
@@ -907,7 +928,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     return false
   }
 
-  #if DEBUG
+  #if DEBUG && !STORE_EDITION
     /// For a check of quitting during a program's session, without the person: once `folder`/quit appears, the app is
     /// asked to quit; the question it shows is written to `folder`/question.txt (none: "no question") and answered
     /// Quit, as the person would.
@@ -991,22 +1012,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// What to ask before quitting while programs use the tinySA through the app: nil when none does.
   private func quitQuestion() -> NSAlert? {
-    let using = automation?.sessions.all ?? []
-    guard !using.isEmpty else { return nil }
-    let alert = NSAlert()
-    let names = using.map(\.name)
-    let first = using[0]
-    alert.messageText =
-      names.count == 1
-      ? "\(first.name) is using the tinySA" + (first.purpose.map { " (\($0))" } ?? "")
-      : "\(names.dropLast().joined(separator: ", ")) and \(names.last!) are using the tinySA"
-    alert.informativeText =
-      "Quitting \(Edition.name) ends \(names.count == 1 ? "its session" : "their sessions"). Recordings are saved and "
-      + "closing commands run. Anything else \(names.count == 1 ? "it's" : "they're") doing stops. Quit anyway?"
-    alert.addButton(withTitle: "Quit")
-    alert.addButton(withTitle: "Cancel")
-    shownQuestion = alert
-    return alert
+    #if STORE_EDITION
+      return nil
+    #else
+      let using = automation?.sessions.all ?? []
+      guard !using.isEmpty else { return nil }
+      let alert = NSAlert()
+      let names = using.map(\.name)
+      let first = using[0]
+      alert.messageText =
+        names.count == 1
+        ? "\(first.name) is using the tinySA" + (first.purpose.map { " (\($0))" } ?? "")
+        : "\(names.dropLast().joined(separator: ", ")) and \(names.last!) are using the tinySA"
+      alert.informativeText =
+        "Quitting \(Edition.name) ends \(names.count == 1 ? "its session" : "their sessions"). Recordings are saved and "
+        + "closing commands run. Anything else \(names.count == 1 ? "it's" : "they're") doing stops. Quit anyway?"
+      alert.addButton(withTitle: "Quit")
+      alert.addButton(withTitle: "Cancel")
+      shownQuestion = alert
+      return alert
+    #endif
   }
 
   /// The quit question answered Cancel: what waited for the quit goes on. The check at launch, answered Not Now by the
@@ -1115,7 +1140,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       window.setFrame(frame, display: false)
       WindowPlace.save(window, frame: frame)
     }
-    control?.stop()
+    #if !STORE_EDITION
+      control?.stop()
+    #endif
     // Programs' sessions and recordings were waited for as the quit was asked (`finishThenQuit`). Quit Now chosen
     // there, or a session stuck: the end commands of those still listed sent at once, so the analyzer is put back as
     // each program asked, and the files of GIFs still being written removed, nothing left behind.
@@ -1993,59 +2020,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     automation.onSetUp = { [weak self] outcome in
       DispatchQueue.main.async { self?.setUpDone(outcome, by: .program) }
     }
-    // A program closing the window a program opened (`--show`): never one the person opened or has turned to since,
-    // and not while a recording, the editor or another program's session would be cut short.
-    automation.onClose = { [weak self] in
-      DispatchQueue.main.sync {
-        guard let self else { return ControlReply(ok: true) }
-        var reply = ControlReply(ok: true)
-        reply.closed = false
-        if !Self.openedInBackground {
-          reply.note = "\(Edition.name)'s window stays open because the person opened it."
+    #if !STORE_EDITION
+      // A program closing the window a program opened (`--show`): never one the person opened or has turned to since,
+      // and not while a recording, the editor or another program's session would be cut short.
+      automation.onClose = { [weak self] in
+        DispatchQueue.main.sync {
+          guard let self else { return ControlReply(ok: true) }
+          var reply = ControlReply(ok: true)
+          reply.closed = false
+          if !Self.openedInBackground {
+            reply.note = "\(Edition.name)'s window stays open because the person opened it."
+            return reply
+          }
+          if self.personTurnedToWindow {
+            reply.note = "\(Edition.name)'s window stays open because the person is using it."
+            return reply
+          }
+          if self.gifs.isBusy {
+            return .failure(
+              "\(Edition.name)'s window stays open. Closing it would cut short a recording or a GIF open in the editor.",
+              code: .busy)
+          }
+          let others = self.automation.sessions.all.map(\.name) + self.automation.recordingsNow
+          if !others.isEmpty {
+            return .failure(
+              "\(Edition.name)'s window stays open. Still using it: \(others.joined(separator: ", ")).", code: .busy)
+          }
+          reply.closed = true
+          self.quitAgreed = true  // the program asked: nothing to ask the person
+          // A moment first, for this reply (and a session's last line) to reach the program.
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { NSApp.terminate(nil) }
           return reply
         }
-        if self.personTurnedToWindow {
-          reply.note = "\(Edition.name)'s window stays open because the person is using it."
-          return reply
-        }
-        if self.gifs.isBusy {
-          return .failure(
-            "\(Edition.name)'s window stays open. Closing it would cut short a recording or a GIF open in the editor.",
-            code: .busy)
-        }
-        let others = self.automation.sessions.all.map(\.name) + self.automation.recordingsNow
-        if !others.isEmpty {
-          return .failure(
-            "\(Edition.name)'s window stays open. Still using it: \(others.joined(separator: ", ")).", code: .busy)
-        }
-        reply.closed = true
-        self.quitAgreed = true  // the program asked: nothing to ask the person
-        // A moment first, for this reply (and a session's last line) to reach the program.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { NSApp.terminate(nil) }
-        return reply
       }
-    }
-    if listening { startListening() }
-    #if STORE_TRIAL
-      StoreTrial.run(automation, window: window)
+    #endif
+    #if !STORE_EDITION
+      if listening { startListening() }
     #endif
   }
 
-  /// The control socket opened, programs' way to the app: once everything `automation` asks the window for is set
-  /// (`startReferenceHold`, `startInputWatch`), so no program's request reads one of those as the main thread writes it.
-  private func startListening() {
-    let automation = automation!
-    let server = ControlServer { request, connection in automation.handle(request, on: connection) }
-    do {
-      try server.start()
-      control = server
-    } catch {
-      // Another copy of the app answers already, or the socket can't be made: the window works without it.
-      FileHandle.standardError.write(Data("\(Edition.name): no control socket (\(error))\n".utf8))
+  #if !STORE_EDITION
+    /// The control socket opened, programs' way to the app: once everything `automation` asks the window for is set
+    /// (`startReferenceHold`, `startInputWatch`), so no program's request reads one of those as the main thread writes it.
+    private func startListening() {
+      let automation = automation!
+      let server = ControlServer { request, connection in automation.handle(request, on: connection) }
+      do {
+        try server.start()
+        control = server
+      } catch {
+        // Another copy of the app answers already, or the socket can't be made: the window works without it.
+        FileHandle.standardError.write(Data("\(Edition.name): no control socket (\(error))\n".utf8))
+      }
     }
-  }
+  #endif
 
-  #if DEBUG
+  #if DEBUG && !STORE_EDITION
     /// A program holding the analyzer, pictured without the analyzer, the control socket or the person's focus (as the
     /// other demos): the subtitle naming it, a click and Escape locked, Custom Span's Set locked, the View menu's items,
     /// Keep the tinySA to Myself with a program waiting, Take Back's two steps, and the end. Each step's state printed.
@@ -2249,7 +2279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     traces.updateDecay()  // the tinySA's markers chosen or let go: Max Decay's trace is another
     // For a feeder that follows it: the analyzer's markers only when they're chosen, so they never show with the
     // app's peaks (written when it changes).
-    FeedMarkers.want(Preferences.analyzerMarkers)
+    tellFeeder(markers: Preferences.analyzerMarkers)
     let kept = Preferences.keptSeconds
     guard kept != keptSeconds else { return }
     keptSeconds = kept
@@ -3869,8 +3899,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     + "and turns off the markers with no peak to mark. Trace 2 holds their peaks in Max Hold, so the markers and their "
     + "readouts are green. Each of its levels stays the Peak hold time after the trace last reached it, as a label "
     + "does, and Clear Peaks starts it over. Max Decay moves to Trace 3 meanwhile, hidden under a 1-minute Peak hold "
-    + "time, and programs reading Trace 2 (data 1) get its held levels. On the tinySA: MARKER for markers, TRACE › "
-    + "CALC › MAX HOLD for a held trace."
+    + "time" + programsReadTraceTwo + ". On the tinySA: MARKER for markers, TRACE › CALC › MAX HOLD for a held trace."
+  #if STORE_EDITION
+    private static let programsReadTraceTwo = ""
+  #else
+    private static let programsReadTraceTwo = ", and programs reading Trace 2 (data 1) get its held levels"
+  #endif
   private var ownMarkersTip: String { Self.ownMarkersTip }
 
   /// Peaks › Custom Labels…: how they work, and Turn On Labels where Peaks is None or tinySA Markers.
@@ -3926,6 +3960,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     show()
   }
 
+  /// The window's choice of the analyzer's own markers, told to a feeder that follows it (`FeedMarkers`).
+  private func tellFeeder(markers on: Bool) {
+    #if !STORE_EDITION
+      FeedMarkers.want(on)
+    #endif
+  }
+
   /// Whether the analyzer's own markers can be had from here: turned on over USB, by the feeder that follows the
   /// window's choice (`FeedMarkers`), or by borrowing the analyzer from its feeder.
   private var ownMarkersAvailable: Bool {
@@ -3951,7 +3992,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     markersOffTries = 0
     Preferences.peakHold = false
     Preferences.analyzerMarkers = true
-    FeedMarkers.want(true)
+    tellFeeder(markers: true)
     guard status.feederMarkers == nil else { return }
     // Borrowed from a feeder: the live trace, as before (starting a held trace over would borrow the analyzer again
     // every Peak hold time).
@@ -4010,7 +4051,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       Preferences.markersHeldOn = before  // not held there: a hold restart or markers turned on at the tinySA later
       Preferences.analyzerMarkers = false
       Preferences.peakHold = peaksBefore
-      FeedMarkers.want(false)
+      tellFeeder(markers: false)
       self.setupKeeper.mayHaveChanged()  // some of the commands may have gone: read before Max Decay is put right
       self.applyDecayRule(announce: false)
     }
@@ -4086,7 +4127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     markersOffRetry = .distantPast
     Preferences.analyzerMarkers = false
     markersGoneBy = Date().addingTimeInterval(status.feeder == nil ? 5 : 15)
-    FeedMarkers.want(false)
+    tellFeeder(markers: false)
     // A feeder that follows the choice turns them off, its word waited for (`markersInTheWay`), through a borrow of the
     // analyzer too (its "off" ends the wait). One that says "off" already while markers show (turned on by a click on
     // the picture, the choice back to these before it looked again) may not hear of it: if they still show a moment
@@ -4198,8 +4239,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return status.note.map { "\(feeder) can't lend the tinySA right now. \($0)" }
         ?? "The tinySA's markers need a tinySA Ultra."
     }
-    return "The tinySA's markers need a tinySA Ultra connected by USB, or a program that sends its pictures "
-      + "and lends it."
+    #if STORE_EDITION
+      return "The tinySA's markers need a tinySA Ultra connected by USB."
+    #else
+      return "The tinySA's markers need a tinySA Ultra connected by USB, or a program that sends its pictures "
+        + "and lends it."
+    #endif
   }
 
   /// Until when markers on the analyzer's screen are taken for ones just turned off, not ones turned on there.
@@ -4311,7 +4356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     markersGone.startOver()
     Preferences.peakHold = false
     Preferences.analyzerMarkers = true
-    FeedMarkers.want(true)
+    tellFeeder(markers: true)
     view.flash("The tinySA's markers are on, so Peak hold is off. To turn it back on, use the Peaks menu.")
   }
 
@@ -5992,9 +6037,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     NSWorkspace.shared.open(Self.repository)
   }
 
-  @objc func openIntegrationGuide(_ sender: Any?) {
-    NSWorkspace.shared.open(Self.repository.appendingPathComponent("blob/main/docs/INTEGRATION.md"))
-  }
+  #if !STORE_EDITION
+    @objc func openIntegrationGuide(_ sender: Any?) {
+      NSWorkspace.shared.open(Self.repository.appendingPathComponent("blob/main/docs/INTEGRATION.md"))
+    }
+  #endif
 
   /// The About box (`AboutWindow`), over the main window's screen.
   @objc func showAbout(_ sender: Any?) {
@@ -6022,17 +6069,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     case #selector(toggleReplay(_:)):
       item.title = replay == nil ? "Replay" : "Stop Replay"
       return window.isKeyWindow && window.attachedSheet == nil  // elsewhere ⌫ deletes
-    case #selector(takeBack(_:)):
-      let holder = automation?.sessions.holder
-      if let holder, let wanted = holder.wanted, Date().timeIntervalSince(wanted) >= 60 {
-        item.title = "End \(holder.name)'s Hold…"
-      } else {
-        item.title = "Take the tinySA Back…"
-      }
-      return holder != nil && window.attachedSheet == nil
-    case #selector(toggleKeep(_:)):
-      item.state = automation?.sessions.keptByPerson == true ? .on : .off
-      return true
+    #if !STORE_EDITION
+      case #selector(takeBack(_:)):
+        let holder = automation?.sessions.holder
+        if let holder, let wanted = holder.wanted, Date().timeIntervalSince(wanted) >= 60 {
+          item.title = "End \(holder.name)'s Hold…"
+        } else {
+          item.title = "Take the tinySA Back…"
+        }
+        return holder != nil && window.attachedSheet == nil
+      case #selector(toggleKeep(_:)):
+        item.state = automation?.sessions.keptByPerson == true ? .on : .off
+        return true
+    #endif
     case #selector(togglePen(_:)):
       item.state = view.tool == .pen ? .on : .off
       return true
@@ -6337,7 +6386,7 @@ final class LastRecordingOpener {
   }
 }
 
-#if DEBUG
+#if DEBUG && !STORE_EDITION
   /// For checking 1.5.0's new parts on the analyzer itself, in debug builds only: with TINYSA_SCREEN_LIVE_CHECK set to
   /// a folder, once the analyzer is on USB the app goes through them as a user would (the frequencies under the graph,
   /// the span picker's Set, the analyzer's own markers on and off, markers turned on at the analyzer, its keypad over

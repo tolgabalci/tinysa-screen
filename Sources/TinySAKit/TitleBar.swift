@@ -36,30 +36,34 @@ public enum TitleBar {
     recordingFor names: [String], using sessions: [Sessions.Entry], keptByPerson: Bool,
     waiting: [Sessions.Waiter] = []
   ) -> String {
-    var parts: [String] = []
-    if let holder = sessions.first(where: { $0.holds && !$0.ended }) {
-      parts.append("\(holder.name) is using the tinySA" + (holder.purpose.map { ": \($0)" } ?? ""))
-      if holder.quiet { parts.append("Live screen off") }
-    } else if !sessions.isEmpty {
-      let named = sessions.map { $0.name + ($0.purpose.map { " (\($0))" } ?? "") }
-      parts.append("\(named.joined(separator: ", ")) using the tinySA")
-    }
-    // Programs waiting their turn, each named once, and what for: the person first.
-    var waiters: [String] = []
-    for waiter in waiting where !waiter.why.isHolder && !waiters.contains(waiter.name) { waiters.append(waiter.name) }
-    if !waiters.isEmpty {
-      let who = waiters.joined(separator: ", ")
-      parts.append(
-        keptByPerson
-          ? "\(who) waiting for you" : "\(who) waiting for your recording")
-    } else if keptByPerson {
-      parts.append("Keep the tinySA to Myself is on")
-    }
-    // Programs waiting for another's hold.
-    var queued: [String] = []
-    for waiter in waiting where waiter.why.isHolder && !queued.contains(waiter.name) { queued.append(waiter.name) }
-    if !queued.isEmpty { parts.append("\(queued.joined(separator: ", ")) waiting their turn") }
-    if !names.isEmpty { parts.append("Recording for \(names.joined(separator: ", "))") }
-    return parts.isEmpty ? tagline : parts.joined(separator: " · ")
+    #if STORE_EDITION
+      return tagline  // no program uses the tinySA through it (`Edition`)
+    #else
+      var parts: [String] = []
+      if let holder = sessions.first(where: { $0.holds && !$0.ended }) {
+        parts.append("\(holder.name) is using the tinySA" + (holder.purpose.map { ": \($0)" } ?? ""))
+        if holder.quiet { parts.append("Live screen off") }
+      } else if !sessions.isEmpty {
+        let named = sessions.map { $0.name + ($0.purpose.map { " (\($0))" } ?? "") }
+        parts.append("\(named.joined(separator: ", ")) using the tinySA")
+      }
+      // Programs waiting their turn, each named once, and what for: the person first.
+      var waiters: [String] = []
+      for waiter in waiting where !waiter.why.isHolder && !waiters.contains(waiter.name) { waiters.append(waiter.name) }
+      if !waiters.isEmpty {
+        let who = waiters.joined(separator: ", ")
+        parts.append(
+          keptByPerson
+            ? "\(who) waiting for you" : "\(who) waiting for your recording")
+      } else if keptByPerson {
+        parts.append("Keep the tinySA to Myself is on")
+      }
+      // Programs waiting for another's hold.
+      var queued: [String] = []
+      for waiter in waiting where waiter.why.isHolder && !queued.contains(waiter.name) { queued.append(waiter.name) }
+      if !queued.isEmpty { parts.append("\(queued.joined(separator: ", ")) waiting their turn") }
+      if !names.isEmpty { parts.append("Recording for \(names.joined(separator: ", "))") }
+      return parts.isEmpty ? tagline : parts.joined(separator: " · ")
+    #endif
   }
 }

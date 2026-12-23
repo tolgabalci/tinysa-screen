@@ -59,71 +59,75 @@ final class InstrumentTests: XCTestCase {
     XCTAssertEqual(Session.shortVersion("1.2.52"), "v1.2.52")
   }
 
-  /// Who has the port is waited for however long it takes, and the port opened only once it's known no other program
-  /// has it: a program that opened it without exclusive access doesn't refuse another open. On a busy Mac lsof took
-  /// 5.7 s, and over 10 s once. Past `PortUsers.slow` the window says the session is checking, and only a hung lsof
-  /// (past `PortUsers.limit`) is stopped, who has the port not known then. Here the times are scaled down: the note
-  /// after 0.05 s, the answer after 0.4 s.
-  func testWhoHasThePortIsWaitedForAndNeverTakenForFree() {
-    XCTAssertNil(PortUsers.of("/dev/null", limit: 0.001), "hung: not known")
+  #if !STORE_EDITION
+    /// Who has the port is waited for however long it takes, and the port opened only once it's known no other program
+    /// has it: a program that opened it without exclusive access doesn't refuse another open. On a busy Mac lsof took
+    /// 5.7 s, and over 10 s once. Past `PortUsers.slow` the window says the session is checking, and only a hung lsof
+    /// (past `PortUsers.limit`) is stopped, who has the port not known then. Here the times are scaled down: the note
+    /// after 0.05 s, the answer after 0.4 s.
+    func testWhoHasThePortIsWaitedForAndNeverTakenForFree() {
+      XCTAssertNil(PortUsers.of("/dev/null", limit: 0.001), "hung: not known")
 
-    let session = Session()
-    session.devices = { [Device(path: "/dev/null", product: "tinySA4", serialNumber: "none")] }
-    session.portUsersNote = 0.05
-    let asks = LockedValue(0)
-    session.portUsers = { _ in
-      asks.locked { asks.value += 1 }
-      Thread.sleep(forTimeInterval: 0.4)
-      return []
+      let session = Session()
+      session.devices = { [Device(path: "/dev/null", product: "tinySA4", serialNumber: "none")] }
+      session.portUsersNote = 0.05
+      let asks = LockedValue(0)
+      session.portUsers = { _ in
+        asks.locked { asks.value += 1 }
+        Thread.sleep(forTimeInterval: 0.4)
+        return []
+      }
+      session.start()
+      defer { session.stop() }
+      let checking = "Checking whether another program is using the tinySA…"
+      var notes: [String] = []
+      let until = Date() + 3
+      while session.status.why != "not-answering", Date() < until {
+        if let note = session.status.note, notes.last != note { notes.append(note) }
+        Thread.sleep(forTimeInterval: 0.01)
+      }
+      XCTAssertTrue(notes.contains(checking), "the note while it checks: \(notes)")
+      XCTAssertEqual(session.status.why, "not-answering", "the port opened once none was known to have it")
+      XCTAssertEqual(asks.locked { asks.value }, 1, "one check, waited for")
     }
-    session.start()
-    defer { session.stop() }
-    let checking = "Checking whether another program is using the tinySA…"
-    var notes: [String] = []
-    let until = Date() + 3
-    while session.status.why != "not-answering", Date() < until {
-      if let note = session.status.note, notes.last != note { notes.append(note) }
-      Thread.sleep(forTimeInterval: 0.01)
+  #endif
+
+  #if !STORE_EDITION
+    /// Who has the tinySA's port, as the window's note names them: tinySA Screen's own command line by the program it
+    /// works for (its --name, the console, else the program that ran it), as that program's session is named; the app
+    /// itself as it is. A program by its script's name when an interpreter or a shell runs it.
+    func testThePortsUsersAreNamedForTheirPrograms() throws {
+      let send = ["/usr/local/bin/tinysa-screen", "send", "--stdin", "--name", "survey.py", "--hold"]
+      XCTAssertEqual(
+        PortUsers.commandLine(arguments: send, parent: "python3"), "survey.py via \(Edition.name)'s command line")
+      XCTAssertEqual(
+        PortUsers.commandLine(arguments: ["tinysa-screen", "peaks", "-s", "10"], parent: "bench.sh"),
+        "bench.sh via \(Edition.name)'s command line")
+      XCTAssertEqual(
+        PortUsers.commandLine(arguments: ["tinysa-screen", "console", "--hold"], parent: "zsh"),
+        "console via \(Edition.name)'s command line")
+      XCTAssertNil(PortUsers.commandLine(arguments: ["tinysa-screen"], parent: "launchd"), "the app")
+      XCTAssertNil(PortUsers.commandLine(arguments: ["tinysa-screen", "-psn_0_12345"], parent: "launchd"), "the app")
+      XCTAssertNil(PortUsers.commandLine(arguments: ["tinysa-screen", "trace"], parent: nil), "no name to give")
+
+      XCTAssertEqual(Programs.name(running: ["/usr/bin/python3", "/Users/me/survey.py", "--sleds", "2"]), "survey.py")
+      XCTAssertEqual(Programs.name(running: ["python3.12", "-m", "bench.run"]), "bench.run")
+      XCTAssertEqual(Programs.name(running: ["python3", "-c", "print(1)"]), "python3")
+      XCTAssertEqual(Programs.name(running: ["-zsh"]), "zsh")
+      XCTAssertEqual(Programs.name(running: ["/bin/bash", "./run.sh"]), "run.sh")
+      XCTAssertEqual(Programs.name(running: ["/Applications/Tool.app/Contents/MacOS/Tool", "--x"]), "Tool")
+
+      // A process of this user's: its arguments as it was started, and this process as its parent.
+      let sleeper = Process()
+      sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
+      sleeper.arguments = ["30"]
+      try sleeper.run()
+      defer { sleeper.terminate() }
+      XCTAssertEqual(Programs.arguments(of: sleeper.processIdentifier)?.last, "30")
+      XCTAssertEqual(Programs.parent(of: sleeper.processIdentifier), getpid())
+      XCTAssertEqual(Programs.name(sleeper.processIdentifier), "sleep")
     }
-    XCTAssertTrue(notes.contains(checking), "the note while it checks: \(notes)")
-    XCTAssertEqual(session.status.why, "not-answering", "the port opened once none was known to have it")
-    XCTAssertEqual(asks.locked { asks.value }, 1, "one check, waited for")
-  }
-
-  /// Who has the tinySA's port, as the window's note names them: tinySA Screen's own command line by the program it
-  /// works for (its --name, the console, else the program that ran it), as that program's session is named; the app
-  /// itself as it is. A program by its script's name when an interpreter or a shell runs it.
-  func testThePortsUsersAreNamedForTheirPrograms() throws {
-    let send = ["/usr/local/bin/tinysa-screen", "send", "--stdin", "--name", "survey.py", "--hold"]
-    XCTAssertEqual(
-      PortUsers.commandLine(arguments: send, parent: "python3"), "survey.py via \(Edition.name)'s command line")
-    XCTAssertEqual(
-      PortUsers.commandLine(arguments: ["tinysa-screen", "peaks", "-s", "10"], parent: "bench.sh"),
-      "bench.sh via \(Edition.name)'s command line")
-    XCTAssertEqual(
-      PortUsers.commandLine(arguments: ["tinysa-screen", "console", "--hold"], parent: "zsh"),
-      "console via \(Edition.name)'s command line")
-    XCTAssertNil(PortUsers.commandLine(arguments: ["tinysa-screen"], parent: "launchd"), "the app")
-    XCTAssertNil(PortUsers.commandLine(arguments: ["tinysa-screen", "-psn_0_12345"], parent: "launchd"), "the app")
-    XCTAssertNil(PortUsers.commandLine(arguments: ["tinysa-screen", "trace"], parent: nil), "no name to give")
-
-    XCTAssertEqual(Programs.name(running: ["/usr/bin/python3", "/Users/me/survey.py", "--sleds", "2"]), "survey.py")
-    XCTAssertEqual(Programs.name(running: ["python3.12", "-m", "bench.run"]), "bench.run")
-    XCTAssertEqual(Programs.name(running: ["python3", "-c", "print(1)"]), "python3")
-    XCTAssertEqual(Programs.name(running: ["-zsh"]), "zsh")
-    XCTAssertEqual(Programs.name(running: ["/bin/bash", "./run.sh"]), "run.sh")
-    XCTAssertEqual(Programs.name(running: ["/Applications/Tool.app/Contents/MacOS/Tool", "--x"]), "Tool")
-
-    // A process of this user's: its arguments as it was started, and this process as its parent.
-    let sleeper = Process()
-    sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
-    sleeper.arguments = ["30"]
-    try sleeper.run()
-    defer { sleeper.terminate() }
-    XCTAssertEqual(Programs.arguments(of: sleeper.processIdentifier)?.last, "30")
-    XCTAssertEqual(Programs.parent(of: sleeper.processIdentifier), getpid())
-    XCTAssertEqual(Programs.name(sleeper.processIdentifier), "sleep")
-  }
+  #endif
 
   /// Tests never open an analyzer on the Mac they run on: a tinySA on its USB may be in someone's use,
   /// so in a test the instruments on USB are none, unless a stand-in's port is named. Listing them reads the IOKit

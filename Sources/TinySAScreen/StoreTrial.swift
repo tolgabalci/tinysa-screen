@@ -2,8 +2,8 @@
   import AppKit
   import TinySAKit
 
-  /// The app in the Mac App Store's sandbox, tried on a tinySA (built with -DSTORE_TRIAL by scripts/store-trial.sh, under
-  /// a bundle ID of its own, so with settings of its own). It makes no sound and asks nothing as it opens. Once it's
+  /// The store edition in its sandbox, tried on a tinySA (built with -DSTORE_TRIAL on top of STORE_EDITION by
+  /// scripts/store-trial.sh, under a bundle ID of its own, so with settings of its own). It makes no sound and asks nothing as it opens. Once it's
   /// open it says on its standard output what works in there, a line each, and quits by itself.
   enum StoreTrial {
     /// Before the settings are read: silent, no questions, the tinySA's own markers and traces left as they are.
@@ -23,7 +23,6 @@
     @MainActor
     static func run(_ automation: Automation, window: NSWindow) {
       say("sandbox", ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] ?? "none")
-      say("socket", "\(Integration.controlSocket.path.utf8.count) bytes of 104")
       let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
       let thread = Thread {
         func ask(_ name: String, _ command: String, _ change: (inout ControlRequest) -> Void = { _ in }) {

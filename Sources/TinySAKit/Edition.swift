@@ -35,7 +35,7 @@ public enum Edition: CaseIterable, Sendable {
   public var bundleIdentifier: String {
     switch self {
     case .download: "io.github.tolgabalci.tinysa-screen"
-    case .store: "io.github.tolgabalci.analyzer-screen"
+    case .store: "com.tolgabalci.analyzerscreen"
     }
   }
 }

@@ -103,11 +103,13 @@ enum Preferences {
     #if DEBUG
       if let own = TestSettings.own { return own }
     #endif
-    if Bundle.main.bundleIdentifier == nil, let id = CommandLineTool.appBundle.bundleIdentifier,
-      let app = UserDefaults(suiteName: id)
-    {
-      return app
-    }
+    #if !STORE_EDITION
+      if Bundle.main.bundleIdentifier == nil, let id = CommandLineTool.appBundle.bundleIdentifier,
+        let app = UserDefaults(suiteName: id)
+      {
+        return app
+      }
+    #endif
     return .standard
   }()
 
