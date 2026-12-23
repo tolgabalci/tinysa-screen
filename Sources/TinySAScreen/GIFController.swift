@@ -166,6 +166,9 @@ final class GIFController {
     guard let index = editors.firstIndex(where: { $0.model === model }) else { return }
     let editor = editors.remove(at: index)
     model.pause()
+    #if STORE_EDITION
+      model.stopChoosing()
+    #endif
     editor.close()
     window?.makeKeyAndOrderFront(nil)
     onChange?()
@@ -189,12 +192,49 @@ final class GIFController {
     guard let url = typed.url, typed.canSave else { return "" }
     do {
       if typed.status == .new { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+      #if STORE_EDITION
+        guard FolderPanel.opensHere else {
+          keepInMain(url, model)
+          return ""
+        }
+      #endif
       Preferences.saveFolder = try SaveFolder.chosen(url)
       return ""
     } catch {
       return "Couldn't create the folder \(url.lastPathComponent). \(error.localizedDescription) "
     }
   }
+
+  #if STORE_EDITION
+    /// In Liquid Glass, where only the app's main program can make a bookmark that lasts (`FolderHelper`): the folder is
+    /// used at once, by its path and held open, and has its bookmark a moment later. A quit waits for it.
+    private func keepInMain(_ url: URL, _ model: TrimModel) {
+      if let picked = model.pickedFolder, picked.isAt(url) {
+        Preferences.saveFolder = picked
+        return
+      }
+      let held = [Preferences.saveFolder.open(), model.heldFolder]  // a folder typed may be in either
+      let folder = SaveFolder.unkept(url)
+      let passed = folder.isUsual ? nil : try? url.bookmarkData()
+      Preferences.saveFolder = folder
+      heldFolders = held
+      guard let passed else { return }
+      keeping += 1
+      FolderHelper.ask(FolderRequest(.keep, folder: passed)) { [weak self] outcome in
+        guard let self else { return }
+        if case .folder(let kept) = outcome {
+          if Preferences.saveFolder == folder { Preferences.saveFolder = kept }
+        } else {
+          AppDelegate.log.error("the folder chosen has no bookmark: it's known until the app quits")
+        }
+        self.keeping -= 1
+        self.settled()
+      }
+    }
+
+    /// The last folder's leave to be used, for GIFs and screenshots until it has its bookmark.
+    private var heldFolders: [FolderAccess?] = []
+  #endif
 
   #if DEBUG
     /// The editors' windows and models, for the demo's script.
@@ -240,8 +280,16 @@ final class GIFController {
 
   private func saved() {
     saving -= 1
-    guard saving == 0 else { return }
-    onMaking?(nil)
+    if saving == 0 { onMaking?(nil) }
+    settled()
+  }
+
+  /// Folders being kept by the app's main program (`keepInMain`).
+  private var keeping = 0
+
+  /// Once nothing is being saved, what waited for it.
+  private func settled() {
+    guard saving == 0, keeping == 0 else { return }
     let waiting = whenSaved
     whenSaved.removeAll()
     for done in waiting { done() }
@@ -252,14 +300,14 @@ final class GIFController {
   func finish(then done: @escaping () -> Void) {
     if isRecording { stopRecording(.save) }
     for editor in editors { finishEditing(editor.model, .save) }
-    if saving == 0 {
+    if saving == 0, keeping == 0 {
       done()
     } else {
       whenSaved.append(done)
     }
   }
 
-  var isBusy: Bool { isRecording || !editors.isEmpty || saving > 0 }
+  var isBusy: Bool { isRecording || !editors.isEmpty || saving > 0 || keeping > 0 }
 
   private func save(_ clip: Clip, trim: Trim, options: GIFOptions, hold: GIFHold, note: String = "") {
     view.flash(note + "Making the GIF…")

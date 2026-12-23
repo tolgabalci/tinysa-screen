@@ -237,6 +237,10 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   and tested in both.
 - The store edition runs in Apple's sandbox. A folder the person picked opens only through its bookmark
   (`SaveFolder.open`, `FolderAccess`), and its own home is its container.
+- The store edition's copy in Liquid Glass is signed with `app-sandbox` and `inherit` alone (macOS ends it with more), so
+  it can use a folder it has a bookmark to, and can't show a file panel or make a bookmark that lasts. The app's main
+  program does both for it, started for that alone (`FolderHelper`, `FolderDesk`). A panel is made in `FolderPanel` and
+  nowhere else (`FolderRequestTests`), and anything new that needs an entitlement goes the same way.
 - Up to 1.8.2 the download was tinySA Screen.app. A hidden link at that path keeps set-ups that name it working
   (`OldPath`, and the cask), and is never put in the place of an app that's there.
 

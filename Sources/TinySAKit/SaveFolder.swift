@@ -64,6 +64,19 @@ public struct SaveFolder: Equatable, Sendable {
     return SaveFolder(bookmark: try url.bookmarkData(options: scoped ? .withSecurityScope : []), path: url.path)
   }
 
+  /// `url` as the chosen folder with no bookmark yet, for a program that can't make one that lasts (`FolderHelper`).
+  public static func unkept(_ url: URL, usual: URL = usualURL) -> SaveFolder {
+    let url = url.standardizedFileURL
+    let same = url.resolvingSymlinksInPath().path == usual.resolvingSymlinksInPath().path
+    return same ? .usual : SaveFolder(path: url.path)
+  }
+
+  /// Whether that's the folder at `url`.
+  public func isAt(_ url: URL, usual: URL = usualURL) -> Bool {
+    let here = path.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? usual
+    return here.resolvingSymlinksInPath().path == url.resolvingSymlinksInPath().path
+  }
+
   public var isUsual: Bool { path == nil }
 
   /// The chosen folder open for use until what this returns is closed or let go. Nothing to open for the usual folder,

@@ -183,6 +183,9 @@ PeakOverlay.roomAbove = Preferences.allowLabelOverflow && !PeakOverlay.roomRefus
     FileHandle.standardError.write(Data("\(Edition.name) from the App Store has no command line.\n".utf8))
     exit(2)
   }
+
+  // Started by the copy in Liquid Glass to show a folder panel, or keep a folder, for it.
+  if MainActor.assumeIsolated({ FolderHelper.runIfAsked() }) { exit(0) }
 #endif
 
 // The app's other copy in this one's place, if its look is the one wanted (`LookChoice`): before anything of AppKit's.

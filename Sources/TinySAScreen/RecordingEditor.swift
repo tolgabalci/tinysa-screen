@@ -737,6 +737,7 @@ struct RecordingEditor: View {
         .textFieldStyle(.roundedBorder)
         .truncationMode(.head)  // a long path shows its end: the folder's own name
         .focused($typingFolder)
+        .disabled(model.choosing)
         .frame(minWidth: 220, maxWidth: .infinity)
         .layoutPriority(1)
         .help("The folder for the GIF, remembered for next time. Type a path or drop a folder here.")
@@ -758,6 +759,7 @@ struct RecordingEditor: View {
         }
       Button("Choose…") { model.chooseFolder() }
         .help("Chooses the folder to save the GIF in")
+        .disabled(model.choosing)
         .fixedSize()
       Button("Save") { save() }
         .keyboardShortcut(.defaultAction)
@@ -830,6 +832,7 @@ struct RecordingEditor: View {
   }
 
   private var folderNote: (text: String, problem: Bool)? {
+    if model.panelFailed { return ("Couldn't open the folder panel. Drop a folder on Save to.", true) }
     if model.folder == model.keptFolder, model.keptFolderMissing {
       return ("Folder not found. GIFs go to \(SaveFolder.usualInWords) until it's available again.", false)
     }
@@ -1384,15 +1387,29 @@ final class TrimModel: ObservableObject {
   /// Cancel, or the window's close button, is asking before the recording is deleted.
   @Published var confirmingDelete = false
   /// Save to: the folder as typed, chosen or dropped, and what it comes to.
-  @Published var folder: String { didSet { folderStatus = status(of: folder) } }
+  @Published var folder: String {
+    didSet {
+      folderStatus = status(of: folder)
+      panelFailed = false
+    }
+  }
   @Published private(set) var folderStatus: SaveFolder.Typed.Status
   /// The folder kept from the last GIF saved, as Save to first shows it, and whether it's missing (on a drive that's
   /// unplugged, say: the GIF then goes to the usual folder, as before).
   let keptFolder: String
   let keptFolderMissing: Bool
-  /// The folder kept, whose own folders can be typed too, and the last one dropped, the app's to use while it's held.
+  /// The folder kept, whose own folders can be typed too, and the last one dropped or picked, the app's to use while
+  /// it's held.
   private let saveFolder: SaveFolder
-  private var droppedFolder: FolderAccess?
+  private(set) var heldFolder: FolderAccess?
+  /// Choose…'s panel is open in the app's main program (`FolderHelper`), and it couldn't be opened there.
+  @Published private(set) var choosing = false
+  @Published private(set) var panelFailed = false
+  #if STORE_EDITION
+    private var helper: FolderHelper?
+    /// The folder last picked there, with the bookmark to keep.
+    private(set) var pickedFolder: SaveFolder?
+  #endif
   /// The editor's window: for Choose…'s panel, and its undo (⌘Z takes a change of the GIF's ends back).
   weak var window: NSWindow?
   /// The room for the picture and the picture's size, and the choices' height in one column beside it, at their last
@@ -1574,19 +1591,22 @@ final class TrimModel: ObservableObject {
 
   /// Choose…: a folder panel over the editor, starting where Save to points (or the nearest folder above that's there).
   func chooseFolder() {
-    let panel = NSOpenPanel()
-    panel.title = "Choose a Folder"
-    panel.message = "Choose a folder for the GIF. It's also used for later GIFs and screenshots."
-    panel.prompt = "Choose"
-    panel.canChooseDirectories = true
-    panel.canChooseFiles = false
-    panel.canCreateDirectories = true
-    panel.allowsMultipleSelection = false
+    guard !choosing else { return }
     var start = SaveFolder.typed(folder).url ?? SaveFolder.usualURL
     while !FileManager.default.fileExists(atPath: start.path), start.path != "/" {
       start = start.deletingLastPathComponent()
     }
-    panel.directoryURL = start
+    panelFailed = false
+    #if STORE_EDITION
+      guard FolderPanel.opensHere else {
+        guard !FolderHelper.isPicking else { return NSSound.beep() }  // another editor's panel is open
+        choosing = true
+        let request = FolderRequest(.pick, start: start.path, over: window?.frame)
+        helper = FolderHelper.ask(request) { [weak self] in self?.chose($0) }
+        return
+      }
+    #endif
+    let panel = FolderPanel.make(at: start)
     let chosen = { [weak self] (response: NSApplication.ModalResponse) in
       guard response == .OK, let url = panel.url else { return }
       self?.folder = SaveFolder.shortPath(url)
@@ -1598,9 +1618,34 @@ final class TrimModel: ObservableObject {
     }
   }
 
+  #if STORE_EDITION
+    /// What came of the panel the main program showed.
+    private func chose(_ outcome: FolderHelper.Outcome) {
+      choosing = false
+      helper = nil
+      switch outcome {
+      case .folder(let picked):
+        pickedFolder = picked
+        heldFolder = picked.open()
+        folder = SaveFolder.shortPath(picked.place().url)
+      case .cancelled: break
+      case .failed: panelFailed = true
+      }
+      NSApp.activate(ignoringOtherApps: true)
+      window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// The editor is closing: a panel still open goes too.
+    func stopChoosing() {
+      helper?.cancel()
+      helper = nil
+      choosing = false
+    }
+  #endif
+
   /// A folder dropped on Save to, or a file: its folder.
   func dropped(_ url: URL) {
-    droppedFolder = FolderAccess.dropped(url)
+    heldFolder = FolderAccess.dropped(url)
     var isFolder: ObjCBool = false
     let there = FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder)
     folder = SaveFolder.shortPath(there && isFolder.boolValue ? url : url.deletingLastPathComponent())

@@ -196,4 +196,16 @@ final class SaveFolderTests: XCTestCase {
     let pattern = #"^tinySA \d{4}-\d{2}-\d{2} at \d{2}\.\d{2}\.\d{2}\.png$"#
     XCTAssertNotNil(name.range(of: pattern, options: .regularExpression), name)
   }
+
+  /// The folder as chosen before it has its bookmark: used by its path, and the usual one is still the usual one.
+  func testAFolderNotKeptYet() throws {
+    let recordings = try folder("Recordings")
+    let unkept = SaveFolder.unkept(recordings, usual: desktop)
+    XCTAssertNil(unkept.bookmark)
+    same(unkept.place(usual: desktop).url, recordings)
+    XCTAssertTrue(unkept.isAt(recordings, usual: desktop))
+    XCTAssertFalse(unkept.isAt(desktop, usual: desktop))
+    XCTAssertEqual(SaveFolder.unkept(desktop, usual: desktop), .usual)
+    XCTAssertTrue(SaveFolder.usual.isAt(desktop, usual: desktop))
+  }
 }
