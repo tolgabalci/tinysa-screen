@@ -450,8 +450,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       window.titlebarSeparatorStyle = .none
       window.backgroundColor = Look.window
       // A clear title bar leaves a double-click on its empty room to the content, which here is a frosted sheet:
-      // the title bar handles it itself, as it did before it was clear.
-      TitleBarDoubleClick.handledByTitleBar(of: window)
+      // the title bar handles it itself, as it did before it was clear. AppKit's switch for that isn't public, so in
+      // the store edition the window does it.
+      #if STORE_EDITION
+        window.handlesTitleBarDoubleClick = true
+      #else
+        TitleBarDoubleClick.handledByTitleBar(of: window)
+      #endif
     }
     updateWindowShape()  // the title bar as tall as it is with the toolbar in it
     if !window.setFrameUsingName("tinySA Screen") {
@@ -7119,7 +7124,7 @@ final class LastRecordingOpener {
           + "theme color \(PeakColor.look(ThemeColor.color)) as \(ThemeColor.chosen.rawValue)",
         // A double-click on the clear title bar's empty room: the title bar's own to handle in the app's own look,
         // the content's in macOS 26's (`TitleBarDoubleClick`).
-        "window double-click \(TitleBarDoubleClick.isHandledByTitleBar(of: window).map { $0 ? "the title bar's" : "the content's" } ?? "no switch")",
+        "window double-click \(TitleBarDoubleClick.handler(of: window))",
       ]
       let items = (toolbar.visibleItems ?? []).filter {
         $0.itemIdentifier != .flexibleSpace && $0.itemIdentifier != .windowTitle && !ToolbarPlan.isGap($0.itemIdentifier)

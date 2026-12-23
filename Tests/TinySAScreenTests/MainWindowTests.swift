@@ -146,6 +146,74 @@ final class MainWindowTests: XCTestCase {
     XCTAssertTrue(MainWindow.isOnAControl(NSSegmentedControl()), "a glass platter")
   }
 
+  // MARK: A double-click on the free room
+
+  /// Where the window answers the title bar's double-click itself (the store edition, in the app's own look): the
+  /// second press on the bar's free room, once. Not a first press, a press in the content, one on a button, or one on
+  /// the title, which the title bar answers. With it off, nothing.
+  func testADoubleClickOnTheTitleBarsFreeRoomIsAnsweredOnce() throws {
+    let window = window()
+    let bar = Bar()
+    let toolbar = NSToolbar(identifier: "test")
+    toolbar.delegate = bar
+    window.toolbar = toolbar
+    window.toolbarStyle = .unifiedCompact
+    window.titleVisibility = .hidden
+    window.titlebarAppearsTransparent = true
+    let frame = try XCTUnwrap(window.contentView?.superview)
+    frame.layoutSubtreeIfNeeded()
+    func press(_ point: NSPoint, clicks: Int, _ modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
+      try XCTUnwrap(
+        NSEvent.mouseEvent(
+          with: .leftMouseDown, location: point, modifierFlags: modifiers,
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+          eventNumber: 0, clickCount: clicks, pressure: 1))
+    }
+    func middle(_ view: NSView) -> NSPoint {
+      view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+    }
+    let height = window.contentLayoutRect.maxY + (window.frame.height - window.contentLayoutRect.maxY) / 2
+    let title = middle(bar.title)
+    let button = middle(bar.button)
+    XCTAssertTrue(frame.hitTest(title)?.isDescendant(of: bar.title) ?? false, "the title is laid out in the bar")
+    XCTAssertTrue(MainWindow.isOnAControl(frame.hitTest(button)), "the button too")
+    let free = NSPoint(x: (title.x + bar.title.frame.width / 2 + button.x - bar.button.frame.width / 2) / 2, y: height)
+    XCTAssertTrue(window.isDoubleClickOnFreeRoom(try press(free, clicks: 2)))
+    XCTAssertFalse(window.isDoubleClickOnFreeRoom(try press(free, clicks: 1)))
+    XCTAssertFalse(window.isDoubleClickOnFreeRoom(try press(free, clicks: 3)), "a third press isn't another")
+    XCTAssertFalse(window.isDoubleClickOnFreeRoom(try press(free, clicks: 2, .control)))
+    XCTAssertFalse(window.isDoubleClickOnFreeRoom(try press(title, clicks: 2)), "the title bar's own")
+    XCTAssertFalse(window.isDoubleClickOnFreeRoom(try press(button, clicks: 2)))
+    XCTAssertFalse(window.isDoubleClickOnFreeRoom(try press(inContent, clicks: 2)))
+
+    var zoomed = 0
+    window.doubleClicked = { _ in zoomed += 1 }
+    window.handlesTitleBarDoubleClick = true
+    window.sendEvent(try press(free, clicks: 2))
+    XCTAssertEqual(zoomed, 1)
+    XCTAssertFalse(window.isVisible, "never shown")
+  }
+
+  /// A toolbar with the app's title at its left and a button at its right, the free room between.
+  private final class Bar: NSObject, NSToolbarDelegate {
+    let title = WindowTitleView()
+    let button = NSButton(title: "Record", target: nil, action: nil)
+    private let ids = [NSToolbarItem.Identifier("title"), .flexibleSpace, NSToolbarItem.Identifier("button")]
+    override init() {
+      super.init()
+      title.words = ("tinySA Screen v1.9.0", "Screen, peaks and GIFs")
+    }
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { ids }
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { ids }
+    func toolbar(
+      _ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar: Bool
+    ) -> NSToolbarItem? {
+      let item = NSToolbarItem(itemIdentifier: id)
+      item.view = id.rawValue == "title" ? title : button
+      return item
+    }
+  }
+
   /// A move that began before this press doesn't count for it: each press starts over.
   func testEachPressStartsOver() throws {
     let window = window()

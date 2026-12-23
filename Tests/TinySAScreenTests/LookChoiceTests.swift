@@ -108,11 +108,11 @@ final class LookChoiceTests: XCTestCase {
     XCTAssertEqual(defaults.string(forKey: Preferences.Key.themeColor), "macOS", "the theme colour starts as the Mac's own")
   }
 
-  /// The two copies' names are what `scripts/build-app.sh` puts in the app.
+  /// The two copies' names are what `scripts/app-bundle.sh` puts in the app.
   func testTheCopiesNamesAreTheBuildScripts() throws {
     let script = try String(
       contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().appendingPathComponent("scripts/build-app.sh"), encoding: .utf8)
+        .deletingLastPathComponent().appendingPathComponent("scripts/app-bundle.sh"), encoding: .utf8)
     XCTAssertTrue(script.contains("Contents/MacOS/\(LookChoice.ownCopy)\""))
     XCTAssertTrue(script.contains("Contents/MacOS/\(LookChoice.glassCopy)\""))
   }

@@ -244,33 +244,35 @@ final class ScreenAndInspectorTests: XCTestCase {
     XCTAssertEqual(TitleBarDoubleClick.setting(defaults), .minimize)
   }
 
-  /// The clear title bar's switch (AppKit's own, not public) is set only where the window has it. Where a macOS
-  /// hasn't, nothing is set and nothing fails: the double-click on the free room just doesn't zoom in the app's own
-  /// look, and the log says so.
-  func testAMissingTitleBarSwitchIsSaidAndNothingMore() {
-    let window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled, .fullSizeContentView],
-      backing: .buffered, defer: true)
-    let kept = TitleBarDoubleClick.missing
-    defer { TitleBarDoubleClick.missing = kept }
-    var said: [String] = []
-    TitleBarDoubleClick.missing = { said.append($0) }
-    // A switch AppKit hasn't: no exception from setting a value for a key that isn't there.
-    XCTAssertFalse(TitleBarDoubleClick.handledByTitleBar(of: window, key: "titlebarSwitchThatNoMacOSHas"))
-    XCTAssertEqual(said, ["titlebarSwitchThatNoMacOSHas"], "said, once a try")
-    XCTAssertNil(TitleBarDoubleClick.isHandledByTitleBar(of: window, key: "titlebarSwitchThatNoMacOSHas"))
-    XCTAssertTrue(TitleBarDoubleClick.missingNote.contains(TitleBarDoubleClick.switchKey), "the log names the switch")
-    XCTAssertTrue(TitleBarDoubleClick.missingNote.contains("doesn't zoom"))
-    // The real one, where this macOS has it: set, and nothing said.
-    said.removeAll()
-    if TitleBarDoubleClick.handledByTitleBar(of: window) {
-      XCTAssertEqual(TitleBarDoubleClick.isHandledByTitleBar(of: window), true)
-      XCTAssertEqual(said, [])
-    } else {
-      XCTAssertEqual(said, [TitleBarDoubleClick.switchKey])
+  #if !STORE_EDITION
+    /// The clear title bar's switch (AppKit's own, not public) is set only where the window has it. Where a macOS
+    /// hasn't, nothing is set and nothing fails: the double-click on the free room just doesn't zoom in the app's own
+    /// look, and the log says so.
+    func testAMissingTitleBarSwitchIsSaidAndNothingMore() {
+      let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled, .fullSizeContentView],
+        backing: .buffered, defer: true)
+      let kept = TitleBarDoubleClick.missing
+      defer { TitleBarDoubleClick.missing = kept }
+      var said: [String] = []
+      TitleBarDoubleClick.missing = { said.append($0) }
+      // A switch AppKit hasn't: no exception from setting a value for a key that isn't there.
+      XCTAssertFalse(TitleBarDoubleClick.handledByTitleBar(of: window, key: "titlebarSwitchThatNoMacOSHas"))
+      XCTAssertEqual(said, ["titlebarSwitchThatNoMacOSHas"], "said, once a try")
+      XCTAssertNil(TitleBarDoubleClick.isHandledByTitleBar(of: window, key: "titlebarSwitchThatNoMacOSHas"))
+      XCTAssertTrue(TitleBarDoubleClick.missingNote.contains(TitleBarDoubleClick.switchKey), "the log names the switch")
+      XCTAssertTrue(TitleBarDoubleClick.missingNote.contains("doesn't zoom"))
+      // The real one, where this macOS has it: set, and nothing said.
+      said.removeAll()
+      if TitleBarDoubleClick.handledByTitleBar(of: window) {
+        XCTAssertEqual(TitleBarDoubleClick.isHandledByTitleBar(of: window), true)
+        XCTAssertEqual(said, [])
+      } else {
+        XCTAssertEqual(said, [TitleBarDoubleClick.switchKey])
+      }
+      XCTAssertFalse(window.isVisible, "never shown")
     }
-    XCTAssertFalse(window.isVisible, "never shown")
-  }
+  #endif
 
   /// For pictures, the glass is left out: it draws as a flat fill in a window that's never shown.
   func testTheGlassIsLeftOutForPictures() {

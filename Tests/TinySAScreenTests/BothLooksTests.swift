@@ -2,6 +2,7 @@
   import AppKit
   import XCTest
 
+  @testable import TinySAKit
   @testable import TinySAScreen
 
   /// Both of the app's looks pictured, so a build fails when either breaks: the program's own showcase draws the real
@@ -260,11 +261,12 @@
         lines.contains("window class MainWindow"),
         "\(name): \(lines.first { $0.hasPrefix("window class") } ?? "no line")")
       // A double-click on the clear title bar's empty room zooms in both looks: the title bar handles it in the
-      // app's own look (AppKit's switch, where this macOS has it), the content under the bar in macOS 26's.
+      // app's own look (AppKit's switch, where this macOS has it, and the window in the store edition), the content
+      // under the bar in macOS 26's.
       let doubleClick = lines.first { $0.hasPrefix("window double-click ") } ?? "no line"
       if doubleClick != "window double-click no switch" {
-        XCTAssertEqual(
-          doubleClick, "window double-click " + (name.contains("glass") ? "the content's" : "the title bar's"), name)
+        let own = Edition.current == .store ? "the window's" : "the title bar's"
+        XCTAssertEqual(doubleClick, "window double-click " + (name.contains("glass") ? "the content's" : own), name)
       }
       // The toolbar has no menu of its own and keeps no display mode: icons only, the words the buttons' own.
       let toolbarLine = lines.first { $0.hasPrefix("toolbar customization ") } ?? "no line"

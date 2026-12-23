@@ -44,6 +44,29 @@ final class EditionTests: XCTestCase {
     }
   }
 
+  /// The store edition's program with the other look goes on in the app's sandbox after the hand-over (`LookChoice`),
+  /// so it's signed to inherit it and nothing else: with entitlements of its own macOS stops it there. The app itself
+  /// may use the tinySA's port, Downloads and the folders picked, kept as bookmarks, and has no network.
+  func testTheStoreEditionsSigning() throws {
+    func keys(_ file: String) throws -> Set<String> {
+      let data = try Data(contentsOf: root.appendingPathComponent("packaging/store/\(file).entitlements"))
+      let plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Bool])
+      XCTAssertFalse(plist.values.contains(false), file)
+      return Set(plist.keys.map { $0.replacingOccurrences(of: "com.apple.security.", with: "") })
+    }
+    XCTAssertEqual(try keys("second-look"), ["app-sandbox", "inherit"])
+    XCTAssertEqual(
+      try keys("tinysa-screen"),
+      [
+        "app-sandbox", "device.serial", "files.downloads.read-write", "files.user-selected.read-write",
+        "files.bookmarks.app-scope",
+      ])
+    let build = try String(contentsOf: root.appendingPathComponent("scripts/build-store.sh"), encoding: .utf8)
+    XCTAssertTrue(
+      build.contains("--entitlements packaging/store/second-look.entitlements \"$GLASS_BINARY\""), "signed with it")
+    XCTAssertTrue(build.contains("scripts/check-store.sh \"$APP\""), "and the built app checked for it")
+  }
+
   private func script(_ edition: String, _ what: String) throws -> String {
     let bash = Process()
     bash.executableURL = URL(fileURLWithPath: "/bin/bash")

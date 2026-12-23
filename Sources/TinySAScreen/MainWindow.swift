@@ -98,6 +98,7 @@ final class MainWindow: ThemedWindow {
     // The toolbar's own menu (Icon and Text, Icon Only, Text Only) never opens: its choices don't suit a toolbar that
     // fits its buttons to the window itself.
     if opensToolbarsMenu(event) { return }
+    if handlesTitleBarDoubleClick, isDoubleClickOnFreeRoom(event) { return doubleClicked(self) }
     follow(event)
     super.sendEvent(event)
   }
@@ -109,6 +110,31 @@ final class MainWindow: ThemedWindow {
   func opensToolbarsMenu(_ event: NSEvent) -> Bool {
     guard Self.isContextClick(event), isInTitleBar(event) else { return false }
     return !Self.isOnAControl(contentView?.superview?.hitTest(event.locationInWindow))
+  }
+
+  // MARK: A double-click on the title bar's free room
+
+  /// Whether the window does what a title bar does with a double-click on the bar's free room, which a clear title bar
+  /// leaves alone in the app's own look: in the store edition, where AppKit's own switch for it, which isn't public,
+  /// can't be used (`TitleBarDoubleClick.handledByTitleBar`).
+  var handlesTitleBarDoubleClick = false
+  /// What it does: the title bar's own, but for tests.
+  var doubleClicked: (NSWindow) -> Void = TitleBarDoubleClick.perform
+
+  /// A double-click's second press in the title bar's strip, on none of its buttons nor on anything in the toolbar:
+  /// the title there is the title bar's already, and answering it here too would zoom the window and put it back.
+  func isDoubleClickOnFreeRoom(_ event: NSEvent) -> Bool {
+    guard event.type == .leftMouseDown, event.clickCount == 2, !Self.isContextClick(event), isInTitleBar(event) else {
+      return false
+    }
+    let hit = contentView?.superview?.hitTest(event.locationInWindow)
+    return !Self.isOnAControl(hit) && !isOnAToolbarItem(hit)
+  }
+
+  /// Whether a view is in one of the toolbar's items that have a view.
+  private func isOnAToolbarItem(_ view: NSView?) -> Bool {
+    guard let view else { return false }
+    return toolbar?.items.contains { $0.view.map(view.isDescendant(of:)) ?? false } ?? false
   }
 
   /// A right-click, or a click with Control.

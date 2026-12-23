@@ -237,43 +237,54 @@ enum TitleBarDoubleClick: Equatable {
     }
   }
 
-  /// The window's title bar told to handle a double-click though it's clear: whether AppKit has the switch.
-  ///
-  /// A clear title bar (`titlebarAppearsTransparent`) handles a double-click only on what it has under the pointer
-  /// itself, its title or an item's view. On its empty room (the toolbar's flexible space, the strip beside the
-  /// window's buttons) it leaves the double-click to the content under it. Recorded on macOS 27 in the app's own
-  /// look: at the free room the title bar's click recognizer isn't even asked, at the title it is and zooms. The
-  /// own look's content under the bar is a frosted sheet with nothing to say about double-clicks, so there the
-  /// title bar is told to handle them itself, with AppKit's own switch for it (not public; where a macOS hasn't
-  /// got it, the double-click on the free room does nothing, as before). In macOS 26's look the press comes through
-  /// to the content, which does it (`UnderTheBar`).
-  /// `key`: the switch's name (tests give one AppKit hasn't). Where the window has no such switch nothing is set,
-  /// nothing can fail, and the log says once what that costs.
-  @MainActor @discardableResult static func handledByTitleBar(of window: NSWindow, key: String = switchKey) -> Bool {
-    let setter = "set" + key.prefix(1).uppercased() + key.dropFirst() + ":"
-    guard window.responds(to: Selector((setter))), window.responds(to: Selector((key))) else {
-      missing(key)
-      return false
+  #if !STORE_EDITION
+    /// The window's title bar told to handle a double-click though it's clear: whether AppKit has the switch.
+    ///
+    /// A clear title bar (`titlebarAppearsTransparent`) handles a double-click only on what it has under the pointer
+    /// itself, its title or an item's view. On its empty room (the toolbar's flexible space, the strip beside the
+    /// window's buttons) it leaves the double-click to the content under it. Recorded on macOS 27 in the app's own
+    /// look: at the free room the title bar's click recognizer isn't even asked, at the title it is and zooms. The
+    /// own look's content under the bar is a frosted sheet with nothing to say about double-clicks, so there the
+    /// title bar is told to handle them itself, with AppKit's own switch for it (not public; where a macOS hasn't
+    /// got it, the double-click on the free room does nothing, as before). In macOS 26's look the press comes through
+    /// to the content, which does it (`UnderTheBar`).
+    /// `key`: the switch's name (tests give one AppKit hasn't). Where the window has no such switch nothing is set,
+    /// nothing can fail, and the log says once what that costs.
+    @MainActor @discardableResult static func handledByTitleBar(of window: NSWindow, key: String = switchKey) -> Bool {
+      let setter = "set" + key.prefix(1).uppercased() + key.dropFirst() + ":"
+      guard window.responds(to: Selector((setter))), window.responds(to: Selector((key))) else {
+        missing(key)
+        return false
+      }
+      window.setValue(true, forKey: key)
+      return true
     }
-    window.setValue(true, forKey: key)
-    return true
-  }
 
-  /// AppKit's switch, a property of NSWindow that isn't public.
-  static let switchKey = "titlebarHandlesDoubleClickWhenTransparent"
+    /// AppKit's switch, a property of NSWindow that isn't public.
+    static let switchKey = "titlebarHandlesDoubleClickWhenTransparent"
 
-  /// What's said when the switch isn't there, and where (the log's "window" category; tests listen instead).
-  static let missingNote =
-    "this macOS has no titlebarHandlesDoubleClickWhenTransparent: in the app's own look a double-click on the "
-    + "title bar's free room doesn't zoom"
-  @MainActor static var missing: (String) -> Void = { _ in
-    Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "window").error("\(missingNote, privacy: .public)")
-  }
+    /// What's said when the switch isn't there, and where (the log's "window" category; tests listen instead).
+    static let missingNote =
+      "this macOS has no titlebarHandlesDoubleClickWhenTransparent: in the app's own look a double-click on the "
+      + "title bar's free room doesn't zoom"
+    @MainActor static var missing: (String) -> Void = { _ in
+      Logger(subsystem: "io.github.tolgabalci.tinysa-screen", category: "window").error("\(missingNote, privacy: .public)")
+    }
 
-  /// Whether the window's clear title bar handles a double-click itself: nil where AppKit hasn't the switch.
-  @MainActor static func isHandledByTitleBar(of window: NSWindow, key: String = switchKey) -> Bool? {
-    guard window.responds(to: Selector((key))) else { return nil }
-    return window.value(forKey: key) as? Bool
+    /// Whether the window's clear title bar handles a double-click itself: nil where AppKit hasn't the switch.
+    @MainActor static func isHandledByTitleBar(of window: NSWindow, key: String = switchKey) -> Bool? {
+      guard window.responds(to: Selector((key))) else { return nil }
+      return window.value(forKey: key) as? Bool
+    }
+  #endif
+
+  /// Who does it on the title bar's free room, for the showcase's report.
+  @MainActor static func handler(of window: MainWindow) -> String {
+    #if STORE_EDITION
+      window.handlesTitleBarDoubleClick ? "the window's" : "the content's"
+    #else
+      isHandledByTitleBar(of: window).map { $0 ? "the title bar's" : "the content's" } ?? "no switch"
+    #endif
   }
 
   @MainActor static func perform(on window: NSWindow) {
