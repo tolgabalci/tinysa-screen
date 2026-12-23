@@ -63,8 +63,8 @@ final class EditionTests: XCTestCase {
       ])
     let build = try String(contentsOf: root.appendingPathComponent("scripts/build-store.sh"), encoding: .utf8)
     XCTAssertTrue(
-      build.contains("--entitlements packaging/store/second-look.entitlements \"$GLASS_BINARY\""), "signed with it")
-    XCTAssertTrue(build.contains("scripts/check-store.sh \"$APP\""), "and the built app checked for it")
+      build.contains("--identifier \"$IDENTIFIER\" --entitlements packaging/store/second-look.entitlements"), "signed with it")
+    XCTAssertTrue(build.contains("scripts/check-store.sh \"$app\""), "and every app signed checked for it")
   }
 
   private func script(_ edition: String, _ what: String) throws -> String {

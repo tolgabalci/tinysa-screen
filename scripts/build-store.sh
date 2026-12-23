@@ -4,10 +4,14 @@
 # of that (scripts/check-store.sh).
 #   scripts/build-store.sh            the app
 #   scripts/build-store.sh --trial    the app as it's tried on a tinySA (`StoreTrial`), under a bundle ID of its own
-# Signed ad hoc, to run on this Mac, or with:
-#   SIGN_IDENTITY   the certificate's name, as the store needs
-#   SIGN_KEYCHAIN   the keychain it's in, where that isn't one the Mac looks in anyway
-#   PROFILE         the provisioning profile to put in the app, which the store needs too
+# The app in build/store/ is for trying on this Mac, signed ad hoc or with the certificate TRY_IDENTITY names.
+#
+# With these it's also made for the store, the same program signed again, in build/store/upload/. macOS doesn't start
+# that one until the store has signed it:
+#   SIGN_IDENTITY          the application certificate ("3rd Party Mac Developer Application: …")
+#   PROVISIONING_PROFILE   the profile's file, which goes in the app and says whose the app is
+#   INSTALLER_IDENTITY     the installer certificate ("3rd Party Mac Developer Installer: …"), for the package to upload
+#   SIGN_KEYCHAIN          the keychain the two are in, unlocked, where that isn't one the Mac looks in anyway
 set -euo pipefail
 cd "$(dirname "$0")/.."
 TRIAL=
@@ -36,28 +40,50 @@ make_app "$APP" "$(swift build "${OPTIONS[@]}" --show-bin-path)/tinysa-screen" "
 # No encryption but the Mac's own, which the store asks about each upload otherwise.
 plutil -insert ITSAppUsesNonExemptEncryption -bool NO "$APP/Contents/Info.plist"
 
-# What the sandbox lets the app do, and with a profile the names it gives the app.
-ENTITLEMENTS=$(mktemp -d)/app.entitlements
-trap 'rm -rf "$(dirname "$ENTITLEMENTS")"' EXIT
-cp packaging/store/tinysa-screen.entitlements "$ENTITLEMENTS"
-if [[ -n "${PROFILE:-}" ]]; then
-  cp "$PROFILE" "$APP/Contents/embedded.provisionprofile"
-  security cms -D -i "$PROFILE" -o "$ENTITLEMENTS.profile"
-  TEAM=$(plutil -extract TeamIdentifier.0 raw "$ENTITLEMENTS.profile")
-  plutil -insert 'com\.apple\.application-identifier' -string "$TEAM.$IDENTIFIER" "$ENTITLEMENTS"
-  plutil -insert 'com\.apple\.developer\.team-identifier' -string "$TEAM" "$ENTITLEMENTS"
-fi
-
+# sign <app> <the app's entitlements> <codesign's options…>
 # The second copy first, under the app's own identifier. It takes the app's place as the app starts (`LookChoice`) and
 # goes on in the app's sandbox, so it's signed to inherit that and nothing else: with entitlements of its own macOS
 # stops it at the hand-over.
-SIGN=(codesign --force --options runtime --sign "${SIGN_IDENTITY:--}")
-[[ -n "${SIGN_IDENTITY:-}" ]] && SIGN+=(--timestamp)
-[[ -n "${SIGN_KEYCHAIN:-}" ]] && SIGN+=(--keychain "$SIGN_KEYCHAIN")
-if [[ -n "$GLASS_BINARY" ]]; then
-  "${SIGN[@]}" --identifier "$IDENTIFIER" --entitlements packaging/store/second-look.entitlements "$GLASS_BINARY"
-fi
-"${SIGN[@]}" --entitlements "$ENTITLEMENTS" "$APP"
-codesign --verify --strict "$APP"
-scripts/check-store.sh "$APP"
+sign() {
+  local app=$1 entitlements=$2 glass="$1/Contents/MacOS/tinysa-screen-glass"
+  shift 2
+  if [[ -e "$glass" ]]; then
+    codesign --force --options runtime --identifier "$IDENTIFIER" --entitlements packaging/store/second-look.entitlements \
+      "$@" "$glass"
+  fi
+  codesign --force --options runtime --entitlements "$entitlements" "$@" "$app"
+  codesign --verify --strict "$app"
+  scripts/check-store.sh "$app"
+}
+
+sign "$APP" packaging/store/tinysa-screen.entitlements --sign "${TRY_IDENTITY:--}"
 echo "Built $APP ($VERSION, build $BUILD): $(lipo -archs "$MACOS_BINARY")"
+
+[[ -n "${SIGN_IDENTITY:-}" && -z "$TRIAL" ]] || exit 0
+: "${PROVISIONING_PROFILE:?the store needs one}"
+UPLOAD="build/store/upload/$NAME.app"
+rm -rf build/store/upload
+mkdir -p build/store/upload
+ditto "$APP" "$UPLOAD"
+cp "$PROVISIONING_PROFILE" "$UPLOAD/Contents/embedded.provisionprofile"
+xattr -cr "$UPLOAD"  # a file that came from the internet says so, and the store refuses the app for it
+# With a profile the app also says whose it is, as the profile has it.
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+security cms -D -i "$PROVISIONING_PROFILE" -o "$WORK/profile.plist"
+TEAM=$(plutil -extract TeamIdentifier.0 raw "$WORK/profile.plist")
+ALLOWED=$(plutil -extract 'Entitlements.com\.apple\.application-identifier' raw "$WORK/profile.plist")
+[[ "$ALLOWED" == "$TEAM.$IDENTIFIER" ]] || { echo "The profile is for $ALLOWED, not $TEAM.$IDENTIFIER" >&2; exit 1; }
+cp packaging/store/tinysa-screen.entitlements "$WORK/app.entitlements"
+plutil -insert 'com\.apple\.application-identifier' -string "$TEAM.$IDENTIFIER" "$WORK/app.entitlements"
+plutil -insert 'com\.apple\.developer\.team-identifier' -string "$TEAM" "$WORK/app.entitlements"
+KEYCHAIN=()
+[[ -n "${SIGN_KEYCHAIN:-}" ]] && KEYCHAIN=(--keychain "$SIGN_KEYCHAIN")
+sign "$UPLOAD" "$WORK/app.entitlements" ${KEYCHAIN[@]+"${KEYCHAIN[@]}"} --timestamp=none --sign "$SIGN_IDENTITY"
+echo "Signed $UPLOAD for the store"
+
+[[ -n "${INSTALLER_IDENTITY:-}" ]] || exit 0
+PACKAGE="build/store/upload/tinySA-Screen-$VERSION-$BUILD.pkg"
+productbuild --component "$UPLOAD" /Applications ${KEYCHAIN[@]+"${KEYCHAIN[@]}"} --sign "$INSTALLER_IDENTITY" "$PACKAGE"
+pkgutil --check-signature "$PACKAGE"
+echo "Made $PACKAGE"

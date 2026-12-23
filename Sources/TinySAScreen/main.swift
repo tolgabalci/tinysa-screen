@@ -176,6 +176,15 @@ PeakOverlay.roomAbove = Preferences.allowLabelOverflow && !PeakOverlay.roomRefus
   }
 #endif
 
+#if STORE_EDITION
+  // A command, as an AI app set up with the download's path would start it with: there's no command line in here, and
+  // opening the window for it would be a surprise.
+  if CommandLine.arguments.dropFirst().first.map({ !$0.hasPrefix("-") }) ?? false {
+    FileHandle.standardError.write(Data("\(Edition.name) from the App Store has no command line.\n".utf8))
+    exit(2)
+  }
+#endif
+
 // The app's other copy in this one's place, if its look is the one wanted (`LookChoice`): before anything of AppKit's.
 LookChoice.handOver()
 
