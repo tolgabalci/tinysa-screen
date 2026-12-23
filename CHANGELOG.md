@@ -16,6 +16,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   graph to its own peak.
 - A slider dragged with a trackpad past the edge of its window stays at its end. In Settings and the recording editor
   its knob could jump back and forth between its two ends, and be let go at the wrong one.
+- A click on a slider's track puts the knob right on its step. It could stop up to half a step off the value shown.
 
 ## 1.8.1 (2026-12-22)
 

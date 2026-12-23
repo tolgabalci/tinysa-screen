@@ -127,7 +127,7 @@ struct StepSlider: NSViewRepresentable {
 }
 
 extension StepSlider {
-  /// Moves its knob by the drag alone, never by the trackpad's pressure. A Force Touch trackpad sends pressure events
+  /// Moves its knob to whole steps, and by the drag alone, never by the trackpad's pressure. A Force Touch trackpad sends pressure events
   /// during a drag, and AppKit moves the knob to each one's place too. Past the window's edge that place can be wrong,
   /// in an event for the slider's own window as in one for the window under the pointer. The knob jumped to the
   /// slider's start and back at the next movement, and could be let go there (1.8.2, macOS 27.2: 472 jumps in 25 drags
@@ -136,9 +136,44 @@ extension StepSlider {
     /// The event being tracked. A test's own, as AppKit has no way to make a pressure event current.
     var event: () -> NSEvent? = { NSApp.currentEvent }
 
+    /// Where the knob's middle is at its first and last steps, while a press off the knob is tracked.
+    private var ends: ClosedRange<CGFloat>?
+
+    /// A press off the knob goes to the step nearest it. AppKit glides the knob there for a moment, on past a quick
+    /// click's end, so pressed between steps the knob came to rest up to half a step off its value (1.8.1). With tick
+    /// marks, in macOS 26's look, AppKit goes to a step by itself.
+    override func startTracking(at startPoint: NSPoint, in controlView: NSView) -> Bool {
+      ends = numberOfTickMarks == 0 && !knobRect(flipped: controlView.isFlipped).contains(startPoint)
+        ? knobEnds(in: controlView) : nil
+      return super.startTracking(at: onStep(startPoint), in: controlView)
+    }
+
     override func continueTracking(last lastPoint: NSPoint, current currentPoint: NSPoint, in controlView: NSView) -> Bool {
       if event()?.type == .pressure { return true }
-      return super.continueTracking(last: lastPoint, current: currentPoint, in: controlView)
+      return super.continueTracking(last: onStep(lastPoint), current: onStep(currentPoint), in: controlView)
+    }
+
+    private func knobEnds(in view: NSView) -> ClosedRange<CGFloat>? {
+      let value = doubleValue
+      defer { doubleValue = value }
+      doubleValue = minValue
+      let first = knobRect(flipped: view.isFlipped).midX
+      doubleValue = maxValue
+      let last = knobRect(flipped: view.isFlipped).midX
+      return first < last ? first...last : nil
+    }
+
+    private func onStep(_ point: NSPoint) -> NSPoint {
+      guard let ends else { return point }
+      return NSPoint(x: Self.step(nearest: point.x, ends: ends, steps: Int(maxValue - minValue)), y: point.y)
+    }
+
+    /// The place of the step nearest `x`, of `steps` from one end to the other.
+    static func step(nearest x: CGFloat, ends: ClosedRange<CGFloat>, steps: Int) -> CGFloat {
+      let length = ends.upperBound - ends.lowerBound
+      guard steps > 0, length > 0 else { return x }
+      let part = min(max((x - ends.lowerBound) / length, 0), 1)
+      return ends.lowerBound + length * (part * CGFloat(steps)).rounded() / CGFloat(steps)
     }
   }
 }

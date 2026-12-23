@@ -103,6 +103,15 @@ final class StepSliderTests: XCTestCase {
     XCTAssertEqual(slider.doubleValue, 1, "dragged to its start")
   }
 
+  /// A press between steps goes to the place of the nearest, so the knob comes to rest on its value.
+  func testAPressGoesToTheNearestStep() {
+    for (x, place) in [(12.0, 12.0), (20, 12), (22, 32), (57, 52), (-40, 12), (400, 192), (185, 192)] {
+      XCTAssertEqual(
+        StepSlider.Cell.step(nearest: x, ends: 12...192, steps: 9), place, accuracy: 0.001, "pressed at \(x)")
+    }
+    XCTAssertEqual(StepSlider.Cell.step(nearest: 40, ends: 12...192, steps: 0), 40, "nowhere to go")
+  }
+
   /// Tick marks only where the system draws its dots under a slider of steps, and then only their values.
   func testTicksOnlyWhereAsked() {
     let (slider, _) = slider(3, in: 1...10)
