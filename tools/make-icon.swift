@@ -1,13 +1,16 @@
 // Draws tinySA Screen's icon: a spectrum analyzer's screen in miniature (a green trace with a few peaks over the
 // noise, a strip of waterfall below) with a red dot, as a live picture has.
+// tinySA Screen+ has an orange plus in the dot's place.
 // swift tools/make-icon.swift Resources/AppIcon.png
+// swift tools/make-icon.swift --plus Resources/AppIconPlus.png
 import AppKit
 import CoreGraphics
 
 let size = 1024
-let args = CommandLine.arguments
+let plus = CommandLine.arguments.contains("--plus")
+let args = CommandLine.arguments.filter { $0 != "--plus" }
 guard args.count == 2 else {
-  FileHandle.standardError.write("usage: swift tools/make-icon.swift <out.png>\n".data(using: .utf8)!)
+  FileHandle.standardError.write("usage: swift tools/make-icon.swift [--plus] <out.png>\n".data(using: .utf8)!)
   exit(2)
 }
 let space = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -99,8 +102,22 @@ ctx.setLineWidth(11)
 ctx.addPath(trace)
 ctx.strokePath()
 
-// The red dot at the top right, ringed so it stands off the grid: live.
-do {
+// At the top right, ringed so it stands off the grid: tinySA Screen+'s plus, or the red dot, for live.
+if plus {
+  let center = CGPoint(x: tile.maxX - 144, y: tile.maxY - 144)
+  func cross(_ grow: CGFloat) {
+    for (width, height) in [(156, 48), (48, 156)] as [(CGFloat, CGFloat)] {
+      let bar = CGRect(x: center.x - width / 2, y: center.y - height / 2, width: width, height: height)
+        .insetBy(dx: -grow, dy: -grow)
+      ctx.addPath(CGPath(roundedRect: bar, cornerWidth: 10 + grow, cornerHeight: 10 + grow, transform: nil))
+      ctx.fillPath()
+    }
+  }
+  ctx.setFillColor(rgb(14, 18, 26))
+  cross(12)
+  ctx.setFillColor(rgb(255, 149, 0))
+  cross(0)
+} else {
   let dot = CGRect(x: tile.maxX - 200, y: tile.maxY - 200, width: 112, height: 112)
   ctx.setFillColor(rgb(14, 18, 26))
   ctx.fillEllipse(in: dot.insetBy(dx: -18, dy: -18))
