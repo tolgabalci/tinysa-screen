@@ -1,6 +1,6 @@
 # The command line
 
-tinySA Screen's app is also a command-line tool, for scripts, automated tests and AI agents. It records the analyzer's
+tinySA Screen+ is also a command-line tool, for scripts, automated tests and AI agents. It records the analyzer's
 screen as an animated GIF, saves the seconds the open app keeps, saves a screenshot, reads and sets the span, finds the
 peaks, streams each sweep's levels, sends the analyzer's own console commands, and runs whole sessions for programs.
 
@@ -27,7 +27,7 @@ The tool is the app's own program, inside the app. Installed with Homebrew (`bre
 tolgabalci/tap/tinysa-screen`), it's on your `PATH` already. Otherwise link it into a folder on your `PATH` once:
 
 ```bash
-ln -s "/Applications/tinySA Screen.app/Contents/MacOS/tinysa-screen" /usr/local/bin/tinysa-screen
+ln -s "/Applications/tinySA Screen+.app/Contents/MacOS/tinysa-screen" /usr/local/bin/tinysa-screen
 ```
 
 (Use `~/Applications/...` if the app is there, and `sudo` if `/usr/local/bin` isn't yours. A program can also run it by

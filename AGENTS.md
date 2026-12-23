@@ -224,6 +224,22 @@ Engine, which takes about 40 seconds, and minutes on a busy Mac. The result is c
 keeps it across rebuilds, while a bare `.build/.../tinysa-screen` compiles again after each rebuild. Run the app
 bundle's binary for live checks of the peak hold or `peaks`, and read labels off the main thread.
 
+## Two editions
+
+- The code builds two apps, always of the same version (`Edition`, Sources/TinySAKit): tinySA Screen+, the download,
+  and tinySA Screen, the Mac App Store's. A name, a bundle ID or an icon is said there and nowhere else, for the scripts
+  too (`scripts/edition.sh`), and what the person sees says `Edition.name`. What programs match on stays "tinySA Screen"
+  whatever the name: the folders, `Integration.ownName`, the settings' keys, the `tinysa-screen` command and cask.
+- `scripts/build-store.sh` builds the store edition, `TINYSA_SCREEN_EDITION=store swift build --scratch-path
+  .build/store` a debug build of it. What other programs work with the app through is compiled out: whole files in
+  Package.swift (`leftOut`), the rest with `#if !STORE_EDITION`. `scripts/check-store.sh` refuses a build that still has
+  any of it, or a call of AppKit's that isn't public. A change to those files, or a new way in for programs, is built
+  and tested in both.
+- The store edition runs in Apple's sandbox. A folder the person picked opens only through its bookmark
+  (`SaveFolder.open`, `FolderAccess`), and its own home is its container.
+- Up to 1.8.2 the download was tinySA Screen.app. A hidden link at that path keeps set-ups that name it working
+  (`OldPath`, and the cask), and is never put in the place of an app that's there.
+
 ## Design rules to keep
 
 - **Two looks, two copies of one program.** Settings › Appearance › Theme is the one choice (`AppTheme`). Dark, Light
@@ -310,7 +326,7 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   Anything that reads a saved GIF back by its colours reads both (`ThumbnailPicture.Pixels.readable`).
   `LightGIFTests` checks it.
 - **No overflow menu in the toolbar.** As room runs out, `ToolbarFit` shortens Clear Peaks to Clear, then Max Decay to
-  Decay, then the trace buttons to T1 to T4, then shortens the window's title to "tinySA Screen" over its version
+  Decay, then the trace buttons to T1 to T4, then shortens the window's title to the app's name over its version
   (`TitleBar.compact`: what other programs do with the tinySA stays the subtitle), then joins the trace buttons into
   one Traces button, since each trace in sight matters more than the title, then narrows Last recording's picture, then shows Decay and Waterfall as icons, then Band, then Replay, then hides
   the title, then shows icons only for the rest, one button at a time (Reset, Clear, Record, Traces, Peaks). A
@@ -490,7 +506,8 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   title or an item's view, and leaves its empty room to the content under it. In macOS 26's look the press comes
   through to the content, which does what the title bar would (`UnderTheBar`, `TitleBarDoubleClick`). In the app's
   own look the press stays with the toolbar's flexible space, so the title bar is told to handle it itself
-  (`TitleBarDoubleClick.handledByTitleBar`, AppKit's own switch). Keep both, and never both in one look: the window
+  (`TitleBarDoubleClick.handledByTitleBar`, AppKit's own switch, which isn't public, so in the store edition the window
+  answers it: `MainWindow.handlesTitleBarDoubleClick`). Keep both, and never both in one look: the window
   would zoom and go back. The title item (`WindowTitleView`) is the title bar's too: it lets the window move and
   passes its presses on, with no hover or press of its own.
 - **Nothing hidden covers the picture.** Up to 1.6.3 the hidden peak list took the clicks along the window's right edge.

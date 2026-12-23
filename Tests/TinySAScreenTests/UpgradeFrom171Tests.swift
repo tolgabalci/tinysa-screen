@@ -327,6 +327,7 @@ final class UpgradeFrom171Tests: XCTestCase {
       Preferences.Key.editorHeight: "the editor's own size",
       Preferences.Key.fiveMinutesSet: "not yet: useFiveMinutes runs once",
       Preferences.Key.fifteenPeaksSet: "not yet: useFifteenPeaks runs once",
+      Preferences.Key.usedBeforePlus: "not asked yet: usedBeforePlus keeps its answer",
     ]
     let every = try Self.keys180()
     XCTAssertGreaterThan(every.count, 70, "the keys found in Preferences.swift")
@@ -341,5 +342,19 @@ final class UpgradeFrom171Tests: XCTestCase {
     }
     // What the registered ones read as, here before anything is set: a value each.
     for key in defaults.keys { XCTAssertNotNil(defaults.object(forKey: key), key) }
+  }
+
+  /// An app in use before 1.9.0 has kept its window's place, a new one hasn't yet: asked once, the answer stays.
+  func testUsedBeforePlus() throws {
+    for before in [true, false] {
+      let name = "used before plus \(UUID().uuidString)"
+      let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+      defer { defaults.removePersistentDomain(forName: name) }
+      let frame = "NSWindow Frame tinySA Screen"
+      if before { defaults.set("0 0 960 709 0 0 3440 1410 ", forKey: frame) }
+      XCTAssertEqual(Preferences.usedBeforePlus(in: defaults), before)
+      if before { defaults.removeObject(forKey: frame) } else { defaults.set("0 0 960 709 0 0 3440 1410 ", forKey: frame) }
+      XCTAssertEqual(Preferences.usedBeforePlus(in: defaults), before)
+    }
   }
 }

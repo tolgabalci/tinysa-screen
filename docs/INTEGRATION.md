@@ -1,5 +1,8 @@
 # Working with other programs
 
+This page is about tinySA Screen+, the download. The Mac App Store's edition, tinySA Screen, doesn't work with other
+programs.
+
 A tinySA's USB console takes one program at a time: two programs sending commands at once would get each other's
 replies. tinySA Screen keeps the console while its window is open, and gives other programs ways in, each a few lines
 of code in any language. The files involved are plain text and JSON in your home folder; nothing goes over the

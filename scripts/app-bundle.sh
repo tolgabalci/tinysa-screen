@@ -1,10 +1,10 @@
 # What the build scripts of the app share (build-app.sh, build-store.sh, store-trial.sh). Sourced from the repository's
 # root, after `set -euo pipefail`.
 
-# make_app <app> <program> <name> <bundle ID>: the app with its program, its resources, both its looks, its Info.plist
+# make_app <app> <program> <name> <bundle ID> <icon>: the app with its program, its resources, both its looks, its Info.plist
 # and its icon, ready to sign. Sets VERSION, BUILD, MACOS_BINARY and GLASS_BINARY (empty where there's one look).
 make_app() {
-  local app=$1 program=$2 name=$3 identifier=$4
+  local app=$1 program=$2 name=$3 identifier=$4 icon=$5
   VERSION=$(cat VERSION)
   BUILD=$(git rev-list --count HEAD 2>/dev/null || echo 1)
   rm -rf "$app"
@@ -19,7 +19,7 @@ make_app() {
   two_looks "$app"
   sed -e "s/@NAME@/$name/" -e "s/@IDENTIFIER@/$identifier/" -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD/" \
     Resources/Info.plist >"$app/Contents/Info.plist"
-  make_icon "$app/Contents/Resources/AppIcon.icns"
+  make_icon "Resources/$icon.png" "$app/Contents/Resources/AppIcon.icns"
 }
 
 # macOS gives a program the look of the SDK its file says it was built with, as it starts: from macOS 26's SDK on,
@@ -61,15 +61,15 @@ says_sdk() {
   done
 }
 
-# make_icon <icns>
+# make_icon <picture> <icns>
 make_icon() {
   local icons px
   icons=$(mktemp -d)/AppIcon.iconset
   mkdir -p "$icons"
   for px in 16 32 128 256 512; do
-    sips -z $px $px Resources/AppIcon.png --out "$icons/icon_${px}x${px}.png" >/dev/null
-    sips -z $((px * 2)) $((px * 2)) Resources/AppIcon.png --out "$icons/icon_${px}x${px}@2x.png" >/dev/null
+    sips -z $px $px "$1" --out "$icons/icon_${px}x${px}.png" >/dev/null
+    sips -z $((px * 2)) $((px * 2)) "$1" --out "$icons/icon_${px}x${px}@2x.png" >/dev/null
   done
-  iconutil -c icns "$icons" -o "$1"
+  iconutil -c icns "$icons" -o "$2"
   rm -rf "$(dirname "$icons")"
 }

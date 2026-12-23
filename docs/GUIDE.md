@@ -6,8 +6,8 @@ Every menu, key and setting of the window, in detail. The [README](../README.md)
 ## Getting started
 
 1. Connect the tinySA by USB and switch it on.
-2. Open **tinySA Screen**. It finds the analyzer by itself, by its USB name, so no other serial device is touched.
-3. In a call, share the window: in Teams, **Share › Window › tinySA Screen**; in Zoom, **Share Screen** and pick the
+2. Open **tinySA Screen+**. It finds the analyzer by itself, by its USB name, so no other serial device is touched.
+3. In a call, share the window: in Teams, **Share › Window › tinySA Screen+**; in Zoom, **Share Screen** and pick the
    window; in Meet, **Present › A window**. The window keeps updating while it's behind the call's own window.
 
 ### Firmware and other analyzers
@@ -140,9 +140,9 @@ the tinySA's own screen, without the value you're typing.
 | Band › Edit Band List… | | Your own bands, in your order, with separators between groups |
 | Window › Float on Top | | Keeps the window above other apps' windows |
 | Help › Keyboard Shortcuts | | Every shortcut, grouped: the window's, the recording editor's, Custom Span's and Edit Band List's |
-| Help › tinySA Screen on GitHub | | The project's page |
+| Help › tinySA Screen+ on GitHub | | The project's page |
 | Help › Working with Other Programs | | How programs share the tinySA with tinySA Screen |
-| tinySA Screen › Settings… | ⌘, | The appearance (the theme and its colour), recording, GIFs, the peaks and the side list, the recommended setup, the band list, and clicks and the pen. ↑ and ↓ move through its sections |
+| tinySA Screen+ › Settings… | ⌘, | The appearance (the theme and its colour), recording, GIFs, the peaks and the side list, the recommended setup, the band list, and clicks and the pen. ↑ and ↓ move through its sections |
 
 ## Peak hold
 
@@ -609,7 +609,7 @@ Only a window too narrow for both grows, from its edge nearer a side of the scre
 
 In a narrower window the title bar's buttons give way in steps, as far as each window needs and back as it widens,
 never into a » menu: **Clear Peaks** says **Clear**, **Max Decay** says **Decay**, and the Trace buttons say **T1** to
-**T4**. The window's title shortens to **tinySA Screen** with its version under it, where the tagline was (what other
+**T4**. The window's title shortens to **tinySA Screen+** with its version under it, where the tagline was (what other
 programs are doing with the tinySA stays under the title). Then the four traces become one **Traces** button (each
 trace's menu in it, a dot in the theme colour beside each trace that's shown), and **Last recording**'s picture
 narrows from three times as wide as tall to a small one.

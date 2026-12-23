@@ -1,6 +1,6 @@
 # Homebrew tap
 
-Homebrew casks for tinySA Screen.
+Homebrew casks for tinySA Screen+.
 
 ```bash
 brew install --cask tolgabalci/tap/tinysa-screen

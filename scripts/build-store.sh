@@ -36,7 +36,8 @@ fi
 APP="build/store/$NAME.app"
 
 swift build "${OPTIONS[@]}"
-make_app "$APP" "$(swift build "${OPTIONS[@]}" --show-bin-path)/tinysa-screen" "$NAME" "$IDENTIFIER"
+make_app "$APP" "$(swift build "${OPTIONS[@]}" --show-bin-path)/tinysa-screen" "$NAME" "$IDENTIFIER" \
+  "$(edition store icon)"
 # No encryption but the Mac's own, which the store asks about each upload otherwise.
 plutil -insert ITSAppUsesNonExemptEncryption -bool NO "$APP/Contents/Info.plist"
 

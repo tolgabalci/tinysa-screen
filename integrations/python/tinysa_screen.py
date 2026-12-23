@@ -459,13 +459,15 @@ def find_cli() -> str:
         if os.access(candidate, os.X_OK):
             return candidate
     here = os.path.dirname(os.path.abspath(__file__))
-    for app in (os.path.expanduser('~/Applications/tinySA Screen.app'), '/Applications/tinySA Screen.app',
-                os.path.normpath(os.path.join(here, '..', '..'))):
-        candidate = os.path.join(app, 'Contents', 'MacOS', 'tinysa-screen') if app.endswith('.app') else \
-            os.path.join(app, 'MacOS', 'tinysa-screen')
-        if os.access(candidate, os.X_OK):
+    # "tinySA Screen.app" is what it was called up to 1.8.2, and what the App Store's edition is called, which has no
+    # command line: this module comes with the app that has one.
+    folders = [os.path.join(folder, name, 'Contents') for name in ('tinySA Screen+.app', 'tinySA Screen.app')
+               for folder in (os.path.expanduser('~/Applications'), '/Applications')]
+    for contents in folders + [os.path.normpath(os.path.join(here, '..', '..'))]:
+        candidate = os.path.join(contents, 'MacOS', 'tinysa-screen')
+        if os.access(candidate, os.X_OK) and os.path.isdir(os.path.join(contents, 'Resources', 'python')):
             return candidate
-    raise FileNotFoundError('tinysa-screen not found: install tinySA Screen, or set TINYSA_SCREEN_CLI')
+    raise FileNotFoundError('tinysa-screen not found: install tinySA Screen+, or set TINYSA_SCREEN_CLI')
 
 
 def _camel(name: str) -> str:

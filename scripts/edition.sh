@@ -1,6 +1,6 @@
-# The editions' names and bundle IDs, for the build scripts: read from Sources/TinySAKit/Edition.swift, the one place
+# The editions' names, bundle IDs and icons, for the build scripts: read from Sources/TinySAKit/Edition.swift, the one place
 # that has them. Sourced from the repository's root:
-#   edition <download|store> <name|bundleIdentifier>
+#   edition <download|store> <name|bundleIdentifier|icon>
 edition() {
   local found
   found=$(awk -v what="public var $2: String" -v which="case .$1:" '

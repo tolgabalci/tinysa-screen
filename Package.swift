@@ -21,7 +21,7 @@ let package = Package(
   targets: [
     // The tinySA side: finding it on USB, its console, its screen formats, and working alongside other programs.
     .target(
-      name: "TinySAKit", exclude: leftOut(["ControlSocket", "Feeding", "PortUsers", "SessionInput"]),
+      name: "TinySAKit", exclude: leftOut(["ControlSocket", "Feeding", "OldPath", "PortUsers", "SessionInput"]),
       swiftSettings: edition),
     // The Mac app and its command line: the window, its menus and editor, the clicks sent to the analyzer as taps,
     // `tinysa-screen`'s commands and its MCP server.

@@ -95,6 +95,8 @@ enum Preferences {
     static let fiveMinutesSet = "fiveMinutesSet"
     /// Set once Number of peaks was put at 15 in the window and the GIF editor (`useFifteenPeaks`).
     static let fifteenPeaksSet = "fifteenPeaksSet"
+    /// Whether the app was in use before 1.9.0 gave it its name of now (`usedBeforePlus`).
+    static let usedBeforePlus = "usedBeforePlus"
   }
 
   /// The app's settings: the command line run through its link to the app's program reads the app's too. Every
@@ -677,6 +679,15 @@ enum Preferences {
       legacyGlass: defaults.object(forKey: Key.liquidGlass) as? Bool,
       legacyAppearance: defaults.string(forKey: Key.appearance).flatMap(AppAppearance.init),
       glassOffered: glassOffered)
+  }
+
+  /// Whether the app was in use on this Mac before it was called tinySA Screen+ (1.9.0): what 1.8.2 and before kept of
+  /// the window's place is there the first time it's asked, and the answer is kept.
+  static func usedBeforePlus(in defaults: UserDefaults = Preferences.defaults) -> Bool {
+    if let known = defaults.object(forKey: Key.usedBeforePlus) as? Bool { return known }
+    let used = defaults.object(forKey: "NSWindow Frame tinySA Screen") != nil
+    defaults.set(used, forKey: Key.usedBeforePlus)
+    return used
   }
 
   /// The two settings Theme replaced, brought into it once: where either was ever set, the theme they meant is

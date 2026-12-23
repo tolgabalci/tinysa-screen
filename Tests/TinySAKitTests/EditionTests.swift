@@ -17,6 +17,7 @@ final class EditionTests: XCTestCase {
     #endif
     XCTAssertEqual(Edition.name, Edition.current.name)
     XCTAssertEqual(Edition.store.name, "tinySA Screen")
+    XCTAssertEqual(Edition.download.name, "tinySA Screen+")
   }
 
   /// The download keeps its bundle ID, so its settings are found again and a new version takes the old one's place. The
@@ -34,6 +35,39 @@ final class EditionTests: XCTestCase {
       XCTAssertEqual(Integration.ownName, "tinySA Screen")
       XCTAssertTrue(Integration.feedFolder.path.hasSuffix("Library/Caches/tinySA Screen"))
     }
+
+    /// The path the app had up to 1.8.2 goes on leading to it, but never in place of an app that's there: the version
+    /// before, or the store edition.
+    func testTheOldPathLeadsToTheApp() throws {
+      let files = FileManager.default
+      let folder = files.temporaryDirectory.appendingPathComponent("old path \(UUID().uuidString)")
+      defer { try? files.removeItem(at: folder) }
+      let app = folder.appendingPathComponent("tinySA Screen+.app")
+      try files.createDirectory(at: app, withIntermediateDirectories: true)
+      let old = folder.appendingPathComponent(OldPath.name)
+
+      XCTAssertFalse(OldPath.link(to: app), "not in an Applications folder")
+      XCTAssertFalse(OldPath.link(to: folder.appendingPathComponent("Copy.app"), folders: [folder]), "under another name")
+      try files.createDirectory(at: old, withIntermediateDirectories: false)
+      XCTAssertFalse(OldPath.link(to: app, folders: [folder]), "an app is there")
+      XCTAssertThrowsError(try files.destinationOfSymbolicLink(atPath: old.path), "left as it was")
+      try files.removeItem(at: old)
+
+      XCTAssertTrue(OldPath.link(to: app, folders: [folder]))
+      XCTAssertEqual(try files.destinationOfSymbolicLink(atPath: old.path), app.path)
+      XCTAssertEqual(try old.resourceValues(forKeys: [.isHiddenKey]).isHidden, true)
+      XCTAssertFalse(OldPath.link(to: app, folders: [folder]), "there already")
+    }
+
+    /// The cask installs the app under its name, and makes the same link.
+    func testTheCask() throws {
+      let cask = try String(
+        contentsOf: root.appendingPathComponent("packaging/homebrew/tinysa-screen.rb"), encoding: .utf8)
+      XCTAssertTrue(cask.hasPrefix("cask \"tinysa-screen\" do"))
+      XCTAssertTrue(cask.contains("app \"\(Edition.download.name).app\""))
+      XCTAssertTrue(cask.contains("\"#{appdir}/\(Edition.download.name).app/Contents/MacOS/tinysa-screen\""))
+      XCTAssertTrue(cask.contains("symlink \"\(Edition.download.name).app\", \"\(OldPath.name)\""))
+    }
   #endif
 
   /// The build scripts read the names and bundle IDs out of Edition.swift (scripts/edition.sh).
@@ -41,6 +75,9 @@ final class EditionTests: XCTestCase {
     for edition in Edition.allCases {
       XCTAssertEqual(try script("\(edition)", "name"), edition.name)
       XCTAssertEqual(try script("\(edition)", "bundleIdentifier"), edition.bundleIdentifier)
+      XCTAssertEqual(try script("\(edition)", "icon"), edition.icon)
+      XCTAssertTrue(
+        FileManager.default.fileExists(atPath: root.appendingPathComponent("Resources/\(edition.icon).png").path))
     }
   }
 
@@ -86,6 +123,7 @@ final class EditionTests: XCTestCase {
     let stay = [
       "NSToolbar", "setFrame", "panelReads", "headerMark", "thread.name", "DispatchQueue(label:", "hold 1", "ownName",
       "Library/Caches/tinySA Screen", "Pictures/tinySA Screen MCP", "tinySA Screen frames", "tinySA Screen GIF ",
+      "NSWindow Frame", "static let name = \"tinySA Screen.app\"",
     ]
     let sources = root.appendingPathComponent("Sources")
     let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))

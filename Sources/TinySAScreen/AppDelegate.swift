@@ -198,6 +198,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     #if STORE_TRIAL
       StoreTrial.quiet(Preferences.defaults)
     #endif
+    #if !STORE_EDITION
+      if Preferences.usedBeforePlus() { OldPath.link(to: Bundle.main.bundleURL) }
+    #endif
     Preferences.register()
     AppAppearance.apply()  // light, dark or as the Mac is, before a window shows
     MacAppearance.follow()  // for programs' GIFs with the window's theme, asked off the main thread

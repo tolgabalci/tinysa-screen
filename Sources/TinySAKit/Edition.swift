@@ -26,8 +26,16 @@ public enum Edition: CaseIterable, Sendable {
 
   public var name: String {
     switch self {
-    case .download: "tinySA Screen"
+    case .download: "tinySA Screen+"
     case .store: "tinySA Screen"
+    }
+  }
+
+  /// The app icon's picture in Resources: the download's has a small + on it.
+  public var icon: String {
+    switch self {
+    case .download: "AppIconPlus"
+    case .store: "AppIcon"
     }
   }
 

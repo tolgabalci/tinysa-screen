@@ -24,8 +24,9 @@ with its own look alone. CI uses GitHub's macos-15 runner, with Xcode 16. The ap
 swift build                 # a debug build
 swift test                  # the tests: the screen formats, the live stream, the files other programs use
 swift run tinysa-screen     # run it from the terminal (without its icon)
-scripts/build-app.sh        # build/tinySA Screen.app, universal, signed ad hoc
+scripts/build-app.sh        # build/tinySA Screen+.app, universal, signed ad hoc
 scripts/install.sh          # the same, put in ~/Applications
+scripts/build-store.sh      # build/store/tinySA Screen.app, the Mac App Store's edition
 scripts/check.sh            # every test and the build, on a clean checkout of the last commit
 ```
 

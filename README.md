@@ -18,10 +18,19 @@ click, and it makes animated GIFs of the screen.
 
 Saw something and pressed Record too late? Drag the start of the recording back to before you pressed Record.
 
-On the go and need to monitor a spectrum range? Have your AI agent do it for you with tinySA Screen's
+On the go and need to monitor a spectrum range? Have your AI agent do it for you with tinySA Screen+'s
 [MCP server](#the-mcp-server).
 
 ## Install
+
+The app comes in two editions with the same window, peaks, recordings and GIF editor, both free:
+
+- **tinySA Screen+** is the download, below. It also has the [command line](#the-command-line), the
+  [MCP server](#the-mcp-server) and the other ways to [work with programs](#working-with-other-programs).
+- **tinySA Screen** is the Mac App Store's. It has no command line, and its GIFs and screenshots go to Downloads, or to
+  a folder chosen in the editor.
+
+They can both be installed, each with its own settings, but only one at a time can use the tinySA.
 
 With [Homebrew](https://brew.sh):
 
@@ -29,11 +38,12 @@ With [Homebrew](https://brew.sh):
 brew install --cask tolgabalci/tap/tinysa-screen
 ```
 
-That puts **tinySA Screen** in your Applications folder and `tinysa-screen` (the [command line](#the-command-line)) on
+That puts **tinySA Screen+** in your Applications folder and `tinysa-screen` (the [command line](#the-command-line)) on
 your `PATH`. `brew upgrade` brings new versions.
 
 **Or download** `tinySA-Screen-<version>.zip` from the [latest release](https://github.com/tolgabalci/tinysa-screen/releases/latest),
-unzip it and move **tinySA Screen** to your Applications folder. It's signed with a Developer ID and notarized by Apple,
+unzip it and move **tinySA Screen+** to your Applications folder. Up to 1.8.2 it was called tinySA Screen: put that one
+in the Trash. Your settings stay. It's signed with a Developer ID and notarized by Apple,
 so it opens like any other app.
 
 **Or build it yourself** (with Xcode or its command line tools):
@@ -60,9 +70,9 @@ That builds the app and puts it in `~/Applications`, where Spotlight finds it.
 ## Getting started
 
 1. Connect the tinySA by USB and switch it on.
-2. Open **tinySA Screen**. It finds the tinySA automatically.
+2. Open **tinySA Screen+**. It finds the tinySA automatically.
 
-On a call, share the **tinySA Screen** window. It keeps updating while the call's window is in front.
+On a call, share its window. It keeps updating while the call's window is in front.
 
 ### Themes
 
@@ -173,11 +183,11 @@ picture. Strokes fade after a few seconds, and neither shows up in screenshots o
 
 ## The command line
 
-The app is also a command-line tool, for scripts, automated tests and AI agents. Homebrew puts it on your `PATH`.
+tinySA Screen+ is also a command-line tool, for scripts, automated tests and AI agents. Homebrew puts it on your `PATH`.
 Otherwise, link it once:
 
 ```bash
-ln -s "/Applications/tinySA Screen.app/Contents/MacOS/tinysa-screen" /usr/local/bin/tinysa-screen
+ln -s "/Applications/tinySA Screen+.app/Contents/MacOS/tinysa-screen" /usr/local/bin/tinysa-screen
 ```
 
 For a build of your own, link it from `~/Applications` instead.

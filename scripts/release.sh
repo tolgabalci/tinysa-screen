@@ -1,5 +1,5 @@
 #!/bin/bash
-# Publishes a release of tinySA Screen that macOS opens after asking once, as for any app from the internet, saying
+# Publishes a release of tinySA Screen+ that macOS opens after asking once, as for any app from the internet, saying
 # Apple checked it: built, signed with a Developer ID, notarized by Apple and stapled, zipped, put on the GitHub release
 # v<VERSION> in place of the workflow's build, the release published, and the Homebrew cask brought up to date
 # (tolgabalci/homebrew-tap).
@@ -105,8 +105,7 @@ fi
 rm -rf "$TAP"
 gh repo clone tolgabalci/homebrew-tap "$TAP" -- --quiet
 sed -e "s/^  version \".*\"/  version \"$VERSION\"/" -e "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" \
-  "$TAP/Casks/tinysa-screen.rb" > "$TAP/Casks/tinysa-screen.rb.new"
-mv "$TAP/Casks/tinysa-screen.rb.new" "$TAP/Casks/tinysa-screen.rb"
+  packaging/homebrew/tinysa-screen.rb > "$TAP/Casks/tinysa-screen.rb"
 git -C "$TAP" add Casks/tinysa-screen.rb
 if git -C "$TAP" diff --cached --quiet; then
   echo "The cask is up to date"

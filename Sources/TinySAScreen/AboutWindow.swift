@@ -187,7 +187,7 @@ struct AboutBox: View {
   /// The app's icon: the app's own, or the repository's picture of it in a debug build run bare, whose own icon is a
   /// program's.
   static var icon: NSImage {
-    if resource("AppIcon", "icns") == nil, let picture = resource("AppIcon", "png").flatMap(NSImage.init(contentsOf:)) {
+    if resource("AppIcon", "icns") == nil, let picture = resource(Edition.current.icon, "png").flatMap(NSImage.init(contentsOf:)) {
       return picture
     }
     return NSApp.applicationIconImage ?? NSImage()

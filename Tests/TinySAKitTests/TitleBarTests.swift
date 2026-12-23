@@ -31,7 +31,7 @@ final class TitleBarTests: XCTestCase {
   /// stays the subtitle.
   func testTheShortTitleIsTheNameOverTheVersion() {
     let short = TitleBar.compact(title: "\(Edition.name) v1.8.0", subtitle: TitleBar.tagline)
-    XCTAssertEqual(short.title, Edition.name)
+    XCTAssertEqual(short.title, Edition.name)  // the download's + stays
     XCTAssertEqual(short.subtitle, "v1.8.0")
     let recording = TitleBar.subtitle(recordingFor: ["sweep-logger.py"])
     XCTAssertEqual(

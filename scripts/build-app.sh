@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds tinySA Screen.app in build/: a release build for Apple silicon and Intel Macs, signed ad hoc, or with the
+# Builds the download, tinySA Screen+.app, in build/: a release build for Apple silicon and Intel Macs, signed ad hoc, or with the
 # identity in SIGN_IDENTITY ("Developer ID Application: …", with the hardened runtime and a timestamp, as notarizing
 # needs; scripts/release.sh does that and the rest).
 #   scripts/build-app.sh            the app
@@ -21,7 +21,7 @@ APP="build/$NAME.app"
 
 swift build -c release --arch arm64 --arch x86_64
 BINARY=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/tinysa-screen
-make_app "$APP" "$BINARY" "$NAME" "$IDENTIFIER"
+make_app "$APP" "$BINARY" "$NAME" "$IDENTIFIER" "$(edition download icon)"
 # The Python module comes with the app, the same version as it: `tinysa-screen version --json` says where ("python").
 mkdir -p "$APP/Contents/Resources/python"
 cp integrations/python/tinysa_screen.py "$APP/Contents/Resources/python/"
