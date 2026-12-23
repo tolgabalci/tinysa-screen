@@ -39,6 +39,10 @@ for program in "$APP"/Contents/MacOS/*; do
     *) found "$name isn't one of the app's programs" ;;
   esac
 done
+# The store refuses an app with a file that only its owner can read (error 90255), or a folder only they can open.
+while IFS= read -r path; do
+  found "others can't read ${path#"$APP/"} ($(stat -f %Sp "$path"))"
+done < <(find "$APP" \( -type f ! -perm -444 \) -o \( -type d ! -perm -555 \))
 if [[ -e "$APP/Contents/Resources/python" ]]; then found "the Python module is in the app"; fi
 [[ "$FOUND" == 0 ]] || exit 1
 echo "Store check passed: $(ls "$APP/Contents/MacOS" | tr '\n' ' ')"

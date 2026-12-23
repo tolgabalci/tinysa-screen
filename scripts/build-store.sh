@@ -67,6 +67,7 @@ rm -rf build/store/upload
 mkdir -p build/store/upload
 ditto "$APP" "$UPLOAD"
 cp "$PROVISIONING_PROFILE" "$UPLOAD/Contents/embedded.provisionprofile"
+chmod 644 "$UPLOAD/Contents/embedded.provisionprofile"  # its file may be private, and the store refuses that in an app
 xattr -cr "$UPLOAD"  # a file that came from the internet says so, and the store refuses the app for it
 # With a profile the app also says whose it is, as the profile has it.
 WORK=$(mktemp -d)
