@@ -29,4 +29,4 @@ jobs:
           VERSION=$(cat VERSION)
           awk -v v="## $VERSION" 'index($0, v) == 1 {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
           gh release create "$GITHUB_REF_NAME" "build/tinySA-Screen-$VERSION.zip" --draft \
-            --title "tinySA Screen $VERSION" --notes-file notes.md
+            --title "tinySA Screen+ $VERSION" --notes-file notes.md

@@ -30,7 +30,7 @@ body:
     id: version
     attributes:
       label: tinySA Screen version
-      description: tinySA Screen+ › About tinySA Screen+
+      description: About tinySA Screen+, in the menu of the same name. Say so if yours is tinySA Screen, from the Mac App Store.
       placeholder: 1.6.4
   - type: textarea
     id: what

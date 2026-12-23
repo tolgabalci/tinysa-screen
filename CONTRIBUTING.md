@@ -249,8 +249,8 @@ line and its MCP server. The files, by part (`.swift` left out):
    usually answers in minutes, sometimes in over an hour; if the wait is cut off, `NOTARY_SUBMISSION=<id>
    scripts/release.sh` carries on with the submission it printed.
 
-`scripts/release.sh` creates the tap from `packaging/homebrew` the first time only. After that it changes only the
-cask's `version` and `sha256` in the tap, so any other change to the cask goes to the tap by hand as well.
+Each release puts `packaging/homebrew/tinysa-screen.rb` in the tap with its `version` and `sha256` filled in, so change
+the cask here and never in the tap.
 
 By contributing you agree that your work is released under the [MIT License](LICENSE), and to follow the
 [code of conduct](CODE_OF_CONDUCT.md).
