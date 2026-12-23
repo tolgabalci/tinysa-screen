@@ -73,6 +73,11 @@ struct StepSlider: NSViewRepresentable {
   final class Control: NSSlider {
     weak var coordinator: Coordinator?
 
+    override class var cellClass: AnyClass? {
+      get { Cell.self }
+      set { super.cellClass = newValue }
+    }
+
     /// Its tick marks, a step each and only their values allowed, or none.
     var ticks: Int {
       get { numberOfTickMarks }
@@ -117,6 +122,23 @@ struct StepSlider: NSViewRepresentable {
       guard place != doubleValue else { return }
       doubleValue = place
       sendAction(action, to: target)
+    }
+  }
+}
+
+extension StepSlider {
+  /// Moves its knob by the drag alone, never by the trackpad's pressure. A Force Touch trackpad sends pressure events
+  /// during a drag, and AppKit moves the knob to each one's place too. Past the window's edge that place can be wrong,
+  /// in an event for the slider's own window as in one for the window under the pointer. The knob jumped to the
+  /// slider's start and back at the next movement, and could be let go there (1.8.2, macOS 27.2: 472 jumps in 25 drags
+  /// recorded, each at a pressure event). A drag's own events carry every movement.
+  final class Cell: NSSliderCell {
+    /// The event being tracked. A test's own, as AppKit has no way to make a pressure event current.
+    var event: () -> NSEvent? = { NSApp.currentEvent }
+
+    override func continueTracking(last lastPoint: NSPoint, current currentPoint: NSPoint, in controlView: NSView) -> Bool {
+      if event()?.type == .pressure { return true }
+      return super.continueTracking(last: lastPoint, current: currentPoint, in: controlView)
     }
   }
 }

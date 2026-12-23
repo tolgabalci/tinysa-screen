@@ -73,6 +73,36 @@ final class StepSliderTests: XCTestCase {
     XCTAssertEqual(seen(), [4, 3])
   }
 
+  /// The trackpad's pressure never moves the knob. Past the window's edge a pressure event's place is wrong, and AppKit
+  /// moved the knob there: to the slider's start and back, over and over (1.8.2).
+  func testPressureNeverMovesTheKnob() throws {
+    let (slider, _) = slider(3, in: 1...10)
+    slider.frame = NSRect(x: 0, y: 0, width: 184, height: 28)
+    let cell = try XCTUnwrap(slider.cell as? StepSlider.Cell)
+    let knob = cell.knobRect(flipped: slider.isFlipped)
+    let start = NSPoint(x: knob.midX, y: knob.midY)
+    let past = NSPoint(x: 600, y: knob.midY)
+    func event(_ type: NSEvent.EventType) throws -> NSEvent {
+      let event = try XCTUnwrap(NSEvent.mouseEvent(
+        with: .leftMouseDragged, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+        eventNumber: 1, clickCount: 1, pressure: 1))
+      event.setValue(type.rawValue, forKey: "type")  // AppKit makes no pressure event for a program
+      XCTAssertEqual(event.type, type)
+      return event
+    }
+    let drag = try event(.leftMouseDragged), pressure = try event(.pressure)
+    cell.event = { drag }
+    XCTAssertTrue(cell.startTracking(at: start, in: slider))
+    XCTAssertTrue(cell.continueTracking(last: start, current: past, in: slider))
+    XCTAssertEqual(slider.doubleValue, 10, "dragged past its end")
+    cell.event = { pressure }
+    XCTAssertTrue(cell.continueTracking(last: past, current: NSPoint(x: -3000, y: 700), in: slider), "still dragged")
+    XCTAssertEqual(slider.doubleValue, 10, "a pressure event's place isn't the pointer's")
+    cell.event = { drag }
+    XCTAssertTrue(cell.continueTracking(last: past, current: NSPoint(x: -3000, y: knob.midY), in: slider))
+    XCTAssertEqual(slider.doubleValue, 1, "dragged to its start")
+  }
+
   /// Tick marks only where the system draws its dots under a slider of steps, and then only their values.
   func testTicksOnlyWhereAsked() {
     let (slider, _) = slider(3, in: 1...10)
