@@ -193,6 +193,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Integration.useHome(URL(fileURLWithPath: home))
       }
     #endif
+    #if STORE_TRIAL
+      StoreTrial.quiet(Preferences.defaults)
+    #endif
     Preferences.register()
     AppAppearance.apply()  // light, dark or as the Mac is, before a window shows
     MacAppearance.follow()  // for programs' GIFs with the window's theme, asked off the main thread
@@ -2023,6 +2026,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       }
     }
     if listening { startListening() }
+    #if STORE_TRIAL
+      StoreTrial.run(automation, window: window)
+    #endif
   }
 
   /// The control socket opened, programs' way to the app: once everything `automation` asks the window for is set
