@@ -27,8 +27,8 @@ The app comes in two editions with the same window, peaks, recordings and GIF ed
 
 - **tinySA Screen+** is the download, below. It also has the [command line](#the-command-line), the
   [MCP server](#the-mcp-server), and it shares the tinySA with [other programs](#other-programs).
-- **tinySA Screen** is in the [Mac App Store](https://apps.apple.com/app/id6851033783). It has no command line or MCP
-  server, and its GIFs and screenshots go to Downloads, or to a folder chosen in the editor.
+- **tinySA Screen** is the Mac App Store's edition. It's in Apple's review and not in the store yet. It has no command
+  line or MCP server, and its GIFs and screenshots go to Downloads, or to a folder chosen in the editor.
 
 They can both be installed, each with its own settings, but only one at a time can use the tinySA.
 

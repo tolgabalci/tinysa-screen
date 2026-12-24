@@ -2,14 +2,14 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## 1.9.0 (unreleased)
+## 1.9.0 (2026-12-24)
 
 ### Added
 
 - **An edition for the Mac App Store.** It has the window, the peaks, the side list, the sounds, the bands, the
   recordings and the editor, in all the looks. It runs in Apple's sandbox, without the command line, the MCP server and
   the rest of what other programs work with the app through. GIFs and screenshots go to Downloads, or to a folder chosen
-  in the editor. Its icon has no red dot.
+  in the editor. Its icon has no red dot. It's in Apple's review and not in the store yet.
 
 ### Changed
 
