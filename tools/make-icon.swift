@@ -1,6 +1,5 @@
 // Draws tinySA Screen's icon: a spectrum analyzer's screen in miniature (a green trace with a few peaks over the
-// noise, a strip of waterfall below) with a red dot, as a live picture has.
-// tinySA Screen+ has an orange plus in the dot's place.
+// noise, a strip of waterfall below). tinySA Screen+'s has an orange plus at the top right.
 // swift tools/make-icon.swift Resources/AppIcon.png
 // swift tools/make-icon.swift --plus Resources/AppIconPlus.png
 import AppKit
@@ -102,7 +101,7 @@ ctx.setLineWidth(11)
 ctx.addPath(trace)
 ctx.strokePath()
 
-// At the top right, ringed so it stands off the grid: tinySA Screen+'s plus, or the red dot, for live.
+// tinySA Screen+'s plus, at the top right, ringed so it stands off the grid.
 if plus {
   let center = CGPoint(x: tile.maxX - 144, y: tile.maxY - 144)
   func cross(_ grow: CGFloat) {
@@ -117,12 +116,6 @@ if plus {
   cross(12)
   ctx.setFillColor(rgb(255, 149, 0))
   cross(0)
-} else {
-  let dot = CGRect(x: tile.maxX - 200, y: tile.maxY - 200, width: 112, height: 112)
-  ctx.setFillColor(rgb(14, 18, 26))
-  ctx.fillEllipse(in: dot.insetBy(dx: -18, dy: -18))
-  ctx.setFillColor(rgb(255, 59, 48))
-  ctx.fillEllipse(in: dot)
 }
 ctx.restoreGState()
 

@@ -9,7 +9,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - **An edition for the Mac App Store.** It has the window, the peaks, the side list, the sounds, the bands, the
   recordings and the editor, in all the looks. It runs in Apple's sandbox, without the command line, the MCP server and
   the rest of what other programs work with the app through. GIFs and screenshots go to Downloads, or to a folder chosen
-  in the editor.
+  in the editor. Its icon has no red dot.
 
 ### Changed
 
