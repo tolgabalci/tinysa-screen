@@ -9,7 +9,7 @@
 
 tinySA Screen lets you view and control your [tinySA](https://tinysa.org) from your Mac.
 
-![tinySA Screen showing five minutes of RFID readers on the 902–928 MHz band at 10 times speed, the peak hold labeling each signal with its time, frequency and level as it comes in, and each label fading a while after its signal ends](docs/images/hero.gif)
+![Five minutes of RFID readers on the 902–928 MHz band at 10 times speed in tinySA Screen+, the signals labeled with their time, frequency and level](docs/images/hero.gif)
 
 It holds the peaks and labels each one with its frequency, level and time. It replays the last 5 minutes with one
 click, and it makes animated GIFs of the screen.
@@ -127,7 +127,7 @@ ready to save for a spreadsheet.
 | --- | --- |
 | ![Peaks as labels: the time, frequency and level above each burst, with arrows down to the peaks where they crowd](docs/images/peaks-labels.png) | ![Peaks as a box: each peak numbered on the screen, and their times, frequencies and levels in a box over the graph](docs/images/peaks-box.png) |
 
-![The window with its peaks labeled and the side list beside the screen, every peak with its time, frequency and level](docs/images/window-list.jpg)
+![The window with the peaks labeled, and the side list with their times, frequencies and levels](docs/images/window-list.jpg)
 
 Peaks stay for a minute. **View › Hold Peaks For** sets anything from 10 seconds to 24 hours, or until you click
 **Clear Peaks**.
@@ -377,7 +377,7 @@ Only one program at a time can use the tinySA's USB port. tinySA Screen shares i
   rm ~/.tinysa-busy                      # and takes it back
   ```
 
-  ![tinySA Screen while a script has borrowed the tinySA](docs/images/window-lent.jpg)
+  ![tinySA Screen+ while a script has borrowed the tinySA](docs/images/window-lent.jpg)
 
 - **Feeding.** A program that keeps the tinySA all day, such as a logger, can show its screen in the window instead.
 
