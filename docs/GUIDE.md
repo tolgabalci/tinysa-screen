@@ -119,7 +119,7 @@ the tinySA's own screen, without the value you're typing.
 | View › Actual Size, Double Size, Triple Size | ⌘1, ⌘2, ⌘3 | The window at one, two or three of the Mac's points per analyzer pixel |
 | View › Send Clicks to the tinySA | ⌘K | Clicks become taps on the tinySA (on by default) |
 | View › Back to the tinySA's Main Screen | Esc | Closes what's open on the analyzer's screen |
-| View › Take the tinySA Back… | | Asks the program working through tinySA Screen to let go of the analyzer. A minute later the item becomes **End &lt;name&gt;'s Hold…**, which ends it ([Working with other programs](../README.md#working-with-other-programs)) |
+| View › Take the tinySA Back… | | Asks the program working through tinySA Screen to let go of the analyzer. A minute later the item becomes **End &lt;name&gt;'s Hold…**, which ends it ([Other programs](../README.md#other-programs)) |
 | View › Keep the tinySA to Myself | | Programs' changes to the analyzer wait until you turn it off; what only looks at it goes on |
 | View › Pointer | ⌘L | A red dot follows the mouse over the picture ([Presenting](#presenting)) |
 | View › Pen | ⌘I | Draw on the picture; strokes fade after a few seconds |
