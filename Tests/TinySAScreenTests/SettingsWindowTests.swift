@@ -101,6 +101,28 @@ final class SettingsWindowTests: XCTestCase {
     window.close()
   }
 
+  /// A scroll bar that takes room (a mouse's) leaves a section with pictures as tall as it is without one. Appearance
+  /// was shorter beside one, so in a window just too short for it the bar came and went without end, and AppKit ended
+  /// the app (1.8.1).
+  func testAScrollBarLeavesASectionAsTallAsItWas() throws {
+    let heights = SettingsView.heights()
+    let settings = SettingsWindow()
+    let window = settings.make(on: NSRect(x: 0, y: 0, width: 2560, height: 1400))
+    for section in [SettingsSection.appearance, .gifs] {
+      let whole = try XCTUnwrap(heights[section])
+      settings.choice.section = section
+      window.setContentSize(NSSize(width: SettingsView.openingWidth, height: whole - 60))
+      let scroll = try XCTUnwrap(scrollView(in: window.contentView))
+      scroll.scrollerStyle = .legacy
+      settle(window)
+      XCTAssertEqual(scroll.scrollerStyle, .legacy, "the bar takes room")
+      let page = try XCTUnwrap(scroll.documentView).frame
+      XCTAssertEqual(page.height, whole, accuracy: 0.5, section.rawValue)
+      XCTAssertLessThanOrEqual(page.width, scroll.contentView.bounds.width + 0.5, "\(section.rawValue): beside the bar")
+    }
+    window.close()
+  }
+
   #if DEBUG
     /// Side list text size is one setting shown in two sections, Peaks and Appearance. Chosen in the row (its own
     /// binding, the same in both sections), each section's picture shows the new choice, and set back as View ›

@@ -18,6 +18,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   `brew upgrade` puts it in the place of tinySA Screen. If you installed from the zip, put the old one in the Trash.
   Set-ups that name the old app's path keep working through a hidden link.
 
+### Fixed
+
+- The app no longer quits as Settings opens or its window is resized. In 1.8.1 and 1.8.2 it could, at some window
+  heights, on a Mac whose scroll bars are always shown. In Liquid Glass the page flickered instead.
+
 ## 1.8.2 (2026-12-23)
 
 ### Changed

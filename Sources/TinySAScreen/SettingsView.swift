@@ -93,8 +93,17 @@ struct SettingsView: View {
     HStack(spacing: 0) {
       sections
       ScrollViewReader { proxy in
-        ScrollView {
-          content(choice.section)
+        // The page is laid out the same with a scroll bar as without one, the bar's room kept in the page's margin.
+        // When the bar narrowed it, a page just too tall for the window never settled: Appearance's pictures went a
+        // size smaller for the bar, the page fitted, the bar went and the pictures grew again, until AppKit ended
+        // the app (1.8.1).
+        GeometryReader { area in
+          ScrollView {
+            content(choice.section)
+              .frame(width: area.size.width)
+              .padding(.trailing, -Self.barRoom)
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }
         }
         // A part of a section asked for: scrolled to its top once it's drawn.
         .onChange(of: choice.scrollTo) { place in
@@ -116,6 +125,9 @@ struct SettingsView: View {
   /// The window's width as it opens, and the width of its list of sections.
   static let openingWidth: CGFloat = 720
   static let sectionsWidth: CGFloat = 224
+  /// The width a scroll bar takes where it's always shown (a mouse's, or System Settings › Appearance), kept in the
+  /// page's margin whichever bars the Mac has now, since they change as a mouse comes and goes.
+  static let barRoom = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
   /// The least height the window takes: a section taller than the window scrolls.
   static let leastHeight: CGFloat = 360
 
