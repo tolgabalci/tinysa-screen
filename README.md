@@ -26,9 +26,9 @@ On the go and need to monitor a spectrum range? Have your AI agent do it for you
 The app comes in two editions with the same window, peaks, recordings and GIF editor, both free:
 
 - **tinySA Screen+** is the download, below. It also has the [command line](#the-command-line), the
-  [MCP server](#the-mcp-server) and the other ways to [work with programs](#working-with-other-programs).
-- **tinySA Screen** is the Mac App Store's. It has no command line, and its GIFs and screenshots go to Downloads, or to
-  a folder chosen in the editor.
+  [MCP server](#the-mcp-server), and it shares the tinySA with [other programs](#other-programs).
+- **tinySA Screen** is in the [Mac App Store](https://apps.apple.com/app/id6851033783). It has no command line or MCP
+  server, and its GIFs and screenshots go to Downloads, or to a folder chosen in the editor.
 
 They can both be installed, each with its own settings, but only one at a time can use the tinySA.
 
@@ -42,9 +42,9 @@ That puts **tinySA Screen+** in your Applications folder and `tinysa-screen` (th
 your `PATH`. `brew upgrade` brings new versions.
 
 **Or download** `tinySA-Screen-<version>.zip` from the [latest release](https://github.com/tolgabalci/tinysa-screen/releases/latest),
-unzip it and move **tinySA Screen+** to your Applications folder. Up to 1.8.2 it was called tinySA Screen: put that one
-in the Trash. Your settings stay. It's signed with a Developer ID and notarized by Apple,
-so it opens like any other app.
+unzip it and move **tinySA Screen+** to your Applications folder. It's signed with a Developer ID and notarized by Apple,
+so it opens like any other app. Versions up to 1.8.2 were called tinySA Screen. If you have one of those, put it in the
+Trash. Your settings stay.
 
 **Or build it yourself** (with Xcode or its command line tools):
 
@@ -56,7 +56,7 @@ scripts/install.sh
 
 That builds the app and puts it in `~/Applications`, where Spotlight finds it.
 
-## What you need
+## Requirements
 
 - A Mac with macOS 13 Ventura or later, Apple silicon or Intel.
 - A tinySA on USB. tinySA Screen is made and tested with a tinySA Ultra+ (ZS406), and the other tinySA Ultra models
@@ -146,7 +146,7 @@ away. **Peaks › Custom Labels…** shows how.
 **Replay** (⌫) plays the last 5 minutes back in the window, up to 20 times faster, with the peaks as they were. Then it
 catches up and the window is live again. Press ⌫ or Esc to stop.
 
-## Recording GIFs
+## Animated GIFs
 
 **Record** (⌘R) makes an animated GIF of the screen, even starting before you pressed it. **Stop** opens the editor,
 where you can:
@@ -163,7 +163,7 @@ the playhead and ⌥⌘C the GIF.
 
 ![A GIF made by tinySA Screen: 11 seconds of RFID readers at 902–928 MHz, the peaks labeled as they came in, the date and time under the screen](docs/images/gif-915mhz-inventory.gif)
 
-Every frame is the tinySA's screen exactly, with the date and time underneath. These 11 seconds take under 1 MB.
+The frames are the tinySA's screen exactly, with the date and time underneath. These 11 seconds take under 1 MB.
 
 ## Bands
 
@@ -192,7 +192,7 @@ ln -s "/Applications/tinySA Screen+.app/Contents/MacOS/tinysa-screen" /usr/local
 
 For a build of your own, link it from `~/Applications` instead.
 
-| Command | What it does |
+| Command | Result |
 | --- | --- |
 | `tinysa-screen record --seconds 30 --output band.gif` | Records the next 30 seconds. Any length works. |
 | `tinysa-screen record -s 600 --speed 20 -o ten-minutes.gif` | Ten minutes that play in 30 seconds, with "20×" on them |
@@ -226,7 +226,7 @@ for other languages.
 apps like Claude, ChatGPT and Codex connect to tools. Register the server once, and you can ask your agent in plain
 words to look at the tinySA, set the span, watch for signals and record GIFs.
 
-### What registering means
+### Registration
 
 You don't start the server yourself. Registering it gives your AI app a name for it and the command to run:
 
@@ -243,7 +243,7 @@ They talk over standard input and output, so nothing listens on your network. Th
 tinySA, tinySA Screen opens in the background and does the work. The server never opens the tinySA's USB port, so
 the window stays live while the agent works.
 
-### Adding it to your AI app
+### Setup by AI app
 
 Click your app for its steps. Where an app asks for the command, give it the full path that
 `command -v tinysa-screen` prints. Claude Code and Codex can also do it for you. Ask either one to add the tinySA
@@ -310,11 +310,11 @@ Other apps that support MCP servers, like Cursor and VS Code, take the same comm
 
 </details>
 
-### What the agent may do
+### Agent permissions
 
 You choose when you register it, with options after `mcp`:
 
-| Option | The agent may |
+| Option | Permissions |
 | --- | --- |
 | (none) | look at the screen, read peaks and sweeps, take screenshots, record GIFs, set the span and close menus on the tinySA |
 | `--read-only` | look and record only, with no `set_span`, `escape`, `send` or `hold`. Its tools still apply the Recommended Setup first unless told not to |
@@ -325,7 +325,7 @@ You choose when you register it, with options after `mcp`:
 For example, `claude mcp add tinysa-screen -s user -- tinysa-screen mcp --read-only`. In the ChatGPT desktop app, add
 each option as an argument of its own, after `mcp`.
 
-### Things to ask
+### Example requests
 
 - "Take a screenshot of the tinySA and tell me what you see."
 - "Which tinySA is connected, and what firmware is it running?"
@@ -345,7 +345,7 @@ each option as an argument of its own, after `mcp`.
 
 The last two need `--allow-send` and `--allow-hold`.
 
-### You come first
+### Your control of the tinySA
 
 - The window names the agent while it works.
 - **View › Keep the tinySA to Myself** makes the agent wait. A change it asks for waits up to 30 seconds, then fails,
@@ -360,7 +360,7 @@ The server's tools are `status`, `screenshot`, `get_span`, `set_span`, `peaks`, 
 `record_start`, `record_stop`, `capture_last`, `clear_peaks`, `mark`, `set_purpose`, `escape`, `send` and `hold`.
 [docs/MCP.md](docs/MCP.md) has each one's arguments and what it returns.
 
-## Working with other programs
+## Other programs
 
 Only one program at a time can use the tinySA's USB port. tinySA Screen shares it:
 
@@ -393,7 +393,7 @@ screen as it draws it. [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) covers the f
 
 ## Troubleshooting
 
-| What you see | What to do |
+| Message or symptom | Fix |
 | --- | --- |
 | "No tinySA found. Connect it with a USB cable and switch it on." | Check the cable. A charging-only cable doesn't carry data. |
 | "The tinySA is in use by another program" | Quit that program (another viewer, a terminal, NanoVNA-Saver or QtTinySA), or have it [borrow](docs/INTEGRATION.md#borrowing) the tinySA. |

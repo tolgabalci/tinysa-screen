@@ -13,10 +13,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ### Changed
 
-- **The download is called tinySA Screen+.** The name is in its title bar, its menus and About, and its icon has a small
-  +. The command is still `tinysa-screen`, Homebrew's cask is too, and the settings stay. `brew upgrade` puts it in the
-  place of tinySA Screen. If you installed from the zip, put the old one in the Trash. Set-ups that name the old app's
-  path keep working through a hidden link.
+- **The download is called tinySA Screen+.** The name is in its title bar, its menus and About, and its icon has an
+  orange + where the red dot was. The command is still `tinysa-screen`, Homebrew's cask is too, and the settings stay.
+  `brew upgrade` puts it in the place of tinySA Screen. If you installed from the zip, put the old one in the Trash.
+  Set-ups that name the old app's path keep working through a hidden link.
 
 ## 1.8.2 (2026-12-23)
 
