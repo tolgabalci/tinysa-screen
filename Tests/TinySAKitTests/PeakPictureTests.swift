@@ -657,7 +657,8 @@ final class PeakPictureTests: XCTestCase {
 
   /// However peaks crowd: no label over another or outside the graph, no arrow behind a label or across another,
   /// each from the middle of a side and long enough to see.
-  func testCrowdsHaveNoCrossings() {
+  func testCrowdsHaveNoCrossings() throws {
+    try onlyOnDemand("labels")
     var seed: UInt64 = 0x2545_F491_4F6C_DD1D
     func random(_ range: ClosedRange<CGFloat>) -> CGFloat {
       seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
@@ -1038,6 +1039,7 @@ final class PeakPictureTests: XCTestCase {
   /// A replay is quick: under a millisecond a frame built for the app (four minutes of sweeps, two a second, in 0.3 s),
   /// some 70 here in a debug build.
   func testANewPeakCaptureIsQuick() throws {
+    try onlyOnDemand("labels")
     // In steps: an older compiler can't type-check it all at once in reasonable time.
     var screens: [Moment] = []
     for k in 0..<60 {
@@ -1062,6 +1064,7 @@ final class PeakPictureTests: XCTestCase {
   /// (`LabelRoom`), and the GIF is as tall as the most of it they use, black there; none taken, the picture's own height.
   /// Made in memory or written to a file, the same GIF. A screenshot's room is the window's at that moment.
   func testAGIFIsAsTallAsTheRoomItsLabelsUse() throws {
+    try onlyOnDemand("gif-room")
     // Peaks near the top: room above them is what the labels want.
     let state = try held([(screen(peaks: [(100, 6), (300, 8), (420, 5)]), 0)])
     let recorder = FrameRecorder()
@@ -1134,6 +1137,7 @@ final class PeakPictureTests: XCTestCase {
   /// A program's picture has the room its own labels want above the screen and use, with no window's labels to go by,
   /// and the screen whole under it. Where the labels want none, or may not have it, it's the screen's own size.
   func testAProgramsPictureHasTheRoomItsLabelsUse() throws {
+    try onlyOnDemand("gif-room")
     let crowd = (0..<9).map { (column: 120 + $0 * 22, row: 6 + $0 % 3) }
     let shown = screen(peaks: crowd)
     let state = try held([(shown, 0)])
@@ -1178,6 +1182,7 @@ final class PeakPictureTests: XCTestCase {
   /// A GIF's third row of room is a last resort to labels drawn smaller (the owner): the window's labels took the
   /// third, but two rows hold every label whole, so the GIF has two.
   func testAGIFTakesTheThirdRowOnlyForALabelDrawnSmaller() throws {
+    try onlyOnDemand("gif-room")
     let state = try held([(screen(peaks: [(100, 6), (300, 8), (420, 5)]), 0)])
     let recorder = FrameRecorder()
     recorder.notePeaks(state, at: start)

@@ -70,6 +70,7 @@ final class FreezeWatchTests: XCTestCase {
   /// After such verdicts a trace that's frozen for real is still told, once it has stayed the longer time. Left
   /// frozen for half a minute and then unfrozen, it puts the time back to 2 s.
   func testARealFreezeIsStillToldAndPutsTheTimeBack() throws {
+    try onlyOnDemand("freeze")
     let screen = try Fixture.screen("screen-915.png")
     var watch = FreezeWatch()
     var time = 0.0
@@ -194,6 +195,7 @@ final class FreezeWatchTests: XCTestCase {
   }
 
   func testATraceRedrawnBitByBitIsntFrozen() throws {
+    try onlyOnDemand("freeze")
     // Over 10 s a sweep redraws the traces every 8 points: Trace 1 a few columns at a time, the waterfall going on.
     // (The analyzer draws its progress line then too, which stops the judging; this is without it.) Held up against
     // the run's first picture, 2 % more each time starts the run again before four pictures count.

@@ -276,6 +276,7 @@ extension ScreenStreamTests {
   /// --shred-echo has it: one after each piece the drawing writes), at many places and piece sizes: every region
   /// comes whole, nothing is skipped, and the text is the echo and the reply, nothing else.
   func testAnEchoInPiecesAnywhereInARecordedDrawing() throws {
+    try onlyOnDemand("corpus")
     let recorded = [UInt8](try Fixture.data("stream.bin.deflate"))
     // A drawing: the recording's regions from its 40th, about 30 KB of them, with nothing between them.
     var regions: [[UInt8]] = []

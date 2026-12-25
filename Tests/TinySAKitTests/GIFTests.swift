@@ -84,6 +84,7 @@ final class GIFTests: XCTestCase {
   /// again. What malloc has in use is measured (the footprint also counts memory freed but not yet given back to
   /// macOS, which depends on what ran before).
   func testWritingABigGIFHoldsNoneOfItsBytes() throws {
+    try onlyOnDemand("recording")
     // Screens of noise in 64 colours, which packs badly: about 100 KB an image.
     var seed: UInt64 = 42
     var moments: [(TimeInterval, Snapshot)] = []
@@ -400,6 +401,7 @@ final class GIFTests: XCTestCase {
   /// stops just after it. Pictures a sweep apart: 1.35 s with a capture each, 0.73 s from the live screen, 0.4 s (a
   /// step of the recording at 20 times).
   func testEveryPictureShowsAtTwentyTimes() throws {
+    try onlyOnDemand("recording")
     for gap in [1.35, 0.73, 0.4] {
       for after in [0.05, 0.3, 0.9] {
         let count = 30

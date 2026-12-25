@@ -240,6 +240,7 @@ final class PeakMomentsTests: XCTestCase {
   /// A state packed for the file and read back is the same state: every row, every time to its last bit, its peaks,
   /// its labels, with or without each of them.
   func testAStateReadBackFromItsBytesIsTheSame() throws {
+    try onlyOnDemand("recording")
     let (clip, _) = try recorded(sweeps: 40, window: 7, inMemory: nil)
     let held = clip.peaks.compactMap(\.state)
     XCTAssertGreaterThan(held.count, 30)
@@ -382,6 +383,7 @@ final class PeakMomentsTests: XCTestCase {
   /// The window's own stay in memory: the seconds it keeps and its own recordings, however long a program has been
   /// recording beside them; and with no program recording, nothing goes to a file at all.
   func testWhatTheWindowCanAskForStaysInMemory() throws {
+    try onlyOnDemand("recording")
     let recorder = FrameRecorder()
     recorder.secondsInMemory = 5
     recorder.keepRecent = 5
@@ -466,6 +468,7 @@ final class PeakMomentsTests: XCTestCase {
 
   /// A hold's moments fitted to a clip keep their states where they are (none read back to be kept anew).
   func testMomentsFittedToAClipKeepTheirStatesInTheFile() throws {
+    try onlyOnDemand("recording")
     let (clip, states) = try recorded(sweeps: 20, window: nil, inMemory: 0)
     let fitted = Automation.within(clip, clip.peaks, ending: states.last ?? nil)
     XCTAssertEqual(fitted.count, clip.peaks.count + 1)

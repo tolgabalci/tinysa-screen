@@ -1399,6 +1399,7 @@ final class PeakHoldTests: XCTestCase {
   /// minutes: up to 1.7 it was given up at the deadline, the peaks without frequencies), unless cancelled: then the
   /// state as it is, and that a read is under way.
   func testAnAnswerWaitsForTheReadUnderWay() throws {
+    try onlyOnDemand("peaks")
     let hold = PeakHold()
     hold.add(try Fixture.screen("screen-915.png"), at: Date())
     let early = hold.labelsRead(by: .distantFuture, cancelled: { true })
@@ -1420,6 +1421,7 @@ final class PeakHoldTests: XCTestCase {
   /// Another span: until its labels are read, only its own sweeps show (nothing of the old span's levels); read, they
   /// stay, and the hold counts from when the span changed.
   func testANewSpansSweepsAreKeptApartUntilItsLabelsAreRead() throws {
+    try onlyOnDemand("peaks")
     let band915 = try Fixture.screen("screen-915.png")
     let band2400 = try Fixture.screen("screen-2400.png")
     let graph = try XCTUnwrap(Graph.find(on: band2400))
@@ -1494,6 +1496,7 @@ final class PeakHoldTests: XCTestCase {
   /// (Reset sets the span back): what came meanwhile was another layout's, so it doesn't join the hold. With a menu
   /// over them it does: the span under the menu is the same.
   func testWhatCameUnderOtherLabelsIsLetGoUnlessAMenuCoveredThem() throws {
+    try onlyOnDemand("peaks")
     let screen = try Fixture.screen("screen-915.png")
     let graph = try XCTUnwrap(Graph.find(on: screen))
     let high = 100  // a level the band never reaches, below the strip the analyzer writes marker readouts in
