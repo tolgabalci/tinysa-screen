@@ -19,6 +19,8 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
   private var subtractToggled: Date?
   /// Counts the commands followed: a read that began before some came is older than what they left.
   private var generation = 0
+  /// Counts the spans set: readings asked for before one are the span before's (`spanSet`).
+  private var spansSet = 0
   /// When the latest read was made: the session's own span, set or read after it, is newer.
   private var readAt = Date.distantPast
   /// One set-up at a time: a program's and Reset's, say.
@@ -37,7 +39,7 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
   public var onChange: ((AnalyzerSetup.State) -> Void)?
   /// Told when commands changed the set-up in a way not followed from them: it's worth reading again.
   public var onMayHaveChanged: (() -> Void)?
-  /// Told when a span set left the resolution bandwidth and the sweep's time unknown: worth `readReadings`.
+  /// Told of each span set, which leaves the resolution bandwidth and the sweep's time unknown: worth `readReadings`.
   public var onReadingsLost: (() -> Void)?
   /// Told when a read or a set-up was put off, the analyzer waiting on its screen (`waitingScreen`), on the thread it
   /// was asked on: it's worth reading once the graph is back.
@@ -184,6 +186,7 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
   @discardableResult
   public func readReadings(for why: String) -> AnalyzerSetup.Readings? {
     guard !putOff("readings read", for: why) else { return nil }
+    let asked = lock.locked { spansSet }
     let lines = ["rbw", "sweeptime", "ext_gain"]
     let drawing = session.pictureCame.map { Date().timeIntervalSince($0) < 1.5 } ?? false
     // A read of the app's own: a click or a value typed for a keypad never waits behind it (bench, 2026-12-15: in zero
@@ -199,16 +202,48 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
     let readings = AnalyzerSetup.Readings(
       rbw: AnalyzerSetup.value(in: replies[0], unit: "Hz"), sweepTime: AnalyzerSetup.value(in: replies[1], unit: "s"),
       externalGain: AnalyzerSetup.value(in: replies[2], unit: ""))
-    merge(readings, from: "the console (\(why))")
+    guard merge(readings, from: "the console (\(why))", asked: asked) else {
+      Self.log.notice("setup: readings (\(why, privacy: .public)): a span set meanwhile, asked again later")
+      return nil
+    }
     return readings
+  }
+
+  /// A span set by the app or a program (`Session.spanSet`), on any thread: AUTO's resolution bandwidth and the sweep's
+  /// time follow it, so the span before's aren't said for it, and they're worth reading again. Up to 1.9.0 only a
+  /// `sweep` typed at the console did this. After the Band menu, Custom Span or a program's `sweep`, the panel's change
+  /// alone had them read again, and not for 30 s (`PanelRereads.quiet`) when a read under way as the span was set
+  /// ended after it, with what was known.
+  public func spanSet() {
+    let changed = lock.locked { () -> AnalyzerSetup.State? in
+      spansSet += 1
+      generation += 1  // a whole read under way: made again, not taken for what's there now
+      guard current.rbw != nil || current.sweepTime != nil else { return nil }
+      current.rbw = nil
+      current.sweepTime = nil
+      return current
+    }
+    if let changed { onChange?(changed) }
+    onReadingsLost?()  // told of each span: a read under way for the one before isn't kept
   }
 
   /// The panel's readings from a picture (`AnalyzerSetup.readings`), where the console can't be asked: a feeder's or a
   /// program's pictures. Each one read takes the place of what was known.
   public func panelRead(_ readings: AnalyzerSetup.Readings) { merge(readings, from: "the panel") }
 
-  private func merge(_ readings: AnalyzerSetup.Readings, from source: String) {
+  /// How many spans were set when readings are asked for (`merge`): the tests.
+  var spansSetSoFar: Int { lock.locked { spansSet } }
+
+  /// The readings kept, unless a span was set since they were asked for (`asked`, as `spansSet` was then): they may be
+  /// the span before's. False: not kept.
+  @discardableResult
+  func merge(_ readings: AnalyzerSetup.Readings, from source: String, asked: Int? = nil) -> Bool {
+    var late = false
     let changed = lock.locked { () -> AnalyzerSetup.State? in
+      guard asked == nil || asked == spansSet else {
+        late = true
+        return nil
+      }
       var after = current
       if let rbw = readings.rbw { after.rbw = rbw }
       if let sweepTime = readings.sweepTime { after.sweepTime = sweepTime }
@@ -217,10 +252,12 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
       current = after
       return current
     }
-    guard let changed else { return }
+    guard !late else { return false }
+    guard let changed else { return true }
     Self.log.notice(
       "setup: from \(source, privacy: .public), RBW \(changed.rbw.map { "\($0)" } ?? "?", privacy: .public) Hz, sweep \(changed.sweepTime.map { "\($0)" } ?? "?", privacy: .public) s, external gain \(changed.externalGain.map { "\($0)" } ?? "?", privacy: .public) dB")
     onChange?(changed)
+    return true
   }
 
   /// The analyzer is gone: nothing is known of it.
@@ -320,7 +357,8 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
       guard current.traces != nil else { return nil }
       let after = AnalyzerSetup.assuming(current, after: known)
       // A span set: the resolution bandwidth and the sweep's time it leaves are read again.
-      readingsLost = (current.rbw != nil && after.rbw == nil) || (current.sweepTime != nil && after.sweepTime == nil)
+      readingsLost = known.contains { $0.lowercased().hasPrefix("sweep ") } && after.rbw == nil && after.sweepTime == nil
+      if readingsLost { spansSet += 1 }
       if let span = after.span, after.zeroSpan == false { lastSpan = span }
       guard after != current else { return nil }
       current = after

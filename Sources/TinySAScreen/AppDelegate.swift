@@ -276,10 +276,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     setupKeeper.onMayHaveChanged = { [weak self] in DispatchQueue.main.async { self?.readSetupSoon() } }
     // A span set: AUTO's RBW and the sweep's time it leaves, read between sweeps once it's drawn.
     setupKeeper.onReadingsLost = { [weak self] in
-      DispatchQueue.main.async { self?.panelRereads.spanSet() }
-      DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-        guard let self, self.traces.available, self.programLock == nil, let keeper = self.setupKeeper else { return }
-        DispatchQueue.global(qos: .utility).async { keeper.readReadings(for: "a span set") }
+      DispatchQueue.main.async {
+        self?.panelRereads.spanSet()
+        self?.panelRereadLater(after: 1.5)
       }
     }
     // A read or a set-up put off while the analyzer waits on its screen (its Version screen, a keypad): read once the
@@ -341,7 +340,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     clearPeaksButton.toolTip = Shortcut.tip(.clearPeaks, Self.clearPeaksTip)
     // A span set (the Band menu, Custom Span, a program's sweep): the new labels read every sweep until read.
     // Zero span (start and stop the same) has a time axis, no frequencies to read.
-    session.spanSet = { [weak hold = peakHold] span in hold?.readLabelsSoon(timeAxis: span.start == span.stop) }
+    // The RBW and sweep time are the new span's to read, too.
+    session.spanSet = { [weak hold = peakHold, weak keeper = setupKeeper] span in
+      hold?.readLabelsSoon(timeAxis: span.start == span.stop)
+      keeper?.spanSet()
+    }
     peakHold.onChange = { [weak self] state, frame in
       // When the hold had it: GIFs draw it from then. A frame's own time when a frame changed it (a feeder's picture
       // is dated when the analyzer drew it, before the app has it), so the GIF has it from that frame, not the next.
@@ -4764,7 +4767,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
       guard let self else { return }
       self.panelRereadDue = false
-      guard let latest = self.session.recorder.latestSnapshot()?.snapshot, ScreenState.of(latest) == .graph else { return }
+      guard let latest = self.session.recorder.latestSnapshot()?.snapshot, ScreenState.of(latest) == .graph else {
+        // A menu or a keypad over it: a new span's readings, not known yet, wait for the graph.
+        if self.traces.available, self.setupKeeper?.state.rbw == nil { self.panelRereadLater(after: 5) }
+        return
+      }
       self.panelChanged(latest)
     }
   }

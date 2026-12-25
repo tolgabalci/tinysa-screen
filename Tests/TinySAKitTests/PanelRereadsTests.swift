@@ -27,6 +27,29 @@ final class PanelRereadsTests: XCTestCase {
     XCTAssertNil(rereads.wait(now: t0.addingTimeInterval(1)), "another span: read at once")
   }
 
+  /// A span set while the readings are being read (2026-12-25, 1.9.0: the RBW said was the span before's for 38 s).
+  func testReadingsAskedForBeforeASpanWasSetArentKept() {
+    let keeper = SetupKeeper(session: Session())
+    var lost = 0
+    keeper.onReadingsLost = { lost += 1 }
+    let before = AnalyzerSetup.Readings(rbw: 100_000, sweepTime: 0.48, externalGain: -20)
+    XCTAssertTrue(keeper.merge(before, from: "a test"))
+    let asked = keeper.spansSetSoFar
+    keeper.spanSet()
+    XCTAssertNil(keeper.state.rbw, "the span before's RBW isn't said for the new one")
+    XCTAssertNil(keeper.state.sweepTime)
+    XCTAssertEqual(keeper.state.externalGain, -20, "a span leaves the gain")
+    XCTAssertEqual(lost, 1, "read again")
+    XCTAssertFalse(keeper.merge(before, from: "a test", asked: asked), "asked for before the span")
+    XCTAssertNil(keeper.state.rbw)
+    let after = AnalyzerSetup.Readings(rbw: 300_000, sweepTime: 0.538, externalGain: -20)
+    XCTAssertTrue(keeper.merge(after, from: "a test", asked: keeper.spansSetSoFar))
+    XCTAssertEqual(keeper.state.rbw, 300_000)
+    keeper.spanSet()
+    keeper.spanSet()
+    XCTAssertEqual(lost, 3, "each span is read, the second set before the first was read too")
+  }
+
   func testKeysTypedWhileClicksAreOnTheirWayWaitForTheKeypad() {
     var held = HeldKeys()
     XCTAssertFalse(held.typed(.character("5"), keypadShown: true, clicksOnTheirWay: true), "the keypad shows: typed")
