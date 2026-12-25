@@ -248,7 +248,7 @@ struct SettingsView: View {
     SettingRow(label, help: help, enabled: enabled) {
       HStack(spacing: 10) {
         Text(text).monospacedDigit().foregroundStyle(Color(nsColor: Look.secondary))
-        SettingStepper(value: value, range: range).disabled(!enabled)
+        SettingStepper(value: value, range: range)
       }
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(label)
@@ -260,6 +260,7 @@ struct SettingsView: View {
         @unknown default: break
         }
       }
+      .disabled(!enabled)  // the whole element, which stands in for its stepper with VoiceOver
     }
   }
 

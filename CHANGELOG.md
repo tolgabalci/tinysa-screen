@@ -10,6 +10,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   scrolled.
 - With VoiceOver, the sliders in Settings and the editor say their name and value and move a step at a time. In the
   app's own look their value didn't change.
+- With VoiceOver, a number in Settings that's dimmed no longer changes, such as Pause at the end with Loop off.
 
 ## 1.9.0 (2026-12-24)
 
