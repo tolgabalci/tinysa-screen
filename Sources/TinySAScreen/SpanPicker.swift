@@ -446,7 +446,7 @@ struct SpanPicker: View {
       buttons
     }
     .padding(20)
-    .frame(minWidth: 820, alignment: .topLeading)
+    .frame(minWidth: 880, alignment: .topLeading)  // the kinds of use in one row, 818 points, and the margins
     // A click on the window's background ends the typing in a box (and uses it).
     .background(Color.clear.contentShape(Rectangle()).onTapGesture { model.window?.makeFirstResponder(nil) })
     .onAppear {
