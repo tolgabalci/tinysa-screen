@@ -101,6 +101,28 @@ final class SettingsWindowTests: XCTestCase {
     window.close()
   }
 
+  /// A section opens at its top, however far down the one before was scrolled. Up to 1.9.0 it opened as far down
+  /// (2026-12-25).
+  func testASectionOpensAtItsTop() throws {
+    let settings = SettingsWindow()
+    let window = settings.make(on: NSRect(x: 0, y: 0, width: 1280, height: 500))
+    func page(_ section: SettingsSection) throws -> NSScrollView {
+      settings.choice.section = section
+      for _ in 0..<3 {
+        window.contentView?.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+      }
+      return try XCTUnwrap(scrollView(in: window.contentView), section.rawValue)
+    }
+    let shown = try page(.peaks)
+    let end = try XCTUnwrap(shown.documentView).frame.height - shown.contentView.bounds.height
+    XCTAssertGreaterThan(end, 50, "Peaks scrolls")
+    shown.contentView.scroll(to: NSPoint(x: 0, y: end))
+    shown.reflectScrolledClipView(shown.contentView)
+    XCTAssertEqual(try page(.setup).contentView.bounds.minY, 0, accuracy: 0.5, "Recommended Setup at its top")
+    window.close()
+  }
+
   /// A scroll bar that takes room (a mouse's) leaves a section with pictures as tall as it is without one. Appearance
   /// was shorter beside one, so in a window just too short for it the bar came and went without end, and AppKit ended
   /// the app (1.8.1).

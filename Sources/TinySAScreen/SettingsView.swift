@@ -104,6 +104,8 @@ struct SettingsView: View {
               .padding(.trailing, -Self.barRoom)
               .frame(maxWidth: .infinity, alignment: .leading)
           }
+          // A scroll view for each section, so each opens at its top, not as far down as the last one was scrolled.
+          .id(choice.section)
         }
         // A part of a section asked for: scrolled to its top once it's drawn.
         .onChange(of: choice.scrollTo) { place in

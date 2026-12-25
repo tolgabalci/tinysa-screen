@@ -2,6 +2,13 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.9.1 (unreleased)
+
+### Fixed
+
+- A section of Settings opens at its top. In a window it didn't fit, it opened as far down as the section before it was
+  scrolled.
+
 ## 1.9.0 (2026-12-24)
 
 ### Added
