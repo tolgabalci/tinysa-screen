@@ -409,6 +409,7 @@ enum CommandLineTool {
       }
       return 0
     }
+    if !show { waitForAnOpeningApp() }  // `openWindow` waits for it too
     // The window opened first when asked (without the focus), so the request goes through it.
     var opened = false
     if show {
@@ -1323,6 +1324,29 @@ enum CommandLineTool {
       return line.peaks.map { "\(when)  \(kind.padding(toLength: 8, withPad: " ", startingAt: 0))  " + $0.map(peak).joined() }
     default: return nil  // peaks.ended, and nothing new
     }
+  }
+
+  /// The app on its way open, and not taking programs' requests yet: waited for, so the command goes through it. Up to
+  /// 1.9.0 a command in the app's first second was carried out here and took the tinySA: the app waited 13 s for it, and
+  /// a second command was refused.
+  static func waitForAnOpeningApp() {
+    #if DEBUG
+      if ProcessInfo.processInfo.environment["TINYSA_SCREEN_HOME"] != nil { return }  // a check's own home: not its app
+    #endif
+    guard let id = appBundle.bundleIdentifier else { return }
+    waitForAnOpeningApp(
+      opening: {
+        NSRunningApplication.runningApplications(withBundleIdentifier: id).contains {
+          $0.processIdentifier != getpid() && ($0.launchDate.map { -$0.timeIntervalSinceNow < 60 } ?? false)
+        }
+      },
+      answers: { (try? ControlClient.send(ControlRequest(command: "status"), timeout: 3, quiet: nil)) != nil })
+  }
+
+  /// The wait itself: while the app was opened a moment ago (`opening`: at most a minute, whatever keeps it from
+  /// answering) and doesn't answer. An app open for longer isn't asked.
+  static func waitForAnOpeningApp(opening: () -> Bool, answers: () -> Bool, pause: TimeInterval = 0.1) {
+    while opening(), !answers() { Thread.sleep(forTimeInterval: pause) }
   }
 
   /// Opens the app's window if it's closed, without taking the focus (`open -g`, the app told not to come forward), and

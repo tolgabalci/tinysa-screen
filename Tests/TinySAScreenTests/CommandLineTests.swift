@@ -530,4 +530,16 @@ final class CommandLineTests: XCTestCase {
     XCTAssertFalse(filtered.contains("within 6 dB"), filtered)
     XCTAssertTrue(CommandLineTool.describe(reply, command: "peaks").contains("stayed within 6 dB of its noise"))
   }
+
+  /// A command waits for an app on its way open until it answers, or is gone, and doesn't ask one that's been open a
+  /// while. Up to 1.9.0 it took the tinySA from the app that was opening (2026-12-25).
+  func testACommandWaitsForAnAppOnItsWayOpen() {
+    var asked = 0
+    CommandLineTool.waitForAnOpeningApp(opening: { true }, answers: { asked += 1; return asked == 3 }, pause: 0)
+    XCTAssertEqual(asked, 3, "until it answers")
+    var looks = 0
+    CommandLineTool.waitForAnOpeningApp(opening: { looks += 1; return looks < 3 }, answers: { false }, pause: 0)
+    XCTAssertEqual(looks, 3, "until it's gone")
+    CommandLineTool.waitForAnOpeningApp(opening: { false }, answers: { XCTFail("asked"); return false }, pause: 0)
+  }
 }
