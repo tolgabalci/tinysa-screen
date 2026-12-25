@@ -155,7 +155,7 @@ final class LightGIFTests: XCTestCase {
   /// The default follows the window: light while it's light. Settings can have either always, and the editor's choice is
   /// for the GIF at hand, never kept.
   func testTheDefaultFollowsTheWindowAndTheEditorsChoiceIsntKept() throws {
-    let suite = "tinysa-screen-tests-\(UUID().uuidString)"
+    let suite = ownSettings()
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let asked = GIFTheme.windowIsLight
@@ -217,7 +217,7 @@ final class LightGIFTests: XCTestCase {
   /// `window` for a program, which is asked with no window to look at: each theme of Settings › Appearance, with the Mac
   /// light and dark and in Liquid Glass, then Settings › GIFs › Theme over it, as the app's own GIFs go by them.
   func testTheWindowsThemeForAProgramGoesByTheSettings() throws {
-    let suite = "tinysa-screen-tests-\(UUID().uuidString)"
+    let suite = ownSettings()
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     func now(glass: Bool = false, macIsLight: Bool) -> PictureTheme {

@@ -73,7 +73,7 @@ final class PeakSoundsTests: XCTestCase {
   /// The settings of before the two pop-ups move across once: a sonar type becomes its ping and return, Other keeps
   /// its two sounds, and nothing chosen since is touched.
   func testTheSettingsOfBeforeMoveAcross() throws {
-    let suite = "tinysa-screen-tests-\(UUID().uuidString)"
+    let suite = ownSettings()
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     func moved(kind: String?, type: String?, enter: String?, leave: String?) -> (String?, String?) {
@@ -116,7 +116,7 @@ final class PeakSoundsTests: XCTestCase {
     func moved(
       leave step: Int?, sound: String?, enter: Int? = nil, volume: String? = nil, evened: Bool = false
     ) throws -> (Int, Int?) {
-      let suite = "tinysa-screen-tests-\(UUID().uuidString)"
+      let suite = ownSettings()
       let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
       defer { defaults.removePersistentDomain(forName: suite) }
       if let step { defaults.set(step, forKey: Preferences.Key.peakLeaveVolumeBefore) }
@@ -147,7 +147,7 @@ final class PeakSoundsTests: XCTestCase {
     XCTAssertEqual(try moved(leave: nil, sound: nil, volume: "low").1, 7, "from the one Volume: its step of then")
     // With the defaults registered first, as at a second start: none of these, nothing written, Leave 1; set since,
     // never moved; a trial build's 7 for a return, 3.
-    let suite = "tinysa-screen-tests-\(UUID().uuidString)"
+    let suite = ownSettings()
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     defaults.register(defaults: [

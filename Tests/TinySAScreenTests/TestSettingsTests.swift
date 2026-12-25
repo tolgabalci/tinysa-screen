@@ -38,4 +38,15 @@ final class TestSettingsTests: XCTestCase {
     }
     XCTAssertGreaterThan(seen, 40)
   }
+
+  /// No test names settings of its own plainly, which leaves a file in the user's Preferences after each run: up to 1.9.0,
+  /// over 8,000 of them on one Mac. `ownSettings` names a file in the run's temporary folder.
+  func testNoTestLeavesSettingsBehind() throws {
+    let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    for name in try FileManager.default.contentsOfDirectory(atPath: tests.path)
+    where name.hasSuffix(".swift") && name != "TestSettingsTests.swift" {
+      let text = try String(contentsOf: tests.appendingPathComponent(name), encoding: .utf8)
+      XCTAssertFalse(text.contains("suiteName: \""), "\(name) names settings plainly")
+    }
+  }
 }

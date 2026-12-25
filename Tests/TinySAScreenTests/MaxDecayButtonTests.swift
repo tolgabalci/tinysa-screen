@@ -13,7 +13,7 @@ final class MaxDecayButtonTests: XCTestCase {
   private typealias Trace = AnalyzerTraces.Trace
 
   private func defaults() throws -> (UserDefaults, () -> Void) {
-    let suite = "tinysa-screen-tests-\(UUID().uuidString)"
+    let suite = ownSettings()
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     Preferences.register(in: defaults)
     return (defaults, { defaults.removePersistentDomain(forName: suite) })

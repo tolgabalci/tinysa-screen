@@ -88,7 +88,7 @@ final class LookChoiceTests: XCTestCase {
     XCTAssertEqual(theme(glass: true, appearance: nil, offered: false), .auto)
 
     // In the settings themselves: brought in once, where either was ever set, and never over a theme chosen.
-    let name = "tinysa-screen-tests-theme-\(UUID().uuidString)"
+    let name = ownSettings()
     let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
     defer { defaults.removePersistentDomain(forName: name) }
     Preferences.register(in: defaults)

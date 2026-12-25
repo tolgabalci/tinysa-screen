@@ -118,7 +118,7 @@ final class ToolbarFitTests: XCTestCase {
   /// Instant replay memory and Stop recording after go to 5 minutes once, whatever they were (Nothing too), and a choice made
   /// after that stays.
   func testRecordingsAreFiveMinutesOnceOnTheFirstRun() throws {
-    let suite = "tinysa-screen-tests-\(UUID().uuidString)"
+    let suite = ownSettings()
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     defaults.set(false, forKey: Preferences.Key.keepRecent)

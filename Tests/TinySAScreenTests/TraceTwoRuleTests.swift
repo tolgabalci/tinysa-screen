@@ -8,7 +8,7 @@ import XCTest
 /// app's.
 final class TraceTwoRuleTests: XCTestCase {
   func testTheSettingsHideTraceTwoOnlyForPeaksKeptUnderAMinute() throws {
-    let suite = "tinysa-screen-tests-\(UUID().uuidString)"
+    let suite = ownSettings()
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     Preferences.register(in: defaults)
@@ -37,7 +37,7 @@ final class TraceTwoRuleTests: XCTestCase {
   /// The trace the tinySA's markers hold their peaks on, as kept across launches: Trace 2 from 1.7.0, Trace 3 when a
   /// version before it set the hold (no trace written), none when they don't hold.
   func testTheMarkersHeldTraceAcrossVersions() throws {
-    let suite = "tinysa-screen-tests-\(UUID().uuidString)"
+    let suite = ownSettings()
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     XCTAssertNil(Preferences.markersHeldOn(in: defaults))
@@ -53,7 +53,7 @@ final class TraceTwoRuleTests: XCTestCase {
   /// on Trace 3 meanwhile), and a turn-on that failed as nothing held (markers turned on at the tinySA later aren't
   /// taken for kept on Trace 2).
   func testTheHeldTraceIsPutBackOnAFailure() throws {
-    let suite = "tinysa-screen-tests-\(UUID().uuidString)"
+    let suite = ownSettings()
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     defaults.set(true, forKey: Preferences.Key.markersHoldTrace)  // a hold from before 1.7.0

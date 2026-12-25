@@ -83,7 +83,7 @@ final class SettingsSeenTests: XCTestCase {
         keys.formUnion(registrationDictionary.keys)
       }
     }
-    let name = "SettingsSeenTests-\(UUID().uuidString)"
+    let name = ownSettings()
     let defaults = try XCTUnwrap(Registered(suiteName: name))
     defer { defaults.removePersistentDomain(forName: name) }
     Preferences.register(in: defaults)

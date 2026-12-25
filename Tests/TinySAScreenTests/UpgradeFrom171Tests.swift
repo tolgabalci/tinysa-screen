@@ -347,7 +347,7 @@ final class UpgradeFrom171Tests: XCTestCase {
   /// An app in use before 1.9.0 has kept its window's place, a new one hasn't yet: asked once, the answer stays.
   func testUsedBeforePlus() throws {
     for before in [true, false] {
-      let name = "used before plus \(UUID().uuidString)"
+      let name = ownSettings()
       let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
       defer { defaults.removePersistentDomain(forName: name) }
       let frame = "NSWindow Frame tinySA Screen"

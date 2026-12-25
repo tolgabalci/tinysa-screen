@@ -10,7 +10,7 @@ final class GIFChoicesTests: XCTestCase {
   private var defaults: UserDefaults!
 
   override func setUpWithError() throws {
-    suite = "tinysa-screen-tests-\(UUID().uuidString)"
+    suite = ownSettings()
     defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     Preferences.register(in: defaults)
   }

@@ -324,7 +324,7 @@ final class PeakAccentTests: XCTestCase {
     }
     XCTAssertEqual(PeakColor.fixed.map(\.name), ["Cyan", "Green", "Magenta", "Orange", "Red", "White"])
     XCTAssertEqual(rgb(PeakColor.accent.color.cgColor), rgb(NSColor.controlAccentColor.cgColor))
-    let name = "PeakAccentTests-\(UUID().uuidString)"
+    let name = ownSettings()
     let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
     defer { defaults.removePersistentDomain(forName: name) }
     Preferences.register(in: defaults)

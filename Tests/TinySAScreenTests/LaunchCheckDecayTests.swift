@@ -27,7 +27,7 @@ final class LaunchCheckDecayTests: XCTestCase {
   private func launch(_ found: AnalyzerSetup.State, holding seconds: Int, kept: Int? = nil) throws
     -> (asked: [String], sent: [[String]])
   {
-    let suite = "tinysa-screen-tests-\(UUID().uuidString)"
+    let suite = ownSettings()
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     Preferences.register(in: defaults)

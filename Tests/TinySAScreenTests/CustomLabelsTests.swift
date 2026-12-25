@@ -107,12 +107,12 @@ final class CustomLabelsTests: XCTestCase {
   /// Peaks › List up to 1.7 becomes Labels with the Side List on, the same look; other choices are left alone. The
   /// Side List is off unless chosen, and kept.
   func testListBecomesLabelsWithTheSideList() throws {
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: "side-list-\(UUID().uuidString)"))
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: ownSettings()))
     defaults.set("list", forKey: Preferences.Key.peakDisplay)
     Preferences.moveListToSideList(in: defaults)
     XCTAssertEqual(defaults.string(forKey: Preferences.Key.peakDisplay), "labels")
     XCTAssertTrue(defaults.bool(forKey: Preferences.Key.sideList))
-    let box = try XCTUnwrap(UserDefaults(suiteName: "side-list-\(UUID().uuidString)"))
+    let box = try XCTUnwrap(UserDefaults(suiteName: ownSettings()))
     box.set("box", forKey: Preferences.Key.peakDisplay)
     Preferences.moveListToSideList(in: box)
     XCTAssertEqual(box.string(forKey: Preferences.Key.peakDisplay), "box")
