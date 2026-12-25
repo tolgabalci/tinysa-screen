@@ -2729,6 +2729,8 @@ struct RowFill: Shape {
 
   func path(in rect: CGRect) -> Path {
     var path = Path()
+    // A row's marks are made before they have a size, and no size inset is the null rect, whose corners are infinite.
+    guard !rect.isNull else { return path }
     path.move(to: CGPoint(x: rect.minX, y: rect.minY + top))
     path.addArc(
       center: CGPoint(x: rect.minX + top, y: rect.minY + top), radius: top, startAngle: .degrees(180),

@@ -11,6 +11,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - With VoiceOver, the sliders in Settings and the editor say their name and value and move a step at a time. In the
   app's own look their value didn't change.
 - With VoiceOver, a number in Settings that's dimmed no longer changes, such as Pause at the end with Loop off.
+- The side list no longer fills the Mac's log with "invalid numeric value" errors as rows come.
 
 ## 1.9.0 (2026-12-24)
 

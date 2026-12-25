@@ -561,6 +561,14 @@
       XCTAssertEqual(try XCTUnwrap(ping), 0.5, accuracy: 1e-9, "a sound's wash ends with its curve")
     }
 
+    /// A row's marks are made before they have a size, and its fill has no path then. Up to 1.9.0 its corners were NaN,
+    /// and macOS logged 13 lines each time a row came or its label changed (2026-12-25).
+    func testARowWithNoSizeYetHasNoFill() {
+      XCTAssertTrue(CGRect.zero.insetBy(dx: 4, dy: 0).isNull, "what a wash asks for before its row has a size")
+      XCTAssertTrue(RowFill(top: 5, bottom: 5).path(in: .null).isEmpty)
+      XCTAssertFalse(RowFill(top: 5, bottom: 5).path(in: CGRect(x: 0, y: 0, width: 240, height: 22)).isEmpty)
+    }
+
     /// A row's mark as Core Animation draws it (`RowMarks`): its wash's and its bar's opacity follow `NewMark`'s
     /// curves from the row's arrival, wherever in them the row is drawn from, and a sound's wash follows its own
     /// shape. A picture of the window gets them where they are now (`settle`).
