@@ -37,8 +37,8 @@ struct StepSlider: NSViewRepresentable {
     slider.controlSize = Self.size(context.environment.controlSize)
     // The theme colour chosen, else the Mac's accent as the slider has it. Disabled, the system's own grey.
     slider.trackFillColor = slider.isEnabled ? (ThemeColor(rawValue: themeColor) ?? .macOS).fixed : nil
-    slider.setAccessibilityLabel(label)
-    slider.setAccessibilityValueDescription(spoken(value))
+    slider.cell?.setAccessibilityLabel(label)
+    slider.cell?.setAccessibilityValueDescription(spoken(value))
   }
 
   func makeCoordinator() -> Coordinator { Coordinator(owner: self) }
@@ -62,14 +62,13 @@ struct StepSlider: NSViewRepresentable {
       if slider.doubleValue != Double(level) { slider.doubleValue = Double(level) }  // the knob on its step
       guard level != owner.value else { return }
       owner.value = level
-      slider.setAccessibilityValueDescription(owner.spoken(level))
+      slider.cell?.setAccessibilityValueDescription(owner.spoken(level))
     }
 
     func editing(_ taken: Bool) { owner.editing(taken) }
   }
 
-  /// The slider itself: a step a press of an arrow key and a step for VoiceOver's increment and decrement, whatever
-  /// its width, and Home and End to its ends.
+  /// The slider itself: a step a press of an arrow key, whatever its width, and Home and End to its ends.
   final class Control: NSSlider {
     weak var coordinator: Coordinator?
 
@@ -104,16 +103,6 @@ struct StepSlider: NSViewRepresentable {
       }
     }
 
-    override func accessibilityPerformIncrement() -> Bool {
-      step(by: 1)
-      return true
-    }
-
-    override func accessibilityPerformDecrement() -> Bool {
-      step(by: -1)
-      return true
-    }
-
     /// Moves `steps` whole steps from where it is, as far as its ends.
     func step(by steps: Int) { step(to: doubleValue.rounded() + Double(steps)) }
 
@@ -135,6 +124,17 @@ extension StepSlider {
   final class Cell: NSSliderCell {
     /// The event being tracked. A test's own, as AppKit has no way to make a pressure event current.
     var event: () -> NSEvent? = { NSApp.currentEvent }
+
+    // VoiceOver works with a slider's cell, never the slider. A cell's own move is a tenth of the range, which over ten
+    // steps rounded back to where it was.
+    override func accessibilityPerformIncrement() -> Bool { step(by: 1) }
+    override func accessibilityPerformDecrement() -> Bool { step(by: -1) }
+
+    private func step(by steps: Int) -> Bool {
+      guard isEnabled, let slider = controlView as? Control else { return false }
+      slider.step(by: steps)
+      return true
+    }
 
     /// Where the knob's middle is at its first and last steps, while a press off the knob is tracked.
     private var ends: ClosedRange<CGFloat>?

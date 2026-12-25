@@ -51,14 +51,35 @@ final class StepSliderTests: XCTestCase {
     }
   }
 
-  func testVoiceOverMovesOneStep() {
+  /// VoiceOver works with a slider's cell, so the cell moves a step at a time. Up to 1.9.0 the slider did and the cell
+  /// didn't: VoiceOver's increment left the volume where it was in the app's own look (2026-12-25).
+  func testVoiceOverMovesOneStep() throws {
     let (slider, seen) = slider(5, in: 1...10)
-    XCTAssertTrue(slider.accessibilityPerformIncrement())
-    XCTAssertTrue(slider.accessibilityPerformIncrement())
-    XCTAssertTrue(slider.accessibilityPerformDecrement())
+    XCTAssertFalse(slider.isAccessibilityElement(), "VoiceOver passes over the slider")
+    let cell = try XCTUnwrap(slider.cell as? StepSlider.Cell)
+    XCTAssertTrue(cell.isAccessibilityElement(), "to its cell")
+    XCTAssertTrue(cell.accessibilityPerformIncrement())
+    XCTAssertTrue(cell.accessibilityPerformIncrement())
+    XCTAssertTrue(cell.accessibilityPerformDecrement())
     XCTAssertEqual(seen(), [6, 7, 6])
-    slider.setAccessibilityValueDescription("6")
-    XCTAssertEqual(slider.accessibilityValueDescription(), "6")
+    slider.isEnabled = false
+    XCTAssertFalse(cell.accessibilityPerformIncrement(), "disabled")
+    XCTAssertEqual(seen(), [6, 7, 6])
+  }
+
+  /// VoiceOver says the slider's name and its value in words, from the cell too. Up to 1.9.0 it said neither
+  /// (2026-12-25).
+  func testVoiceOverSaysItsNameAndValue() throws {
+    let host = NSHostingView(
+      rootView: StepSlider(value: .constant(6), range: 1...20, label: "Speed", spoken: { "\($0) times" }))
+    host.frame = NSRect(x: 0, y: 0, width: 200, height: 30)
+    host.layoutSubtreeIfNeeded()
+    func slider(in view: NSView) -> StepSlider.Control? {
+      view as? StepSlider.Control ?? view.subviews.lazy.compactMap { slider(in: $0) }.first
+    }
+    let cell = try XCTUnwrap(slider(in: host)?.cell)
+    XCTAssertEqual(cell.accessibilityLabel(), "Speed")
+    XCTAssertEqual(cell.accessibilityValueDescription(), "6 times")
   }
 
   /// Dragged between steps, as the mouse puts it, it comes to the nearest step, the knob with it, and the binding

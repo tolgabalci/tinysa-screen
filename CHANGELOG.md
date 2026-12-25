@@ -8,6 +8,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 - A section of Settings opens at its top. In a window it didn't fit, it opened as far down as the section before it was
   scrolled.
+- With VoiceOver, the sliders in Settings and the editor say their name and value and move a step at a time. In the
+  app's own look their value didn't change.
 
 ## 1.9.0 (2026-12-24)
 
