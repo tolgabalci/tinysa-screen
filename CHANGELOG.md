@@ -6,6 +6,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ### Fixed
 
+- After another span, the resolution bandwidth and sweep time are the new span's at once, in Settings › Device, `status`, the
+  side list's CSV and what AI apps read. The app could go on saying the span before's for half a minute.
 - A section of Settings opens at its top. In a window it didn't fit, it opened as far down as the section before it was
   scrolled.
 - With VoiceOver, the sliders in Settings and the editor say their name and value and move a step at a time. In the
