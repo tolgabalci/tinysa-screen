@@ -389,9 +389,13 @@ final class PeakSounds {
   ) {
     let (start, played) = queue.startAside(
       sound, event: PeakSoundQueue.Event(label: labels[0].id, enter: false), voice: Self.leaveVoice, at: now)
-    var at = now + max(0, into - Self.loudest(of: start.sound, version: start.version) / start.rate)
+    let lasts = played - now
+    let loudest = Self.loudest(of: start.sound, version: start.version) / start.rate
+    // The fade begins now: a sound's file is read and measured the first time it's used, up to 0.2 s on a busy Mac.
+    let now = ProcessInfo.processInfo.systemUptime
+    var at = now + max(0, into - loudest)
     if sound.sonar == .return {
-      for label in labels { fades?(label.id, PeakOverlay.fade(lasting: (at - now) + (played - now))) }
+      for label in labels { fades?(label.id, PeakOverlay.fade(lasting: (at - now) + lasts)) }
     } else {
       if let enter = queue.enterPlaying(at: now) {
         at = max(at, enter.at + Self.strike(of: enter.start.sound, version: enter.start.version) / enter.start.rate)
@@ -400,7 +404,7 @@ final class PeakSounds {
     }
     leaveSoundAt = at
     leaveWaiting = true  // the enter sounds wait for it
-    leaveFinish = at + (played - now)
+    leaveFinish = at + lasts
     soundTimer?.invalidate()
     soundTimer = Timer.scheduledTimer(withTimeInterval: max(0.001, at - now), repeats: false) { [weak self] _ in
       MainActor.assumeIsolated {
@@ -419,7 +423,7 @@ final class PeakSounds {
       }
     }
     leaveTimer?.invalidate()
-    leaveTimer = Timer.scheduledTimer(withTimeInterval: max(0.01, at + (played - now) - now), repeats: false) {
+    leaveTimer = Timer.scheduledTimer(withTimeInterval: max(0.01, at + lasts - now), repeats: false) {
       [weak self] _ in
       MainActor.assumeIsolated { self?.leaveDone() }
     }
