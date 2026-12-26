@@ -1731,9 +1731,24 @@ public final class Session {
   /// its whole timeout (10 s for `status`), the jobs behind it too. Before the measuring is known, whenever no drawing
   /// is under way.
   private var shellCanGo: Bool {
-    guard !bursts.drawing else { return false }
-    guard let measure = knownMeasure, let ended = bursts.last?.end else { return true }
-    let since = Date().timeIntervalSince(ended)
+    Self.shellCanGo(
+      drawing: bursts.drawing, ended: bursts.last?.end, measure: knownMeasure, on: refreshOnAt, now: Date())
+  }
+
+  /// The same from what's known: whether a drawing is under way (`drawing`), when the last one `ended`, how long a sweep
+  /// measures, and when the live screen came `on`. With no drawing seen since then, one may be under way all the same,
+  /// its next regions not here yet: a `marker` written with `refresh on` in the middle of a drawing lost its reply so
+  /// (13 of 60 on the stand-in analyzer, sent within 0.6 s of a setting, up to 1.9.0). So the command waits for that
+  /// drawing to show and pass, `Bursts.gap` (0.1 s) at most for it to show: a drawing's regions come milliseconds
+  /// apart, so with none by then no drawing is under way. An analyzer that draws nothing (a keypad open, paused, a slow
+  /// sweep) holds a command no longer than that.
+  static func shellCanGo(
+    drawing: Bool, ended: Date?, measure: TimeInterval?, on: Date?, now: Date
+  ) -> Bool {
+    guard !drawing else { return false }
+    guard let ended else { return on.map { now.timeIntervalSince($0) >= Bursts.gap } ?? true }
+    guard let measure else { return true }
+    let since = now.timeIntervalSince(ended)
     return since < max(0.5 * measure, Bursts.gap + 0.05) || since > measure + 1
   }
 

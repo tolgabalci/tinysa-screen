@@ -265,4 +265,30 @@ extension LiveConsoleTests {
       }, ["", ""])
     XCTAssertNil(LiveReply.replies("ch> ", to: lines), "not a reply for each")
   }
+
+  /// Whether a command for the analyzer's shell goes now or waits. Written with the `refresh on` that turned the live
+  /// screen on in the middle of a drawing, before any region of it had come, a `marker` lost its echo and reply, and its
+  /// job waited 10 s (1.6.1 to 1.9.0, found 2026-12-26 on the stand-in analyzer).
+  func testAShellCommandWaitsForADrawingThatMayBeUnderWay() {
+    let on = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    func goes(
+      _ after: TimeInterval, drawing: Bool = false, ended: TimeInterval? = nil, measure: TimeInterval? = 0.4
+    ) -> Bool {
+      Session.shellCanGo(
+        drawing: drawing, ended: ended.map(on.addingTimeInterval), measure: measure, on: on,
+        now: on.addingTimeInterval(after))
+    }
+    // Just on, no drawing seen yet: one may be under way. With none after a tenth of a second there's none, however
+    // long a sweep measures.
+    for measure in [nil, 0.4, 5] {
+      XCTAssertFalse(goes(0, measure: measure))
+      XCTAssertFalse(goes(0.05, measure: measure))
+      XCTAssertTrue(goes(0.11, measure: measure))
+    }
+    XCTAssertFalse(goes(0.3, drawing: true), "a drawing under way, however long")
+    // A drawing seen: as before, early in the sweep after it, or once the analyzer isn't sweeping as it was.
+    XCTAssertTrue(goes(0.4, ended: 0.3))
+    XCTAssertFalse(goes(0.65, ended: 0.3))
+    XCTAssertTrue(goes(1.8, ended: 0.3))
+  }
 }
