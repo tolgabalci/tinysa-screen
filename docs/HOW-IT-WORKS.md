@@ -892,8 +892,8 @@ until a GIF is saved.
   corner pixels, so its colours stay few: a grey to come, a blue played, the text's eight shades over each). Each tick
   adds an image of the strip's rows that changed, half a kilobyte at the screen's size and one and a half at twice that,
   so the clock runs on while the screen keeps still. The app notes the time of every picture that comes, the ones the
-  same as the one before too, which aren't kept twice; a moment with none in the second before it (or the recording's
-  time between moments, when faster) is drawn in pink. Through the pause at the end, "END OF RECORDING" in red: in the
+  same as the one before too, which aren't kept twice; a moment with none in the second before it (or twice the
+  recording's usual time between two pictures, or its time between moments when faster, if that's longer) is drawn in pink. Through the pause at the end, "END OF RECORDING" in red: in the
   middle, or left of there as far as the widest date and time can reach; on a screen too narrow for all three (the
   original tinySA's, 320 pixels), the date and time step aside for the pause. All of it is laid out once for the whole
   GIF, so nothing moves as it plays.

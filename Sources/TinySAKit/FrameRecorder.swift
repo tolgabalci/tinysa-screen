@@ -317,6 +317,9 @@ public struct Clip: Sendable {
   /// When pictures came, in order, a frame's or one the same as the frame before (which isn't kept twice): the
   /// seconds none came show in a GIF. From a little before the start, so its first second has the picture before.
   public let arrivals: [Date]
+  /// The usual time from one picture to the next, the longer ones among them (three of four come within it); nil with too
+  /// few to say.
+  public let pace: TimeInterval?
   /// The peak hold over it: as it was at the start, then each change.
   public let peaks: [PeakMoment]
   /// Labels added by hand taken away while it recorded (and in the seconds before its start, as the window's hold
@@ -362,7 +365,10 @@ public struct Clip: Sendable {
     self.end = max(end, self.start)
     let earliest = self.start.addingTimeInterval(-Self.arrivalsBefore)
     let latest = self.end
-    self.arrivals = (arrivals ?? all.map(\.time)).filter { $0 >= earliest && $0 <= latest }
+    let arrivals = (arrivals ?? all.map(\.time)).filter { $0 >= earliest && $0 <= latest }
+    self.arrivals = arrivals
+    let gaps = zip(arrivals, arrivals.dropFirst()).map { $1.timeIntervalSince($0) }.sorted()
+    pace = gaps.count >= 4 ? gaps[(gaps.count - 1) * 3 / 4] : nil
     let clipStart = self.start
     let held = peaks.lastIndex { $0.time <= clipStart } ?? peaks.startIndex
     self.peaks = Array(peaks[held...].prefix { $0.time <= latest })

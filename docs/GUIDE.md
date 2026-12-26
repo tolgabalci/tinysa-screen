@@ -512,8 +512,9 @@ What's in a GIF:
   in tenths of a second, each the screen as it was then, so its seconds tick exactly a second apart in any player. No
   dithering and no blur: a tinySA's screen has fewer colours than a GIF can hold.
 - **A strip under the screen**: on the right the day, date and time ("SAT, Nov 28, 2026   10:15:32 PM", as your Mac's
-  language writes them); on the left a bar that fills as the GIF plays, with "0:10 / 2:30" in it. Through a second when
-  no picture came from the analyzer, the times tick on in pink. Through a pause at the end of 2 seconds or more, and on
+  language writes them); on the left a bar that fills as the GIF plays, with "0:10 / 2:30" in it. While no
+  picture comes from the analyzer for a second, or for twice as long as its pictures usually take, the times tick on in
+  pink. Through a pause at the end of 2 seconds or more, and on
   the last frame of a GIF that plays once, "END OF RECORDING" in red.
   A GIF that plays faster than it happened says how much, "20×", left of the date; with nothing under the screen, in
   the graph's top right corner, clear of the analyzer's level labels.

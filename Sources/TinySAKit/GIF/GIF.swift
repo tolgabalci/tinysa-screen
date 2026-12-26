@@ -101,7 +101,8 @@ public struct GIFOptions: Hashable, Sendable {
 
 /// What the strip under a GIF's screen says at a moment: the date and time then; how far into the GIF that is, of how
 /// long it is, in whole seconds of the recording, ticking with the clock; whether no picture came in the second before
-/// it (or the recording's time between two moments, when that's longer); and the end.
+/// it (or twice as long as pictures usually took, or the recording's time between two moments, when that's longer); and
+/// the end.
 public struct Caption: Hashable, Sendable {
   public var clock: Date
   public var elapsed: Int
@@ -126,7 +127,8 @@ public struct Caption: Hashable, Sendable {
 extension Clip {
   /// The strip's words at `moment` of a GIF of this clip, or of its part from `from` to `to` (the editor's): seconds
   /// counted on the clock's seconds, so the count and the clock tick together; stale when no picture came in the
-  /// `window` up to it.
+  /// `window` up to it, or in twice the usual time between two (`pace`): on a sweep of a second, with nothing missing,
+  /// the time flickered pink, and on a slower one it was pink most of the time (up to 1.9.0).
   public func caption(
     at moment: Date, from: Date? = nil, to: Date? = nil, window: TimeInterval = 1, ended: Bool = false
   ) -> Caption {
@@ -139,7 +141,7 @@ extension Clip {
       let middle = (low + high) / 2
       if arrivals[middle] <= moment { low = middle + 1 } else { high = middle }
     }
-    let stale = low == 0 || moment.timeIntervalSince(arrivals[low - 1]) >= window
+    let stale = low == 0 || moment.timeIntervalSince(arrivals[low - 1]) >= max(window, 2 * (pace ?? 0))
     return Caption(
       clock: moment, elapsed: min(second(moment) - second(start), total), total: total, stale: stale, ended: ended,
       note: note(at: moment))

@@ -442,6 +442,21 @@ final class GIFTests: XCTestCase {
     XCTAssertTrue(clip.caption(at: clip.end, ended: true).ended)
   }
 
+  /// A sweep longer than a second isn't a gap: the time goes stale after twice the usual time between two pictures, and
+  /// still does where pictures did stop.
+  func testASlowSweepIsNoGap() throws {
+    for sweep in [0.3, 1.1, 7.0] {
+      let arrivals = ((0..<10).map { Double($0) * sweep } + [9 * sweep + 40]).map { Self.start.addingTimeInterval($0) }
+      let clip = try XCTUnwrap(
+        Clip(
+          frames: [RecordedFrame(Self.screen(blockAt: 10), at: Self.start)], from: Self.start,
+          to: Self.start.addingTimeInterval(9 * sweep + 40), arrivals: arrivals))
+      func stale(_ seconds: TimeInterval) -> Bool { clip.caption(at: Self.start.addingTimeInterval(seconds)).stale }
+      for k in 0..<90 { XCTAssertFalse(stale(Double(k) / 10 * sweep), "\(sweep) s a sweep, sweep \(Double(k) / 10)") }
+      XCTAssertTrue(stale(9 * sweep + max(1, 2 * sweep) + 0.1), "\(sweep) s a sweep: pictures stopped")
+    }
+  }
+
   /// Faster, it plays in a tenth of the time, every frame of it, none shorter than two hundredths of a second; ten
   /// frames a second or fewer make fewer images.
   func testPlaysFasterWithFewerFrames() throws {
