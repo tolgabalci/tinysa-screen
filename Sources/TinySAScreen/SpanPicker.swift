@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import TinySAKit
 
@@ -72,13 +73,16 @@ final class SpanModel: ObservableObject {
   /// The sheet naming a band to save (Save as Band…) is up: false again once it's gone, however it went (a quit ends it
   /// from outside SwiftUI: `SpanPickerWindow.windowDidEndSheet`).
   @Published var naming = false
-  /// Counts the changes the pointer made (a drag on the chart, a band clicked, a width chosen, a box dragged): the
-  /// boxes follow them, the one being typed in too, its typing set aside.
-  @Published private(set) var pointerEdits = 0
+  /// Sent after each change of the span, for the boxes to follow. SwiftUI's `onChange` drops a change that comes with
+  /// another in one frame: the boxes stayed on a value from the middle of a drag (up to 1.9.0).
+  let spanChanged = PassthroughSubject<Void, Never>()
+  /// Sent after each change the pointer made (a drag on the chart, a band clicked, a width chosen, a box dragged): the
+  /// box being typed in follows too, its typing set aside.
+  let pointerEdited = PassthroughSubject<Void, Never>()
   /// Where the chart is in the window (from its top left), for the scroll wheel.
   var chartFrame = CGRect.zero
-  @Published private(set) var start: Int64
-  @Published private(set) var stop: Int64
+  @Published private(set) var start: Int64 { didSet { spanChanged.send() } }
+  @Published private(set) var stop: Int64 { didSet { spanChanged.send() } }
   /// What the chart shows, in hertz.
   @Published private(set) var low: Double
   @Published private(set) var high: Double
@@ -218,7 +222,7 @@ final class SpanModel: ObservableObject {
 
   /// The pointer changed the span: the boxes follow, and a note about a band saved goes.
   func pointerMoved() {
-    pointerEdits += 1
+    pointerEdited.send()
     note = nil
   }
 
@@ -455,10 +459,9 @@ struct SpanPicker: View {
         model.pressSet = { setSpan() }
       #endif
     }
-    // After the change (a publisher would tell before it, the model still holding the old span).
-    .onChange(of: model.start) { _ in fill(except: editing) }
-    .onChange(of: model.stop) { _ in fill(except: editing) }
-    .onChange(of: model.pointerEdits) { _ in stopTyping() }
+    // After each change, the last one of a frame's too (`$start` would tell before it, the model still at the old span).
+    .onReceive(model.spanChanged) { fill(except: editing) }
+    .onReceive(model.pointerEdited) { stopTyping() }
     .sheet(isPresented: $model.naming) { nameSheet }
   }
 

@@ -17,6 +17,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - With VoiceOver, the sliders in Settings and the editor say their name and value and move a step at a time. In the
   app's own look their value didn't change.
 - With VoiceOver, a number in Settings that's dimmed no longer changes, such as Pause at the end with Loop off.
+- Custom Span's boxes show the span after a fast drag. They could stay on a value from the middle of it, 13 MHz for a span of
+  10 MHz.
 - Custom Span no longer gets too narrow for its row of band uses. The last, Weather and science, was cut off.
 - A small change of a narrow span is set. At 2.4 GHz, a span of 10 kHz widened to 14 kHz stayed at 10 kHz, and no
   message said so.
