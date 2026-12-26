@@ -324,6 +324,25 @@ final class PeakLogTests: XCTestCase {
     XCTAssertTrue(log.entries[0].held)
   }
 
+  /// A burst that reads as one long gone, its MHz and dBm the same, is a signal of its own, timed as it came: a 914 MHz
+  /// −9 dBm burst at 5:18:52 was labelled 5:07:06 with a hold of a minute, and had no row (1.8.0 to 1.9.0). A label back
+  /// for a level still held is the row's that saw it, however long its signal has been gone.
+  func testABurstLikeOneLongGoneIsANewRow() {
+    var log = PeakLog()
+    let first = [peak(1, at: 100, 905, -40, 0)]
+    for k in 0..<4 { log.update(with: swept(Double(k) / 2, labels: first, columns: [100])) }
+    for k in 4..<100 { log.update(with: swept(Double(k) / 2, labels: first, columns: [])) }
+    XCTAssertFalse(log.entries[0].present, "its signal went")
+    log.update(with: swept(50, labels: [], columns: []))
+    log.update(with: swept(51, labels: first, columns: []))  // away for a stronger peak, say
+    XCTAssertEqual(log.entries.count, 1, "the level still held")
+    for k in 120..<130 { log.update(with: swept(Double(k) / 2, labels: [], columns: [])) }
+    let burst = [peak(1, at: 100, 905, -40, 700)]
+    log.update(with: swept(700, labels: burst, columns: [100]))
+    XCTAssertEqual(log.entries.count, 2, "the burst's own row")
+    XCTAssertEqual(log.timed(state(burst))?.peaks[0].time, start.addingTimeInterval(700), "the label says when it came")
+  }
+
   /// Two labels on tips within one RBW in one sweep are one signal, one row, open or closed: an RFID reader's burst
   /// at RBW 300 kHz had tips 3 columns apart labelled apart, and two rows from one second (1.8.0).
   func testTwoLabelsWithinOneRBWAreOneRow() {

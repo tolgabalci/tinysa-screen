@@ -12,6 +12,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   second command was refused.
 - A command sent just after a setting no longer takes 10 seconds now and then. The live screen had just come back on, the tinySA
   was drawing, and the command's reply was lost. The commands behind it waited too.
+- A new burst has its own time and its own row in the side list. One with the same frequency and level as a peak from long
+  before was labeled with that peak's time, and had no row.
 - A section of Settings opens at its top. In a window it didn't fit, it opened as far down as the section before it was
   scrolled.
 - With VoiceOver, the sliders in Settings and the editor say their name and value and move a step at a time. In the

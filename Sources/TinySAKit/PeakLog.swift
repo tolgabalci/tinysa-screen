@@ -451,9 +451,15 @@ public struct PeakLog: Sendable {
       else { return false }
       return entries[i].shownTime <= time && first <= time && time <= last
     }
+    // And the row that reads the same, if its label never left it, or the level came in while its signal was there. A
+    // level that came in after is another signal's, however alike: a burst of 914 MHz −9 dBm at 5:18:52 took a row from
+    // 5:07:06 with a hold of a minute, so its label gave that time and the list had no row for it (1.8.0 to 1.9.0).
+    func readsAlike(_ i: Int) -> Bool {
+      entries[i].megahertz == megahertz && entries[i].dBm == dBm
+        && (entries[i].held || time <= max(entries[i].time, entries[i].lastSeen ?? entries[i].time))
+    }
     func again(_ i: Int) -> Bool {
-      entries[i].holdSince == since
-        && (entries[i].time == time || (entries[i].megahertz == megahertz && entries[i].dBm == dBm) || saw(i))
+      entries[i].holdSince == since && (entries[i].time == time || readsAlike(i) || saw(i))
     }
     // The row it marked before: open, or closed and still showing its level. A closed row is a signal that went, and
     // a label's number passes to another signal as the labels go and come: label 1 left a closed row at 5744 MHz
