@@ -16,6 +16,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   before was labeled with that peak's time, and had no row.
 - A section of Settings opens at its top. In a window it didn't fit, it opened as far down as the section before it was
   scrolled.
+- In Settings › Recommended Setup, "Attenuation hold" stays on one line, and in a narrow window "Ref level hold" no longer stands a
+  letter a line. While instant replay memory is off, both holds say so beside their 5 minutes.
 - With VoiceOver, the sliders in Settings and the editor say their name and value and move a step at a time. In the
   app's own look their value didn't change.
 - With VoiceOver, a number in Settings that's dimmed no longer changes, such as Pause at the end with Loop off.

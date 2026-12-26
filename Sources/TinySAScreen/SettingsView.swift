@@ -235,7 +235,7 @@ struct SettingsView: View {
     _ label: String, _ selection: Binding<Value>, _ choices: [PopupChoice<Value>], help: String? = nil,
     enabled: Bool = true
   ) -> some View {
-    SettingRow(label, help: help, enabled: enabled) {
+    SettingRow(label, help: help, enabled: enabled, wholeLabel: true) {
       SettingPopup(name: label, choices: choices, selection: selection).disabled(!enabled)
     }
   }
@@ -603,6 +603,13 @@ struct SettingsView: View {
     Int(range.lowerBound)...Int(range.upperBound)
   }
 
+  /// The holds' first choice: as long as Instant replay memory, 5 minutes while that's off.
+  private var sameAsReplay: String {
+    keepRecent
+      ? "Same as instant replay memory (\(Self.spoken(keepRecentSeconds)))"
+      : "\(Self.spoken(300)) (instant replay memory off)"
+  }
+
   /// What Reset sets, the check at launch and programs' work: Trace 1 always, the rest as checked.
   private var recommendedSetup: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -624,9 +631,7 @@ struct SettingsView: View {
         popup(
           "Ref level hold", $refLevelHold,
           [
-            PopupChoice(
-              Preferences.refLevelHoldSameAsReplay,
-              "Same as instant replay memory (\(Self.spoken(keepRecent ? keepRecentSeconds : 300)))"),
+            PopupChoice(Preferences.refLevelHoldSameAsReplay, sameAsReplay),
             .divider, PopupChoice(0, "Off"),
           ] + Self.refLevelHoldChoices.map { PopupChoice($0, Self.spoken($0)) },
           help: "After the tinySA's AUTO raises the reference level for a strong signal, \(Edition.name) keeps it there "
@@ -635,9 +640,7 @@ struct SettingsView: View {
         popup(
           "Attenuation hold", $attenuationHold,
           [
-            PopupChoice(
-              Preferences.refLevelHoldSameAsReplay,
-              "Same as instant replay memory (\(Self.spoken(keepRecent ? keepRecentSeconds : 300)))"),
+            PopupChoice(Preferences.refLevelHoldSameAsReplay, sameAsReplay),
             .divider, PopupChoice(0, "Off"),
           ] + Self.refLevelHoldChoices.map { PopupChoice($0, Self.spoken($0)) },
           help: "While the tinySA's attenuation is on AUTO (LEVEL › ATTENUATE), \(Edition.name) sets it by hand to what the "
@@ -1087,20 +1090,28 @@ private struct SettingRow<Control: View>: View {
   var label: String
   var help: String?
   var enabled: Bool
+  /// The label on one line whatever the width, its control giving way: "Ref level hold" stood a letter a line beside
+  /// its pop-up's longest choice in a window 640 points wide (up to 1.9.0).
+  var wholeLabel: Bool
   @ViewBuilder var control: () -> Control
 
-  init(_ label: String, help: String? = nil, enabled: Bool = true, @ViewBuilder control: @escaping () -> Control) {
+  init(
+    _ label: String, help: String? = nil, enabled: Bool = true, wholeLabel: Bool = false,
+    @ViewBuilder control: @escaping () -> Control
+  ) {
     self.label = label
     self.help = help
     self.enabled = enabled
+    self.wholeLabel = wholeLabel
     self.control = control
   }
 
   var body: some View {
     VStack(spacing: 0) {
-      HStack(spacing: 12) {
+      HStack(spacing: 8) {
         Text(label).opacity(enabled ? 1 : Double(Look.dimmed) + 0.15)
-        Spacer(minLength: 12)
+          .lineLimit(wholeLabel ? 1 : nil).layoutPriority(wholeLabel ? 1 : 0)
+        Spacer(minLength: 0)
         control()
       }
       .frame(minHeight: 42)
@@ -1207,7 +1218,7 @@ struct SettingPopup<Value: Hashable>: View {
       }
       .padding(.leading, 10)
       .padding(.trailing, 8)
-      .fixedSize()
+      .fixedSize(horizontal: false, vertical: true)  // its choice cut short with "…" where its row has no room
     }
     .buttonStyle(FilledControlStyle(hovering: hovering, held: open))
     .background(MenuAnchor(box: anchor))
