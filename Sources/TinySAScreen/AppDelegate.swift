@@ -1186,13 +1186,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     alert.addButton(withTitle: "Later")
     let settings = SettingsWindow.shared.make()
     guard settings.isVisible else {
-      if alert.runModal() == .alertFirstButtonReturn { restart() }
+      if alert.runModal() == .alertFirstButtonReturn {
+        perform(#selector(AppDelegate.restart), with: nil, afterDelay: 0, inModes: [.common])  // as below
+      }
       return
     }
     alert.beginSheetModal(for: settings) { [weak self] response in
       guard response == .alertFirstButtonReturn else { return }
-      // Once the sheet is gone: a quit settles the sheets still open first.
-      DispatchQueue.main.async { self?.restart() }
+      // Once the sheet is gone: a quit settles the sheets still open first. From the run loop, not a block on the main
+      // queue: a quit that waits for recordings runs the run loop inside this call, and the main queue, still in the
+      // block, ran nothing more. The saves never ended, "Saving…" stayed and the recordings were lost (1.8.0 to 1.9.0).
+      self?.perform(#selector(AppDelegate.restart), with: nil, afterDelay: 0, inModes: [.common])
     }
   }
 
@@ -1201,8 +1205,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     recording ? "A recording is in progress. Restarting stops it and saves it." : ""
   }
 
-  /// The app quits as from its menu, with every question a quit asks, and starts again.
-  func restart() {
+  /// The app quits as from its menu, with every question a quit asks, and starts again. Never called in a block on the
+  /// main queue (`lookChanged`).
+  @objc func restart() {
     restarting = true
     NSApp.terminate(nil)
     restarting = false  // still here: the quit was called off
@@ -2060,8 +2065,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
           }
           reply.closed = true
           self.quitAgreed = true  // the program asked: nothing to ask the person
-          // A moment first, for this reply (and a session's last line) to reach the program.
-          DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { NSApp.terminate(nil) }
+          // A moment first, for this reply (and a session's last line) to reach the program. From the run loop, not a
+          // block on the main queue, which a quit's wait would hold (`lookChanged`).
+          NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0.3, inModes: [.common])
           return reply
         }
       }

@@ -6,6 +6,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ### Fixed
 
+- Restarting into or out of Liquid Glass saves a recording under way or open in the editor. The app stopped answering at
+  "Saving…", and the recording was lost.
 - After another span, the resolution bandwidth and sweep time are the new span's at once, in Settings › Device, `status`, the
   side list's CSV and what AI apps read. The app could go on saying the span before's for half a minute.
 - A command run as the app opens waits for it. It took the tinySA for itself, so the app went without it for some 13 seconds and a
