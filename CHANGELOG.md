@@ -34,6 +34,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   10 MHz.
 - The recording editor's picture and controls stay where they are while the estimated GIF size is worked out. They moved by
   a point with each change, and the picture could shrink by one.
+- The recording editor says why it can't save to a folder, such as "That's a file, not a folder.", and when the folder is
+  new or isn't found. The message had no room at any window width, so Save was dimmed and nothing said why.
+- In Liquid Glass, the recording editor's bottom buttons keep their margin in the narrowest window. Cancel came 12 points
+  too close to the edge.
 - Custom Span no longer gets too narrow for its row of band uses. The last, Weather and science, was cut off.
 - A small change of a narrow span is set. At 2.4 GHz, a span of 10 kHz widened to 14 kHz stayed at 10 kHz, and no
   message said so.

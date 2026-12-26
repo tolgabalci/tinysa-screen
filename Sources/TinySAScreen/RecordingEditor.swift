@@ -724,13 +724,6 @@ struct RecordingEditor: View {
           .fixedSize()
           .transition(.opacity)
       }
-      if let note = folderNote {
-        Text(note.text)
-          .font(.callout)
-          .foregroundStyle(note.problem ? Color(nsColor: .systemRed) : .secondary)
-          .lineLimit(2)
-          .layoutPriority(-1)
-      }
       Spacer(minLength: 16)
         .frame(maxWidth: 16)
       Text("Save to:")
@@ -740,7 +733,8 @@ struct RecordingEditor: View {
         .truncationMode(.head)  // a long path shows its end: the folder's own name
         .focused($typingFolder)
         .disabled(model.choosing)
-        .frame(minWidth: 220, maxWidth: .infinity)
+        // The room the buttons leave, 199 points in Liquid Glass at the window's narrowest, less with Copy Frame's word.
+        .frame(minWidth: 120, maxWidth: .infinity)
         .layoutPriority(1)
         .help("The folder for the GIF, remembered for next time. Type a path or drop a folder here.")
         .accessibilityLabel("Save to folder")
@@ -748,6 +742,20 @@ struct RecordingEditor: View {
           RoundedRectangle(cornerRadius: 6)
             .stroke(Color(nsColor: ThemeColor.color), lineWidth: 2)
             .opacity(folderDropping ? 1 : 0)
+        }
+        // Under the field, in the window's own margin, so it moves nothing as it comes. On the bar's line the field took
+        // all the room, and the message had none at any width.
+        .overlay {
+          GeometryReader { field in
+            if let note = folderNote {
+              Text(note.text)
+                .font(.subheadline)
+                .foregroundStyle(note.problem ? Color(nsColor: .systemRed) : .secondary)
+                .fixedSize()
+                .offset(y: field.size.height + 2)
+            }
+          }
+          .allowsHitTesting(false)
         }
         .onDrop(of: [UTType.fileURL], isTargeted: $folderDropping) { providers in
           guard let provider = providers.first else { return false }

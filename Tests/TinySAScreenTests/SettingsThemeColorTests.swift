@@ -96,8 +96,15 @@ final class SettingsThemeColorTests: XCTestCase {
     for next in [ThemeColor.yellow, .green] {
       Preferences.defaults.set(next.rawValue, forKey: Preferences.Key.themeColor)
       ThemeColor.changed()
-      RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-      XCTAssertLessThan(try colours()[pink] ?? 0, 20, "\(next): no pink dot left")
+      // The page's theme pictures are drawn again off the main thread, some seconds later on a busy Mac, and count too
+      // where a test before this one had them drawn.
+      let latest = Date().addingTimeInterval(15)
+      var left = 0
+      repeat {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        left = try colours()[pink] ?? 0
+      } while left >= 20 && Date() < latest
+      XCTAssertLessThan(left, 20, "\(next): no pink dot left")
     }
     XCTAssertFalse(window.isVisible, "never shown")
   }
