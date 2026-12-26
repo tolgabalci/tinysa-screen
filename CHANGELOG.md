@@ -19,6 +19,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - With VoiceOver, a number in Settings that's dimmed no longer changes, such as Pause at the end with Loop off.
 - Custom Span's boxes show the span after a fast drag. They could stay on a value from the middle of it, 13 MHz for a span of
   10 MHz.
+- The recording editor's picture and controls stay where they are while the estimated GIF size is worked out. They moved by
+  a point with each change, and the picture could shrink by one.
 - Custom Span no longer gets too narrow for its row of band uses. The last, Weather and science, was cut off.
 - A small change of a narrow span is set. At 2.4 GHz, a span of 10 kHz widened to 14 kHz stayed at 10 kHz, and no
   message said so.

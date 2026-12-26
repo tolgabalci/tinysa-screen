@@ -197,10 +197,12 @@ struct RecordingEditor: View {
         } else {
           ProgressView()
             .controlSize(.small)
-            .frame(height: 36)
         }
       }
       .fixedSize()
+      // As tall with the size as with the spinner: a point taller with the spinner, the row moved the picture and the
+      // choices by it each time the size was worked out again.
+      .frame(height: 36)
       Text("Estimated\nGIF size")
         .font(.callout)
         .foregroundStyle(.secondary)
