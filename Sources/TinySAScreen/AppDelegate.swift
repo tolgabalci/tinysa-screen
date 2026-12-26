@@ -1382,6 +1382,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   func session(_ session: Session, status: Status) {
+    gifs.pictureComing = status.why == nil
     // When the picture stopped coming, for GIFs: they end there rather than show it as live.
     if let note = status.note {
       typing.drop()  // a value typed for a keypad can't go now

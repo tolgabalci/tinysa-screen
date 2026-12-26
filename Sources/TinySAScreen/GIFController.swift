@@ -18,6 +18,10 @@ final class GIFController {
   /// Why no live picture comes (the window's note), or nil while it's live; and since when it hasn't come. A GIF never
   /// shows an old picture as if it were live: Record starts only from a live picture, and a GIF ends where it stopped.
   var notLive: (note: String, since: Date)?
+  /// Whether the first picture is on its way: the app just opened, or the tinySA just found (`Status.why` nil).
+  var pictureComing = true
+  /// Record pressed before the first picture: waiting for it.
+  private var startWait: Timer?
   /// Recording began, ticked or ended: for the toolbar and the menus.
   var onChange: (() -> Void)?
   /// A GIF written (saved, or copied as a file): its file, for the toolbar's link to it.
@@ -69,8 +73,8 @@ final class GIFController {
   var leadIn: TimeInterval { recording?.leadIn ?? TimeInterval(Preferences.recordLeadIn) }
   var longest: TimeInterval { recording?.longest ?? TimeInterval(Preferences.recordLongest) }
 
-  /// Record can start, with a picture to record (editors open or not), or stop.
-  var canRecord: Bool { isRecording || recorder.hasSnapshot }
+  /// Record can start, with a picture to record or the first one on its way (editors open or not), or stop.
+  var canRecord: Bool { isRecording || recorder.hasSnapshot || pictureComing }
 
   // MARK: Record
 
@@ -87,6 +91,7 @@ final class GIFController {
 
   func startRecording() {
     guard recording == nil else { return }
+    if !recorder.hasSnapshot, pictureComing { return startWithFirstPicture() }
     if let notLive {
       view.flash("Nothing to record. \(notLive.note)")
       return
@@ -104,6 +109,26 @@ final class GIFController {
     RunLoop.main.add(timer, forMode: .common)  // the time and the stop at the longest go on while a menu is open
     self.timer = timer
     onChange?()
+  }
+
+  /// Record pressed before the first picture, which comes a second or two after the window opens: the recording starts
+  /// with it. The press did nothing (up to 1.9.0).
+  private func startWithFirstPicture() {
+    guard startWait == nil else { return }
+    let until = Date().addingTimeInterval(10)
+    let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] timer in
+      MainActor.assumeIsolated {
+        guard let self else { return timer.invalidate() }
+        let over = Date() >= until
+        guard over || self.recorder.hasSnapshot || !self.pictureComing else { return }
+        timer.invalidate()
+        self.startWait = nil
+        if over { return self.view.flash("Nothing to record yet. No picture from the tinySA.") }
+        self.startRecording()
+      }
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    startWait = timer
   }
 
   private func tick() {

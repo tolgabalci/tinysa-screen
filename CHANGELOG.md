@@ -14,6 +14,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   was drawing, and the command's reply was lost. The commands behind it waited too.
 - A new burst has its own time and its own row in the side list. One with the same frequency and level as a peak from long
   before was labeled with that peak's time, and had no row.
+- Record works as soon as the window opens: the recording starts with the tinySA's first picture. Before that picture, a second or
+  two later, it did nothing.
 - A section of Settings opens at its top. In a window it didn't fit, it opened as far down as the section before it was
   scrolled.
 - In Settings › Recommended Setup, "Attenuation hold" stays on one line, and in a narrow window "Ref level hold" no longer stands a
