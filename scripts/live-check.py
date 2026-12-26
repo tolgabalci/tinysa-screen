@@ -1615,7 +1615,7 @@ def case_14_beside(args, folder: str, rate: str) -> None:
         # quietWaited counts the waits for quiet alone; a note says how long the person held it back.
         notes = began.get('notes') or []
         kept_for = [float(m.group(1)) for m in (re.match(
-            r'Waited ([0-9.]+) s while the person using tinySA Screen kept the tinySA to themselves\.$', note)
+            r'Waited ([0-9.]+) s while the person using tinySA Screen\+? kept the tinySA to themselves\.$', note)
             for note in notes) if m]
         waited = began.get('quietWaited', 0)
         check(f'{label}: then Trace 2 cleared after quiet, said in the reply, the time held back apart',
