@@ -21,6 +21,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - With tinySA Markers, a marker moved at the tinySA stays where it was put until Clear Peaks. Where peaks come and go, the
   app could put it back on a peak.
 - tinySA Markers stay on once signals fill the band, as with Peak hold time at Until Cleared. They all went off.
+- With tinySA Markers, a burst is held for its whole Peak hold time. One could be lost if it came just as the app put
+  another level back at the same frequency.
 - The side list no longer fills the Mac's log with "invalid numeric value" errors as rows come.
 
 ## 1.9.0 (2026-12-24)

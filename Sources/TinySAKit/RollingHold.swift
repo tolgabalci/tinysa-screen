@@ -593,7 +593,8 @@ public struct RollingHold: Equatable, Sendable {
     wrote(Batch(writes: writes, probe: nil), at: time, drawing: nil)
   }
 
-  /// Points put back at `time` (`exact`'s): the model holds their levels.
+  /// Points put back at `time` (`exact`'s): the model holds their levels. Checked at the next read as any write: the live
+  /// trace may have reached a point in the sweep its put-back went with, over the level put back.
   public mutating func putBack(_ writes: [Write], at time: Date) {
     for write in writes where write.point < held.count {
       if raceBack.remove(write.point) != nil, following == .yes, write.point < lastRead.count {
@@ -605,6 +606,7 @@ public struct RollingHold: Equatable, Sendable {
     }
     let points = Set(writes.map(\.point))
     lastWrites.removeAll { points.contains($0.write.point) }
+    if following != .no { lastWrites += writes.map { Pending(write: $0, at: time) } }
   }
 
   /// The live trace's highest level at each point over the hold time up to `time`, by its columns' tops (`own`: by

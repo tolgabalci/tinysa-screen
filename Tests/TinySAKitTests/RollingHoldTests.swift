@@ -208,6 +208,28 @@ final class RollingHoldTests: XCTestCase {
     XCTAssertEqual(other.exact(Array(repeating: -90, count: 10), at: at(37.5)), [])
   }
 
+  /// A level put back goes with a drawing too, over that sweep's levels: a burst there in that very sweep is put back at
+  /// the next read, as after a lowering (1.9.0 and before lost it for a hold time, -29 dBm to -71, found 2026-12-25).
+  func testABurstAsALevelIsPutBackIsPutBackToo() {
+    var hold = held(until: 36, bursts: [5: [3: -20]])
+    hold.wrote(hold.due(at: at(36.2)), at: at(36.5))
+    hold.seen(live([3: -70]), at: at(37))  // a burst in the sweep the lowering went with
+    var levels = Array(repeating: -90.0, count: 10)
+    let back = hold.exact(levels, at: at(37.5))
+    XCTAssertEqual(back, [RollingHold.Write(point: 3, level: -70)])
+    hold.putBack(back, at: at(38))
+    XCTAssertTrue(hold.wantsRead(at: at(38.1)))
+    hold.seen(live([3: -30]), at: at(38.4))  // a stronger one in the sweep the put-back went with
+    levels[3] = -70
+    let again = hold.exact(levels, at: at(38.5))
+    XCTAssertEqual(again, [RollingHold.Write(point: 3, level: -30)])
+    hold.putBack(again, at: at(39))
+    hold.seen(live(), at: at(39.4))
+    levels[3] = -30
+    XCTAssertEqual(hold.exact(levels, at: at(39.5)), [])
+    XCTAssertFalse(hold.writesToCheck, "nothing more to put back")
+  }
+
   /// Pictures missing for longer than three sweeps: the time between counts as the live trace back at every level.
   func testPicturesMissingCountAsSeen() {
     var hold = held(until: 20, bursts: [2: [3: -20]])
