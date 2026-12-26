@@ -1861,7 +1861,7 @@ public final class Automation: @unchecked Sendable {
         giveBackSpan(lease)
         return .failure("Couldn't set the span. \(error)", code: Self.code(error))
       case .success(let change):
-        if request.restore ?? true, !change.before.matches(change.after) { restore = change.before }
+        if request.restore ?? true, !change.before.isSet(on: change.after) { restore = change.before }
         notes.append("Set the span to \(change.after.label).")
       }
       waitForFrames(after: Date(), count: 2, cancelled: { cancelled() || stopped() })

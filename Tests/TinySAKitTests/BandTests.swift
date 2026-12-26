@@ -10,6 +10,42 @@ final class BandTests: XCTestCase {
     XCTAssertNil(SweepRange(reply: "928000000 902000000 450"), "start after stop")
   }
 
+  /// 2026-12-25: a span 10 kHz wide at 2.4 GHz widened to 14 kHz was taken for the one the analyzer had, and nothing was
+  /// sent. The same span asked for again sends nothing, one the firmware keeps as zero span too.
+  func testAnyChangeOfTheSpanIsSentAndTheSameSpanIsnt() {
+    typealias Case = (said: (Int64, Int64), asked: (Int64, Int64), sent: Bool)
+    var cases: [Case] = [
+      ((902_000_000, 928_000_000), (902_000_000, 928_000_000), false),
+      ((902_000_000, 928_000_000), (902_000_000, 928_000_100), true),
+      ((2_400_000_200, 2_400_000_200), (2_400_000_000, 2_400_000_400), false),  // too narrow: zero span at the middle
+      ((2_400_000_002, 2_400_000_002), (2_400_000_000, 2_400_000_003), false),  // its odd middle brought to an even one
+      ((433_920_000, 433_920_010), (433_920_000, 433_920_010), false),  // a band of MULTI BAND's, as MEASURE leaves
+      ((2_400_000_000, 2_400_000_450), (2_400_000_000, 2_400_000_450), false),  // just wide enough: kept as asked
+    ]
+    for middle: Int64 in [2_400_000_000, 900_000_000, 100_000_000] {
+      let narrow = (middle - 5000, middle + 5000)
+      cases.append((narrow, narrow, false))
+      cases.append((narrow, (middle - 7000, middle + 7000), true))
+      cases.append((narrow, (middle - 10_000, middle + 10_000), true))
+    }
+    for (said, asked, sent) in cases {
+      let commands = SweepRange(start: asked.0, stop: asked.1).commands(
+        from: SweepRange(start: said.0, stop: said.1, points: 450))
+      XCTAssertEqual(!commands.isEmpty, sent, "\(said) asked for \(asked): \(commands)")
+    }
+  }
+
+  /// Of two narrow bands that are both near the span the analyzer said, the one it is has the checkmark.
+  func testTheNearestOfTwoNarrowBandsIsTheCurrentOne() {
+    let bands = [
+      BandPreset(name: "10 kHz", start: 2_399_995_000, stop: 2_400_005_000),
+      BandPreset(name: "14 kHz", start: 2_399_993_000, stop: 2_400_007_000),
+    ]
+    for band in bands {
+      XCTAssertEqual(BandPreset.current(of: bands, said: band.range, onScreen: nil)?.name, band.name)
+    }
+  }
+
   /// Start and stop are set in the order that never lets start pass stop: the analyzer would take the moment they
   /// meet for a zero span and reset its sweep time.
   func testCommandsNeverLetStartPassStop() {
@@ -99,8 +135,8 @@ final class BandTests: XCTestCase {
     XCTAssertEqual(SweepRange(start: 87_500_000, stop: 108_000_000).label, "87.5–108 MHz")
   }
 
-  /// The analyzer rounds to its steps: a span read back within a hertz per megahertz is the same.
-  func testMatchesWithinRounding() {
+  /// A span within a hertz per megahertz is near enough for a band's checkmark.
+  func testMatchesWithinAHertzPerMegahertz() {
     let asked = SweepRange(start: 433_050_000, stop: 434_790_000)
     XCTAssertTrue(asked.matches(SweepRange(start: 433_050_000, stop: 434_789_900, points: 450)))
     XCTAssertFalse(asked.matches(SweepRange(start: 433_000_000, stop: 434_790_000)))

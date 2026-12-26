@@ -16,6 +16,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   app's own look their value didn't change.
 - With VoiceOver, a number in Settings that's dimmed no longer changes, such as Pause at the end with Loop off.
 - Custom Span no longer gets too narrow for its row of band uses. The last, Weather and science, was cut off.
+- A small change of a narrow span is set. At 2.4 GHz, a span of 10 kHz widened to 14 kHz stayed at 10 kHz, and no
+  message said so.
 - The side list no longer fills the Mac's log with "invalid numeric value" errors as rows come.
 
 ## 1.9.0 (2026-12-24)

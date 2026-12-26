@@ -22,16 +22,31 @@ public struct SweepRange: Equatable, Codable, Sendable {
   /// "902–928 MHz", "2400–2483.5 MHz", "87.5–108 MHz".
   public var label: String { Frequency.range(start, stop) }
 
-  /// Whether two spans are the same, to within a hertz per megahertz (the analyzer rounds to its step).
+  /// Whether two spans are the same to within a hertz per megahertz: near enough for a band's checkmark, or for a span
+  /// the analyzer brought into its range. Not for whether to send one (`isSet`): at 2.4 GHz that's 2.4 kHz at each end,
+  /// about half of a span 10 kHz wide.
   public func matches(_ other: SweepRange) -> Bool {
     let tolerance = max(1, max(stop, other.stop) / 1_000_000)
     return abs(start - other.start) <= tolerance && abs(stop - other.stop) <= tolerance
   }
 
+  /// Whether the analyzer has this span when it says `current`. The firmware keeps a start and a stop to the hertz, and
+  /// a span too narrow for its points as zero span at the middle, brought to an even hertz (`set_sweep_frequency` in
+  /// main.c, the same in v1.4-333 and v1.4-345): one asked for again is told by that.
+  public func isSet(on current: SweepRange) -> Bool {
+    if (start, stop) == (current.start, current.stop) { return true }  // a band of MULTI BAND's can be a few hertz wide
+    let half = (stop - start) / 2
+    guard half > 0, half < Int64((current.points ?? 450) / 2) else { return false }
+    let middle = (start + stop) / 2
+    let kept = middle + middle % 2
+    return (kept, kept) == (current.start, current.stop)
+  }
+
   /// The commands that take the analyzer from `current` to this span. Start and stop go one at a time, in the order
   /// that never makes start pass stop: the analyzer would take the moment they meet for a zero span and reset its
-  /// sweep time.
+  /// sweep time. None when it has this span already (`isSet`): a start sent again starts every trace over.
   public func commands(from current: SweepRange?) -> [String] {
+    if let current, isSet(on: current) { return [] }
     let startFirst = current.map { self.start < $0.stop } ?? true
     let setStart = "sweep start \(self.start)"
     let setStop = "sweep stop \(self.stop)"
@@ -117,25 +132,28 @@ public struct BandPreset: Equatable, Codable, Sendable, Identifiable {
   /// The band of `bands` the analyzer sweeps now, if its start and stop are one's: the Band menu's checkmark, however
   /// the span was set (a band chosen, Custom Span, the tinySA's own keypad, a program).
   ///
-  /// `said` is the span the analyzer itself gave (`sweep`), which it rounds to its step: a band matches it to within
-  /// a hertz per megahertz (`SweepRange.matches`). `onScreen` is the span the screen's labels show, which are
-  /// rounded more: a band matches it to within three of the sweep's points (`onScreenSlack`), and of several that
-  /// do, the nearest. The labels are the newer of the two (a span typed on the tinySA shows there at once), so where
-  /// both are known and disagree the labels count, and where they agree the analyzer's own does, being exact. With
-  /// neither known, or zero span, no band is the current one.
+  /// `said` is the span the analyzer itself gave (`sweep`): a band matches it to within a hertz per megahertz
+  /// (`SweepRange.matches`), and of several narrow ones that do, the nearest. `onScreen` is the span the screen's
+  /// labels show, which are rounded more: a band matches it to within three of the sweep's points (`onScreenSlack`), and
+  /// of several that do, the nearest. The labels are the newer of the two (a span typed on the tinySA shows there at
+  /// once), so where both are known and disagree the labels count, and where they agree the analyzer's own does, being
+  /// exact. With neither known, or zero span, no band is the current one.
   public static func current(of bands: [BandPreset], said: SweepRange?, onScreen: SweepRange?) -> BandPreset? {
     func near(_ a: SweepRange, _ b: SweepRange) -> Bool {
       let slack = onScreenSlack(b)
       return abs(a.start - b.start) <= slack && abs(a.stop - b.stop) <= slack
     }
+    func nearest(_ bands: [BandPreset], to span: SweepRange) -> BandPreset? {
+      bands.min {
+        abs($0.range.start - span.start) + abs($0.range.stop - span.stop)
+          < abs($1.range.start - span.start) + abs($1.range.stop - span.stop)
+      }
+    }
     if let said, said.start < said.stop, onScreen.map({ near(said, $0) }) ?? true {
-      return bands.first { $0.range.matches(said) }
+      return nearest(bands.filter { $0.range.matches(said) }, to: said)
     }
     guard let onScreen, onScreen.start < onScreen.stop else { return nil }
-    return bands.filter { near($0.range, onScreen) }.min {
-      abs($0.range.start - onScreen.start) + abs($0.range.stop - onScreen.stop)
-        < abs($1.range.start - onScreen.start) + abs($1.range.stop - onScreen.stop)
-    }
+    return nearest(bands.filter { near($0.range, onScreen) }, to: onScreen)
   }
 
   /// How far a span read from the screen's labels may be from the real one, either end: three of a 450-point sweep's

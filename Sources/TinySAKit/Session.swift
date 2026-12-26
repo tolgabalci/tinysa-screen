@@ -3214,11 +3214,12 @@ public final class Session {
     if mode == .stream { try pauseStream() }
     let before = try readSweep()
     var after = before
-    if let target, !target.matches(before) {
+    let lines = target?.commands(from: before) ?? []
+    if !lines.isEmpty {
       bursts.settingsChanged()
       drawingsChanged()
       measureGaps.removeAll()
-      for line in target.commands(from: before) { _ = try command(line) }
+      for line in lines { _ = try command(line) }
       after = try readSweep()
     }
     if mode == .stream {
@@ -3226,7 +3227,7 @@ public final class Session {
     } else {
       changed()
     }
-    if !after.matches(before) { spanSet?(after) }
+    if (after.start, after.stop) != (before.start, before.stop) { spanSet?(after) }
     return SweepChange(before: before, after: after)
   }
 
