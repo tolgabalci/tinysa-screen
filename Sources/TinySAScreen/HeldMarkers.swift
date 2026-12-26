@@ -967,20 +967,13 @@ final class HeldMarkers: @unchecked Sendable {
       return
     }
     guard Date().timeIntervalSince(locked { placedAt }) >= 1, locked({ placement.mayPlace }) else { return }
+    guard locked({ peaksToPlace() != nil }) else { return }
+    // A marker moved at the tinySA since the last list is the person's from now on, before this placement can take it
+    // back: with peaks coming and going the markers are placed every second or two, sooner than a list comes
+    // (`checkMoved`).
+    listBeforePlacing()
     let plan = locked { () -> (commands: [String], spots: Int, turnedOn: Set<Int>)? in
-      guard running, !unitStale, let span, let settings, model.started, model.held.count == span.points else {
-        return nil
-      }
-      let count = min(max(settings.count, 1), AnalyzerMarkers.count)
-      // Trace 2's own peaks, from its levels as read (and raised by the pictures since): a marker always on a peak the
-      // green trace shows, never on a flank, and nothing it holds unmarked while a marker is free.
-      let peaks = heldPeaks.peaks(in: model.held, span: span, count: count, rule: settings.rule, at: Date())
-      let signature = peaks.map { span.point(nearest: $0.frequency) } + peaks.map(\.number)
-      if let placedFor, placement.placed != nil, placedFor.signature == signature, placedFor.count == count,
-        placedFor.order == settings.order, placedFor.reversed == settings.reversed
-      {
-        return nil
-      }
+      guard let (peaks, signature, count, span, settings) = peaksToPlace() else { return nil }
       // Markers the person pinned count in the Number of peaks: the others take the peaks theirs aren't on.
       let others = count - placement.pinned.count
       let targets =
@@ -1044,6 +1037,40 @@ final class HeldMarkers: @unchecked Sendable {
     if let placed { DispatchQueue.main.async { MainActor.assumeIsolated { placed() } } }
     // The tinySA's list right after: the side list at once, and a press on the graph.
     listAfterPlacing(MarkerPlacement.list(in: run.sent.map(\.reply), placing: plan.commands))
+  }
+
+  /// The peaks to place the markers on, and what they were worked out from (under the lock); nil when the markers are
+  /// on them already, or nothing is known to place them on.
+  private func peaksToPlace()
+    -> (peaks: [MarkerPlacement.Peak], signature: [Int], count: Int, span: MarkerPlacement.Span, settings: Settings)?
+  {
+    guard running, !unitStale, let span, let settings, model.started, model.held.count == span.points else {
+      return nil
+    }
+    let count = min(max(settings.count, 1), AnalyzerMarkers.count)
+    // Trace 2's own peaks, from its levels as read (and raised by the pictures since): a marker always on a peak the
+    // green trace shows, never on a flank, and nothing it holds unmarked while a marker is free.
+    let peaks = heldPeaks.peaks(
+      in: model.held, span: span, count: count, rule: settings.rule,
+      at: Date())
+    let signature = peaks.map { span.point(nearest: $0.frequency) } + peaks.map(\.number)
+    if let placedFor, placement.placed != nil, placedFor.signature == signature, placedFor.count == count,
+      placedFor.order == settings.order, placedFor.reversed == settings.reversed
+    {
+      return nil
+    }
+    return (peaks, signature, count, span, settings)
+  }
+
+  /// The tinySA's markers listed just before they're placed again, for one the person moved (`judge`). With no answer
+  /// they're placed all the same.
+  private func listBeforePlacing() {
+    guard locked({ placement.placed != nil }), maySend(), mayAct(), !waits() else { return }
+    let asked = Date()
+    guard case .success(let run) = session.console(["marker"], timeout: 5, reads: true, borrows: false),
+      run.stopped == nil, let reply = run.sent.first?.reply
+    else { return }
+    judge(reply, asked: asked, by: "before a placement")
   }
 
   /// The list asked with a placement (`MarkerPlacement.listing`), handed to the side list if it shows the markers as
