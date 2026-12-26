@@ -130,6 +130,10 @@ public struct RollingHold: Equatable, Sendable {
   /// Each point's live level in the latest picture (its own; under the graph, the graph's bottom; nil where it isn't
   /// known): the batch's probe goes where the next sweep's level is likeliest nearest the level written.
   private var latestLive: [Double?] = []
+  /// The live levels known in the latest picture, and the level of the graph's bottom line then: what tells whether the
+  /// held trace's floor has risen (`LevelHold.peaks`).
+  public var live: [Double] { latestLive.compactMap { $0 } }
+  public private(set) var bottomLevel: Double?
 
   /// The probe still to be judged, as the line that writes its point's own level (`Write`): sent last with the next
   /// read, after the level is read (`exact`'s `restored`), so the point shows the next sweep's level one drawing at
@@ -302,6 +306,7 @@ public struct RollingHold: Equatable, Sendable {
       if gaps.count > 8 { gaps.removeFirst() }
     }
     lastPicture = time
+    if let bottom { bottomLevel = bottom }
     var levels = [Double](repeating: -.infinity, count: held.count)
     var owns = [Double](repeating: -.infinity, count: held.count)
     let under = { (level: Double) in bottom.map { level <= $0 + 0.001 } ?? false }

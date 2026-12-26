@@ -439,16 +439,19 @@ public struct HeldPeaks: Equatable, Sendable {
   /// Forgotten: the next look numbers its peaks afresh (another span, the held trace started over).
   public mutating func forget() { known = [] }
 
-  /// The `count` highest peaks of `levels` (a point each of `span`) by `rule`, seen at `time`.
+  /// The `count` highest peaks of `levels` (a point each of `span`) by `rule`, seen at `time`. `live` and
+  /// `bottomLevel`: the live sweep's levels and the graph's bottom line's, so a band the held trace has filled keeps its
+  /// peaks, as with the Labels (`LevelHold.peaks`).
   public mutating func peaks(
-    in levels: [Double], span: MarkerPlacement.Span, count: Int, rule: PeakRule, at time: Date
+    in levels: [Double], live: [Double] = [], bottomLevel: Double? = nil, span: MarkerPlacement.Span, count: Int,
+    rule: PeakRule, at time: Date
   ) -> [MarkerPlacement.Peak] {
     guard levels.count == span.points, span.points > 1 else {
       known = []
       return []
     }
     let near = max(3, span.points / 50)
-    let points = LevelHold.peaks(in: levels, count: count, rule: rule)
+    let points = LevelHold.peaks(in: levels, count: count, rule: rule, live: live, bottomLevel: bottomLevel)
     var before = known
     var now: [Known] = []
     var fresh: [Int] = []

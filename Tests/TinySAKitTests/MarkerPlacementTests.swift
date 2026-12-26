@@ -399,4 +399,28 @@ final class MarkerPlacementTests: XCTestCase {
     let third = peaks.peaks(in: levels, span: span, count: 8, rule: .standard, at: start.addingTimeInterval(2))
     XCTAssertEqual(Dictionary(uniqueKeysWithValues: third.map { (span.point(nearest: $0.frequency), $0.number) }), [100: 2, 300: 3, 400: 1])
   }
+
+  /// Trace 2 filled by signals across the span, as with Peak hold time at Until cleared on a busy band: its middle is
+  /// the signals' own level, and with no live levels to go by no top stood over it, so the tinySA's markers went off with
+  /// Trace 2 full of peaks (1.9.0 and before, found 2026-12-25). With the live sweep the pictures show, the peaks stay.
+  func testAFilledTraceKeepsItsPeaks() {
+    let span = MarkerPlacement.Span(start: 902_000_000, stop: 928_000_000, points: 450)
+    let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    // Channels 9 points apart, 50 dB over the noise, their valleys 8 dB down.
+    let filled = (0..<450).map { (i: Int) -> Double in Double(-28 - 2 * abs(i % 9 - 4)) }
+    var model = RollingHold(window: nil)
+    _ = model.exact(filled, at: start)
+    var peaks = HeldPeaks()
+    func found() -> Int {
+      peaks.peaks(
+        in: model.held, live: model.live, bottomLevel: model.bottomLevel, span: span, count: 8, rule: .standard, at: start
+      ).count
+    }
+    XCTAssertEqual(found(), 0, "no picture yet: the middle of Trace 2 is the signals' level")
+    model.seen(Array(repeating: .level(-78), count: 450), bottom: -90, at: start.addingTimeInterval(0.5))
+    XCTAssertEqual(model.bottomLevel, -90)
+    XCTAssertEqual(found(), 8)
+    model.clear()
+    XCTAssertEqual(model.live, [], "started over: nothing kept of the pictures before")
+  }
 }

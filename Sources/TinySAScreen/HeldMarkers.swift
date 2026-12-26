@@ -1051,7 +1051,7 @@ final class HeldMarkers: @unchecked Sendable {
     // Trace 2's own peaks, from its levels as read (and raised by the pictures since): a marker always on a peak the
     // green trace shows, never on a flank, and nothing it holds unmarked while a marker is free.
     let peaks = heldPeaks.peaks(
-      in: model.held, span: span, count: count, rule: settings.rule,
+      in: model.held, live: model.live, bottomLevel: model.bottomLevel, span: span, count: count, rule: settings.rule,
       at: Date())
     let signature = peaks.map { span.point(nearest: $0.frequency) } + peaks.map(\.number)
     if let placedFor, placement.placed != nil, placedFor.signature == signature, placedFor.count == count,
