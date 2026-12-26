@@ -112,6 +112,30 @@ final class PeakPictureTests: XCTestCase {
     return state
   }
 
+  /// The box is off the peaks' tops, and the numbers over them, while the graph has room for it elsewhere. Four peaks
+  /// with room for 15 had it in the middle of the graph, over the tallest (up to 1.9.0).
+  func testTheBoxIsOffThePeaks() throws {
+    let tall = [(173, 43), (212, 43), (202, 130), (37, 145)]
+    for peaks in [1, 2, 3, 4].map({ Array(tall.prefix($0)) }) {
+      let screen = screen(peaks: peaks)
+      let hold = PeakHold()
+      hold.peakCount = 15
+      let scale = GraphScale(level0: 10, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000)
+      for k in 0..<3 { hold.add(screen, at: start.addingTimeInterval(Double(k)), labels: scale) }
+      let state = try XCTUnwrap(hold.state)
+      XCTAssertEqual(state.peaks.count, peaks.count)
+      for size in [1, 2] {
+        let picture = PeakPicture(
+          width: 480 * size, height: 320 * size, scale: size, look: PeakLook(readouts: .box), locale: us, timeZone: utc)
+        let box = try XCTUnwrap(picture.readoutsBox(state))
+        for (x, y) in peaks {
+          let number = CGRect(x: (x - 6) * size, y: (y - 16) * size, width: 12 * size, height: 17 * size)
+          XCTAssertFalse(box.intersects(number), "\(peaks.count) peaks at scale \(size): the box \(box) over \((x, y))")
+        }
+      }
+    }
+  }
+
   /// "12:16:45 AM", the narrow space before AM as a plain one.
   func plain(_ text: String) -> String { text.replacingOccurrences(of: "\u{202F}", with: " ") }
 

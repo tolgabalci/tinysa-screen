@@ -805,12 +805,11 @@ final class PeakOverlay {
     let size = CGSize(width: first.width + gap + second.width, height: max(first.height, second.height))
     let box = readoutBox(scale: scale, edge: color)
     let padding = 3 * scale
-    // At the emptiest spot the hold found (its top left corner), kept inside the graph.
-    let corner = point(state.quietSpot.x, state.quietSpot.y)
-    let right = point(state.graph.right, 0).x - 36 * scale
-    let x = min(corner.x, right - size.width - 2 * padding)
+    // At the emptiest spot the hold found, kept inside the graph.
+    let corner = point(0, state.quietSpot.y)
+    let left = CGFloat(state.readoutsLeft(width: Double((size.width + 2 * padding) / scale)))
     box.frame = CGRect(
-      x: max(rect.minX, x), y: corner.y - size.height - 2 * padding, width: size.width + 2 * padding,
+      x: corner.x + left * scale, y: corner.y - size.height - 2 * padding, width: size.width + 2 * padding,
       height: size.height + 2 * padding)
     readout.frame = CGRect(x: padding, y: padding, width: first.width, height: size.height)
     box.addSublayer(readout)

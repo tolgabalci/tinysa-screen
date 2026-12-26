@@ -46,6 +46,12 @@ public final class PeakHold: @unchecked Sendable {
     /// The emptiest place in the graph for a box of readouts (the analyzer writes its own markers' readouts at the
     /// top): its top left corner, in the screen's pixels.
     public var quietSpot = (x: 0, y: 0)
+    /// Where a box `width` wide starts, across, for that place: one at the graph's right side ends clear of the level
+    /// labels, however wide it's drawn.
+    public func readoutsLeft(width: Double) -> Double {
+      let furthest = Double(graph.right - 36) - width
+      return max(0, quietSpot.x > graph.left + 4 ? furthest : min(Double(quietSpot.x), furthest))
+    }
     /// The tinySA's level unit when known (`PeakHold.unit`): the levels' text says it ("−58 dBµV"); dBm when not known.
     public var unit: String?
     /// The tinySA's own words on the graph, in the screen's pixels (`PeakHold.words`): a measurement's readouts at its
@@ -200,9 +206,10 @@ public final class PeakHold: @unchecked Sendable {
   /// The most peaks a hold finds and labels.
   public static let mostPeaks = 20
 
-  /// The size of the readouts' box, in the screen's pixels, for `peakCount` peaks: past ten, two columns of them.
+  /// The most the readouts' box takes, in the screen's pixels, for `peaks` peaks: past ten, two columns of them. As a
+  /// GIF of the screen's own size has it, with AM and PM. A larger picture's is two thirds of it.
   public static func readoutSize(peaks: Int) -> (width: Int, height: Int) {
-    peaks > 10 ? (256, 10 + 8 * ((peaks + 1) / 2 + 1)) : (128, 10 + 8 * (peaks + 1))
+    peaks > 10 ? (340, 6 + 10 * ((peaks + 1) / 2 + 1)) : (170, 6 + 10 * (peaks + 1))
   }
 
   /// Called with each new state (or nil when reset), on the thread that added the frame or read the labels: with the
@@ -1254,11 +1261,7 @@ public final class PeakHold: @unchecked Sendable {
       }
       var state = State(
         graph: graph, rows: held.rows, times: held.times, scale: scale,
-        peaks: [], since: apartSince ?? heldSince ?? time, window: holdWindow,
-        quietSpot: Self.quietSpot(
-          screen, graph: graph, size: Self.readoutSize(peaks: count),
-          staying: current?.graph == graph ? current?.quietSpot : nil),
-        unit: unitKnown?.name)
+        peaks: [], since: apartSince ?? heldSince ?? time, window: holdWindow, unit: unitKnown?.name)
       // The tinySA's words seen in the last moments, not those of this picture alone: words a trace crosses now and
       // then (drawn over them, not read) would let a label move onto them and back, picture by picture.
       for box in Self.words(on: screen, graph: graph) { wordsSeen[box] = time }
@@ -1271,6 +1274,11 @@ public final class PeakHold: @unchecked Sendable {
       let before = numbered
       state.peaks = number(byHand(rule, in: state), rule: rule, width: graph.right - graph.left, at: time)
       state.left = Self.whyLeft(before, now: state.peaks, in: state, rule: labelRule, count: count)
+      // For the peaks there are, not as many as there may be: room for 15, two columns, put the box of four in the
+      // middle of the graph, over a peak and its number (up to 1.9.0).
+      state.quietSpot = Self.quietSpot(
+        screen, graph: graph, size: Self.readoutSize(peaks: state.peaks.count),
+        tops: state.peaks.map { ($0.column, $0.row) }, staying: current?.graph == graph ? current?.quietSpot : nil)
       state.sweep = time
       state.liveTops = Self.liveTops(rows, graph: graph, scale: scale, rule: labelRule)
       state.liveRows = rows
@@ -1777,13 +1785,18 @@ public final class PeakHold: @unchecked Sendable {
   }
 
   /// The place in the graph, at its left or right side (clear of the level labels), where a box of `size` covers
-  /// the least the analyzer has drawn (grid aside); the highest of equals. The box stays where it was (`staying`)
-  /// unless the new place is clearly emptier, so it doesn't jump about from sweep to sweep.
+  /// the least the analyzer has drawn (grid aside), and none of the peaks' `tops` with the number over each, if it can;
+  /// the highest of equals. The box stays where it was (`staying`) unless the new place is clearly emptier, so it
+  /// doesn't jump about from sweep to sweep.
   static func quietSpot(
-    _ screen: Snapshot, graph: Graph, size: (width: Int, height: Int), staying: (x: Int, y: Int)? = nil
+    _ screen: Snapshot, graph: Graph, size: (width: Int, height: Int), tops: [(x: Int, y: Int)] = [],
+    staying: (x: Int, y: Int)? = nil
   ) -> (x: Int, y: Int) {
     func ink(_ x: Int, _ y: Int, under limit: Int = .max) -> Int {
-      var ink = 0
+      // A top covered counts as more than all a box covers of the traces.
+      var ink = 2000 * tops.filter {
+        $0.x + 8 > x && $0.x - 8 < x + size.width && $0.y + 4 > y && $0.y - 20 < y + size.height
+      }.count
       for row in y..<min(y + size.height, screen.height) {
         for column in x..<min(x + size.width, screen.width) {
           let pixel = screen.pixels[row * screen.width + column]
@@ -1809,8 +1822,9 @@ public final class PeakHold: @unchecked Sendable {
     guard least != .max else {
       return (max(0, min(xs[0], screen.width - 1)), max(0, min(graph.top + 2, screen.height - 1)))  // no room
     }
-    if let staying, staying.x >= 0, staying.x + size.width <= screen.width, ink(staying.x, staying.y) <= least * 3 / 2 + 20 {
-      return staying
+    if let staying {
+      let x = staying.x > graph.left + 4 ? xs[1] : xs[0]  // at the same side, whatever its size was
+      if x >= 0, x + size.width <= screen.width, ink(x, staying.y) <= least * 3 / 2 + 20 { return (x, staying.y) }
     }
     return best
   }

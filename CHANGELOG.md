@@ -18,6 +18,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   before was labeled with that peak's time, and had no row.
 - Record works as soon as the window opens: the recording starts with the tinySA's first picture. Before that picture, a second or
   two later, it did nothing.
+- The peaks' Box stays off the peaks while the graph has room for it elsewhere. A few peaks could have it in the middle of the
+  graph, over the tallest.
 - A section of Settings opens at its top. In a window it didn't fit, it opened as far down as the section before it was
   scrolled.
 - In Settings › Recommended Setup, "Attenuation hold" stays on one line, and in a narrow window "Ref level hold" no longer stands a

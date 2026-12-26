@@ -523,30 +523,41 @@ struct PeakPicture {
   /// The readouts' box, hanging from the emptiest spot the hold found, kept inside the graph: past ten peaks, two
   /// columns of them under the hold's period, so the box isn't as tall as the graph.
   private func drawReadouts(_ state: PeakHold.State, into pixels: inout [UInt32]) {
+    guard let readouts = readouts(state) else { return }
+    let (title, columns, widths, box) = readouts
+    let (x, y) = (Int(box.minX), Int(box.minY))
+    let rows = 1 + (columns.map(\.count).max() ?? 0)
+    drawBox(
+      [title] + Array(repeating: "", count: rows - 1), x: x, y: y, width: Int(box.width), padding: 3 * scale,
+      edge: inks.box, into: &pixels)
+    var left = x + 3 * scale
+    for (column, width) in zip(columns, widths) {
+      for (i, line) in column.enumerated() {
+        write(
+          line, x: left, y: y + 3 * scale + (i + 1) * lineHeight, ink: inks.words, over: inks.fill, into: &pixels)
+      }
+      left += width + 8 * scale
+    }
+  }
+
+  /// Where the readouts' box is drawn.
+  func readoutsBox(_ state: PeakHold.State) -> CGRect? { readouts(state)?.box }
+
+  /// The readouts, their columns' widths and their box.
+  private func readouts(_ state: PeakHold.State) -> (title: String, columns: [[String]], widths: [Int], box: CGRect)? {
     let lines = state.readouts(locale: locale, timeZone: timeZone, hours24: look.hours24)
-    guard let title = lines.first else { return }
+    guard let title = lines.first else { return nil }
     let padding = 3 * scale
     let peaks = Array(lines.dropFirst())
     let split = peaks.count > 10 ? (peaks.count + 1) / 2 : peaks.count
     let columns = [Array(peaks.prefix(split)), Array(peaks.dropFirst(split))].filter { !$0.isEmpty }
-    let gap = 8 * scale
     let widths = columns.map { $0.map(measure).max() ?? 0 }
-    let inside = max(measure(title), widths.reduce(0, +) + gap * max(widths.count - 1, 0))
+    let inside = max(measure(title), widths.reduce(0, +) + 8 * scale * max(widths.count - 1, 0))
     let rows = 1 + (columns.map(\.count).max() ?? 0)
     let box = (width: inside + 2 * padding, height: rows * lineHeight + 2 * padding)
-    let right = state.graph.right * scale - 36 * scale
-    let x = max(0, min(state.quietSpot.x * scale, right - box.width))
+    let x = Int(state.readoutsLeft(width: Double(box.width) / Double(scale)) * Double(scale))
     let y = max(0, state.quietSpot.y * scale) + above
-    drawBox(
-      [title] + Array(repeating: "", count: rows - 1), x: x, y: y, width: box.width, padding: padding, edge: inks.box,
-      into: &pixels)
-    var left = x + padding
-    for (column, width) in zip(columns, widths) {
-      for (i, line) in column.enumerated() {
-        write(line, x: left, y: y + padding + (i + 1) * lineHeight, ink: inks.words, over: inks.fill, into: &pixels)
-      }
-      left += width + gap
-    }
+    return (title, columns, widths, CGRect(x: x, y: y, width: box.width, height: box.height))
   }
 
   /// Each peak's label by it (above it, where there's room), inside the graph.
