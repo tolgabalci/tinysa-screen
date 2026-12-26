@@ -68,8 +68,15 @@ final class ReplayLabelsTests: XCTestCase {
         contentRect: NSRect(x: 0, y: 0, width: size[0], height: size[1]), styleMask: [.titled], backing: .buffered,
         defer: false)
       window.isReleasedWhenClosed = false
-      defer { window.close() }
       let view = ScreenView(frame: NSRect(x: 0, y: 0, width: size[0], height: size[1]))
+      defer {
+        // Nothing of this capture's is drawn in the next one's time: a layout still under way draws as it comes back, and
+        // `drewLabels` took this view's labels for the next one's (15 of them "not drawn" in one picture).
+        finish(view)
+        view.showPeaks(nil, continuing: false)
+        settle(view)
+        window.close()
+      }
       view.peakReadouts = .labels
       window.contentView = view
       var boxes: [(CGRect, String)] = []
@@ -116,8 +123,7 @@ final class ReplayLabelsTests: XCTestCase {
         // The live screen, its labels laid out.
         func showLive() -> [Label] {
           view.showPeaks(live, continuing: false)
-          RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-          settle(view)
+          finish(view)
           return last
         }
         let labels = showLive()
@@ -213,6 +219,19 @@ final class ReplayLabelsTests: XCTestCase {
       RunLoop.main.run(until: Date().addingTimeInterval(0.002))
       view.displayIfNeeded()
     } while picture?.frame != view.pictureArea && Date() < end
+  }
+
+  /// The labels as they stay: every layout under way back and drawn. Two follow a change of the window's size, seconds
+  /// each for a crowd in a debug build, and half a second's wait compared labels of the first with the second's.
+  private func finish(_ view: ScreenView) {
+    let end = Date().addingTimeInterval(120)
+    var quiet = 0
+    while quiet < 3, Date() < end {
+      settle(view)
+      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      quiet = view.labelsLayingOut ? 0 : quiet + 1
+    }
+    XCTAssertFalse(view.labelsLayingOut, "a layout still under way after two minutes")
   }
 
   /// Every arrow drawn in `layer` now, by its length in points, those of labels leaving too.
