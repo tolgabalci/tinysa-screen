@@ -111,6 +111,9 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
   at -1 dBm), and a point --origins names `inside` is a spur made after the attenuator, rising with it. --ext-gain is
   its External gain (`ext_gain` answers it). --strong-while FILE adds a signal on air at point 200, at --strong dBm
   (shown at 0 dB attenuation), while FILE is there.
+- `sweep start N`, `sweep stop N` and `sweep START [STOP]` set the span that `sweep` alone answers, as main.c
+  set_sweep_frequency does: the other end brought along when start would pass stop, a span too narrow for its points
+  zero span at its middle. Its screen, its levels and its markers stay 902 to 928 MHz's.
 - --unit dBmV|dBuV|dBV: its level unit (LEVEL › UNIT), as plot.c's `value` gives levels at 50 Ω: `trace` lists its
   traces in it, and `data` gives every level that many decibels over dBm's (46.99, 106.99, −13.01).
 It closes its own end of the device once it's set up (so no program but the one checked has it open), writes the
@@ -679,7 +682,7 @@ def main() -> None:
 
     now = time.time()
     state = {'stream': False, 'paused': False, 'completed': False, 'sweep': 0, 'mode': 'measuring', 'drawing_now': b'',
-             'keypad': args.keypad, 'kp': '',
+             'keypad': args.keypad, 'kp': '', 'span': (902_000_000, 928_000_000),
              'quiet_until': 0.0,
              'until': now + args.measure, 'measure_from': now, 'draw': b'', 'drawn_from': None, 'pending': [],
              'waitscan': 0, 'levels_from': None,
@@ -823,8 +826,18 @@ def main() -> None:
             hz = int(float(value.rstrip('GMk')) * scale)
         except ValueError:
             return
-        state['center'] = hz
+        state['span'] = (hz - 13_000_000, hz + 13_000_000)
         note(event='span set', start=hz - 13_000_000, stop=hz + 13_000_000, sweep=state['sweep'])
+
+    def sweep_set(end: str, hz: int) -> None:
+        """main.c set_sweep_frequency, for a start or a stop."""
+        start, stop = state['span']
+        start, stop = (hz, max(stop, hz)) if end == 'start' else (min(start, hz), hz)
+        half = (stop - start) // 2
+        if half and half < POINTS // 2:
+            middle = (start + stop) // 2
+            start = stop = middle + middle % 2
+        state['span'] = (start, stop)
 
     def atoi(text: str) -> int:
         digits = text.lstrip('+-')
@@ -997,8 +1010,13 @@ def main() -> None:
         elif word == 'vbat':
             reply = replies['vbat'].strip()
         elif word == 'sweep' and len(words) == 1:
-            center = state.get('center', 915_000_000)
-            reply = '%d %d 450' % (center - 13_000_000, center + 13_000_000)
+            reply = '%d %d %d' % (*state['span'], POINTS)
+        elif word == 'sweep' and len(words) == 3 and words[1] in ('start', 'stop'):
+            sweep_set(words[1], atoui(words[2]))
+        elif word == 'sweep' and words[1].isdigit():
+            sweep_set('start', atoui(words[1]))
+            if len(words) > 2 and atoui(words[2]):
+                sweep_set('stop', atoui(words[2]))
         elif word == 'trace' and len(words) == 1:
             reply = replies['trace'].strip()
         elif word == 'attenuate' and args.attenuator:

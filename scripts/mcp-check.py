@@ -111,6 +111,12 @@ class Server:
             self.process.kill()
 
 
+def span_of(s: 'Server') -> tuple:
+    """The span the analyzer says it has now."""
+    span = structured(s.call('get_span'))
+    return span.get('start'), span.get('stop')
+
+
 def structured(result: dict) -> dict:
     return result.get('structuredContent') or {}
 
@@ -262,7 +268,10 @@ def run(folder: str) -> None:
     sent = [e.get('command') for e in standin.entries(since) if 'command' in e]
     check('set_span: the span sent to the analyzer', ok(moved) and any('905000000' in (c or '') for c in sent),
           f'{text(moved)[:120]} {sent[:6]}')
-    check('set_span back', ok(s.call('set_span', {'start': 902_000_000, 'stop': 928_000_000})))
+    check('set_span: read back as set', span_of(s) == (905_000_000, 925_000_000), str(span_of(s)))
+    back = s.call('set_span', {'start': 902_000_000, 'stop': 928_000_000})
+    check('set_span back, read back as set', ok(back) and span_of(s) == (902_000_000, 928_000_000),
+          f'{text(back)[:120]} {span_of(s)}')
     escaped = s.call('escape')
     check('escape', ok(escaped), text(escaped)[:200])
     check('an unknown tool: usage', 'usage' in text(s.call('nope')))
@@ -347,7 +356,11 @@ def run(folder: str) -> None:
           f'{kept["took"]:.1f} s: {text(kept)[:160]}')
     os.kill(host.pid, signal.SIGUSR1)  # let go of it
     time.sleep(0.5)
-    check('after Keep: changes go through again', ok(a.call('set_span', {'start': 902_000_000, 'stop': 928_000_000})))
+    through = a.call('set_span', {'start': 905_000_000, 'stop': 925_000_000})
+    check('after Keep: changes go through again', ok(through) and span_of(a) == (905_000_000, 925_000_000),
+          f'{text(through)[:120]} {span_of(a)}')
+    check('after Keep: set_span back', ok(a.call('set_span', {'start': 902_000_000, 'stop': 928_000_000}))
+          and span_of(a) == (902_000_000, 928_000_000), str(span_of(a)))
 
     # 5. A stream failing before its first sweep (a keypad open on the analyzer): said at once, with why.
     os.kill(standin.process.pid, signal.SIGUSR2)
