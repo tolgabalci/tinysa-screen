@@ -2343,10 +2343,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// program, a reset, a measurement), each at the level the tinySA shows for it. A marker's time is the app's for a
   /// marker it placed, else when the list first showed it. Where no list is fresh (a
   /// program at work, the tinySA through a feeder), the markers the app placed, at their levels as it worked them out.
-  /// In a unit other than decibels, only those. A marker whose frequency is outside the span isn't listed.
+  /// In a unit other than decibels, only those. A marker whose frequency is outside the span isn't listed. Nor are the
+  /// markers just turned on, until the app has placed them (`HeldMarkers.placesSoon`): the rows stay as they are.
   private func updateMarkerRows() {
     let now = Date()
     listMarkersIfDue(now)
+    if heldMarkers.placesSoon, peakList.markerLog.entries.contains(where: \.held) { return }
     let placed = heldMarkers.readings
     let span = setupKeeper.state.span
     let step =
@@ -2354,7 +2356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let near = Int64(max(step, 1) * 3)
     let unit = unitWatch.unit
     let listed =
-      unit?.isDecibels == false
+      unit?.isDecibels == false || heldMarkers.placesSoon || !heldMarkers.listsPlaced(listedMarkers.at)
       ? nil
       : listedMarkers.readings(
         at: now, placed: placed?.markers, near: near, within: span.map { ($0.start, $0.stop) }, step: step)

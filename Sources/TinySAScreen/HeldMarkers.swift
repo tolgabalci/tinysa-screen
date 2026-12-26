@@ -68,6 +68,12 @@ final class HeldMarkers: @unchecked Sendable {
   /// placement went, or while one was on its way, doesn't tell a marker moved at the tinySA.
   private var placing = false
   private var listedAt = Date.distantPast
+  /// Since when the markers may be where the tinySA put them as the app turned them on, on the highest tops there are,
+  /// the noise's too, until the app places them (nil from then); and when it last placed them after that.
+  private var trackedSince: Date?
+  private var placedAfterTracking = Date.distantPast
+  /// How long the app's first placement is waited for: no longer where something keeps it from placing any.
+  static let firstPlacement: TimeInterval = 10
   /// How often the markers are listed while the app places them: a marker moved at the tinySA (touch, its jog lever)
   /// is left where it was put within a few seconds.
   static let listEvery: TimeInterval = 3
@@ -229,6 +235,20 @@ final class HeldMarkers: @unchecked Sendable {
     }
   }
 
+  /// Whether the app is about to place the markers it has just turned on. Until then the tinySA has them on its highest
+  /// tops, noise where no signal stands: the side list got a row for each of eight, twice over (up to 1.9.0).
+  var placesSoon: Bool {
+    locked {
+      running && placement.mayPlace
+        && trackedSince.map { Date().timeIntervalSince($0) < Self.firstPlacement } ?? false
+    }
+  }
+
+  /// Whether a list of the tinySA's markers asked for at `asked` is from since the app placed them.
+  func listsPlaced(_ asked: Date?) -> Bool {
+    locked { !running || !placement.mayPlace || (asked ?? .distantPast) >= placedAfterTracking }
+  }
+
   /// Started (on the main thread), with Settings as they are, or its settings followed while it runs.
   @MainActor func run(_ settings: Settings) {
     let (start, changed) = locked { () -> (Bool, Settings?) in
@@ -260,6 +280,7 @@ final class HeldMarkers: @unchecked Sendable {
       placement = MarkerPlacement(
         handingBack: same ? placement.mayBeOn : [], pinned: same ? placement.pinned : [:])
       placement.measuring(measurement)
+      trackedSince = Date()
       if !same { markersOn = nil }
       graphShown = false
       placedFor = nil
@@ -339,6 +360,7 @@ final class HeldMarkers: @unchecked Sendable {
   /// any pinned given back.
   func trackingAgain() {
     let released = locked { () -> [Int] in
+      trackedSince = Date()
       placement.forget()
       placedFor = nil
       return placement.release()
@@ -1009,6 +1031,7 @@ final class HeldMarkers: @unchecked Sendable {
     }
     // Only to the tinySA the app has itself: never through a borrow from a program feeding the pictures, whose markers
     // would stay fixed under it.
+    let sent = Date()
     let result = session.console(MarkerPlacement.listing(plan.commands), timeout: 5, reads: true, borrows: false)
     // A second from when they went: the console may have waited a drawing or more to send them.
     locked {
@@ -1032,6 +1055,7 @@ final class HeldMarkers: @unchecked Sendable {
       } else {
         placement.confirmed()
       }
+      if trackedSince != nil { (trackedSince, placedAfterTracking) = (nil, sent) }
     }
     Self.log.notice("\(plan.spots) markers placed: \(plan.commands.joined(separator: "; "), privacy: .public)")
     if let placed { DispatchQueue.main.async { MainActor.assumeIsolated { placed() } } }
