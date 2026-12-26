@@ -811,7 +811,7 @@ final class PeakList: ObservableObject {
       : touched?.filter { $0 < entries.count }
         ?? PeakLog.places(in: entries) { $0.present || $0.held || !fitted.contains($0.id) }
     for entry in measured.lazy.map({ entries[$0] }) {
-      numbers.append("\(entry.number)")
+      numbers.append(entry.shownNumber)
       if let time = PeakLog.lasted(entry) { lasted.append(time) }
       frequencies.append(Self.frequencyText(entry))
       levels.append(levelText(entry))
@@ -891,7 +891,7 @@ final class PeakList: ObservableObject {
       fromTemplate: hours24 ? "HHmmssSSS" : "jmmssSSS", options: 0, locale: .current)
     let lines = entries.map { entry in
       let measured = PeakLog.measured(entry)
-      return ((numbered ? ["\(entry.number)"] : []) + [
+      return ((numbered ? [entry.shownNumber] : []) + [
         Self.plainSpaces(PeakHold.clock(entry.shownTime, hours24: hours24)), entry.megahertz,
         entry.dBm.replacingOccurrences(of: "\u{2212}", with: "-"),
         entry.firstSeen.map { Self.plainSpaces(seen.string(from: $0)) } ?? "",
@@ -1521,7 +1521,7 @@ struct PeakListView: View {
     let time = PeakHold.clock(entry.shownTime, hours24: list.hours24) + (PeakLog.lasted(entry).map { " " + $0 } ?? "")
     // What the lighter words after the frequency say, in words: a signal's width.
     let kind = PeakList.afterFrequency(entry).map { $0 + " wide" }
-    let parts = [new ? "New" : nil, list.numbered ? "\(entry.number)" : nil, time, PeakList.frequencyText(entry), kind,
+    let parts = [new ? "New" : nil, list.numbered && entry.number > 0 ? entry.shownNumber : nil, time, PeakList.frequencyText(entry), kind,
       entry.dBm + " " + list.shown.unit, list.inputWarning(entry).map(spokenWarning)]
     return parts.compactMap { $0 }.joined(separator: ", ")
   }
@@ -1548,7 +1548,7 @@ struct PeakListView: View {
     if list.source == .markers {
       return entry.held ? "Marker \(entry.number), on the tinySA's screen" : "Marker \(entry.number), moved or off"
     }
-    let name = list.numbered ? "Peak \(entry.number)" : "This peak"
+    let name = list.numbered && entry.number > 0 ? "Peak \(entry.number)" : "This peak"
     let origin = list.spurMark(entry).map { ". " + $0.origin.tip(at: PeakHold.clock($0.at, hours24: list.hours24)) } ?? ""
     let state =
       entry.held ? "\(name), circled on the screen" : entry.present ? "\(name), seen now without a label" : "\(name), no longer seen"
@@ -1585,7 +1585,7 @@ struct PeakListView: View {
     if let lasted { lighter[1] = " " + lasted }
     if let after = PeakList.afterFrequency(entry) { lighter[2] = after }
     return row(
-      ["\(entry.number)", time, PeakList.frequencyText(entry), list.levelText(entry)],
+      [entry.shownNumber, time, PeakList.frequencyText(entry), list.levelText(entry)],
       byHand: entry.byHand, lighter: lighter, units: true,
       helps: helps, inks: warning.map { [3: Self.warningInk($0)] } ?? [:], struck: made)
       .font(.system(size: 14 * s).monospacedDigit())

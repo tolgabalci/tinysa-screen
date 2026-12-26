@@ -8,7 +8,10 @@ import Foundation
 public struct PeakLog: Sendable {
   public struct Entry: Identifiable, Equatable, Sendable {
     public let id: Int
+    /// The label's number; 0 for a signal the sweeps saw that never had a label.
     public var number: Int
+    /// The number as a list shows it: nothing for a signal that never had a label.
+    public var shownNumber: String { number > 0 ? "\(number)" : "" }
     /// Where on the screen (its own pixels).
     public var column: Int
     /// When its level came in.
@@ -964,7 +967,7 @@ public struct PeakLog: Sendable {
       let level = entry.dBm.replacingOccurrences(of: "\u{2212}", with: "-")
       let measured = Self.measured(entry)
       lines.append(
-        "\(entry.number),\(formatter.string(from: entry.shownTime)),\(entry.megahertz),"
+        "\(entry.shownNumber),\(formatter.string(from: entry.shownTime)),\(entry.megahertz),"
           + "\(level),\(entry.firstSeen.map(seen.string) ?? ""),\(entry.lastSeen.map(seen.string) ?? ""),"
           + "\(measured.duration),\(measured.sweeps),\(Self.widthMegahertz(entry))"
           + extra.map { "," + $0.value(entry) }.joined())

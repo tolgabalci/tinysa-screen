@@ -22,6 +22,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   graph, over the tallest.
 - The time under a GIF turns pink only where pictures stopped coming. With a sweep of about a second it flickered pink in a fast GIF
   with nothing missing.
+- A signal in the side list that never had a label has no number, where it said 0, in the list, its copied text and its CSV.
 - A section of Settings opens at its top. In a window it didn't fit, it opened as far down as the section before it was
   scrolled.
 - In Settings › Recommended Setup, "Attenuation hold" stays on one line, and in a narrow window "Ref level hold" no longer stands a
