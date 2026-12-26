@@ -8,6 +8,7 @@ extension CommandLineTool {
   /// line's own with the window closed), or the time is out: 0, or 3 (timeout).
   static func waitForPicture(timeout: TimeInterval) -> Int32 {
     let deadline = Date().addingTimeInterval(timeout)
+    waitForAnOpeningApp(until: deadline)
     let asked = ControlRequest(command: "status")
     var last: ControlReply?
     if (try? ControlClient.send(asked, timeout: 3, quiet: nil)) != nil {
@@ -19,7 +20,7 @@ extension CommandLineTool {
         }
         Thread.sleep(forTimeInterval: 0.25)
       }
-    } else {
+    } else if Date() < deadline {
       let session = Session()
       let automation = Automation(session: session, isApp: false, version: version, build: build)
       session.start()

@@ -1328,15 +1328,15 @@ enum CommandLineTool {
 
   /// The app on its way open, and not taking programs' requests yet: waited for, so the command goes through it. Up to
   /// 1.9.0 a command in the app's first second was carried out here and took the tinySA: the app waited 13 s for it, and
-  /// a second command was refused.
-  static func waitForAnOpeningApp() {
+  /// a second command was refused. Until the command's own time is out, if it has one.
+  static func waitForAnOpeningApp(until deadline: Date = .distantFuture) {
     #if DEBUG
       if ProcessInfo.processInfo.environment["TINYSA_SCREEN_HOME"] != nil { return }  // a check's own home: not its app
     #endif
     guard let id = appBundle.bundleIdentifier else { return }
     waitForAnOpeningApp(
       opening: {
-        NSRunningApplication.runningApplications(withBundleIdentifier: id).contains {
+        Date() < deadline && NSRunningApplication.runningApplications(withBundleIdentifier: id).contains {
           $0.processIdentifier != getpid() && ($0.launchDate.map { -$0.timeIntervalSinceNow < 60 } ?? false)
         }
       },
