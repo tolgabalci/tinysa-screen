@@ -272,23 +272,34 @@ extension LiveConsoleTests {
   func testAShellCommandWaitsForADrawingThatMayBeUnderWay() {
     let on = Date(timeIntervalSinceReferenceDate: 800_000_000)
     func goes(
-      _ after: TimeInterval, drawing: Bool = false, ended: TimeInterval? = nil, measure: TimeInterval? = 0.4
+      _ after: TimeInterval, drawing: Bool = false, ended: TimeInterval? = nil, began: TimeInterval? = nil,
+      measure: TimeInterval? = 0.55
     ) -> Bool {
       Session.shellCanGo(
-        drawing: drawing, ended: ended.map(on.addingTimeInterval), measure: measure, on: on,
-        now: on.addingTimeInterval(after))
+        drawing: drawing, ended: ended.map(on.addingTimeInterval), began: began.map(on.addingTimeInterval),
+        measure: measure, on: on, now: on.addingTimeInterval(after))
     }
-    // Just on, no drawing seen yet: one may be under way. With none after a tenth of a second there's none, however
-    // long a sweep measures.
-    for measure in [nil, 0.4, 5] {
-      XCTAssertFalse(goes(0, measure: measure))
-      XCTAssertFalse(goes(0.05, measure: measure))
-      XCTAssertTrue(goes(0.11, measure: measure))
+    // Just on, no drawing seen yet: one may be under way.
+    for measure in [nil, 0.55, 5] {
+      XCTAssertFalse(goes(0, began: 0, measure: measure))
+      XCTAssertFalse(goes(0.05, began: 0, measure: measure))
+      XCTAssertTrue(goes(0.11, began: 0, measure: measure), "a sweep just begun: its drawing is a while off")
+    }
+    // As a ZS406 lost them: the sweep began 0.42 s before the live screen came back, and its drawing comes any moment.
+    XCTAssertFalse(goes(0.11, began: -0.42))
+    XCTAssertFalse(goes(0.11, began: -0.42, measure: nil), "how long it measures not known yet")
+    XCTAssertTrue(goes(0.11, began: -0.42, measure: 5), "a slow sweep's is seconds off")
+    // The sweep's beginning not known, or that sweep over: its drawing waited for, a second and a bit at most.
+    for began in [nil, -3.0] {
+      XCTAssertFalse(goes(0.5, began: began))
+      XCTAssertTrue(goes(0.76, began: began), "nothing drawn for a sweep's time: it isn't sweeping")
+      XCTAssertTrue(goes(1.21, began: began.map { $0 * 5 }, measure: 5))
+      XCTAssertTrue(goes(1.21, began: began, measure: nil))
     }
     XCTAssertFalse(goes(0.3, drawing: true), "a drawing under way, however long")
     // A drawing seen: as before, early in the sweep after it, or once the analyzer isn't sweeping as it was.
     XCTAssertTrue(goes(0.4, ended: 0.3))
     XCTAssertFalse(goes(0.65, ended: 0.3))
-    XCTAssertTrue(goes(1.8, ended: 0.3))
+    XCTAssertTrue(goes(1.9, ended: 0.3))
   }
 }

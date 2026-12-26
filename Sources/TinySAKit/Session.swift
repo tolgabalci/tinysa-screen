@@ -761,6 +761,9 @@ public final class Session {
   private var sweepStartKnown = false
   /// When `refresh on` was last written: a drawing whose regions come at once after it was under way already.
   private var refreshOnAt: Date?
+  /// When the sweep under way then began, as last known: the end of the last drawing seen, a capture's, or the last
+  /// command's that starts a sweep over.
+  private var sweepBeganBeforeOn: Date?
   /// The first drawing after the live screen started, while it isn't known to be a sweep's own whole drawing: no read
   /// goes with it. It may be the tail of a drawing under way, or what the analyzer redraws as it resumes (its waterfall,
   /// 25 to 36 KB measured when `refresh on` came during it): a read sent with one of those went before any new
@@ -1732,21 +1735,32 @@ public final class Session {
   /// is under way.
   private var shellCanGo: Bool {
     Self.shellCanGo(
-      drawing: bursts.drawing, ended: bursts.last?.end, measure: knownMeasure, on: refreshOnAt, now: Date())
+      drawing: bursts.drawing, ended: bursts.last?.end, began: sweepBeganBeforeOn, measure: knownMeasure,
+      on: refreshOnAt, now: Date())
   }
 
   /// The same from what's known: whether a drawing is under way (`drawing`), when the last one `ended`, how long a sweep
-  /// measures, and when the live screen came `on`. With no drawing seen since then, one may be under way all the same,
-  /// its next regions not here yet: a `marker` written with `refresh on` in the middle of a drawing lost its reply so
-  /// (13 of 60 on the stand-in analyzer, sent within 0.6 s of a setting, up to 1.9.0). So the command waits for that
-  /// drawing to show and pass, `Bursts.gap` (0.1 s) at most for it to show: a drawing's regions come milliseconds
-  /// apart, so with none by then no drawing is under way. An analyzer that draws nothing (a keypad open, paused, a slow
-  /// sweep) holds a command no longer than that.
+  /// measures, and when the live screen came `on`, the sweep then under way having `began` (nil: not known).
+  ///
+  /// With no drawing seen since it came on, one may be under way, its next regions not here yet, or about to begin. A
+  /// `marker` read after a setting lost its reply so, 6 of 60 on a ZS406 up to 1.9.0: a setting takes the live screen
+  /// off for about as long as a sweep measures, so the read went out 1 to 3 ms before the drawing began. So the command
+  /// goes a tenth of a second after the live screen came on (`Bursts.gap`, a drawing's regions come milliseconds apart)
+  /// where the sweep under way still has more than that to measure. Else it waits for the drawing to show and pass, for
+  /// as long as a sweep measures, a second at most: an analyzer that draws nothing (a keypad open, paused, a slow sweep)
+  /// holds one command no longer than that.
   static func shellCanGo(
-    drawing: Bool, ended: Date?, measure: TimeInterval?, on: Date?, now: Date
+    drawing: Bool, ended: Date?, began: Date?, measure: TimeInterval?, on: Date?, now: Date
   ) -> Bool {
     guard !drawing else { return false }
-    guard let ended else { return on.map { now.timeIntervalSince($0) >= Bursts.gap } ?? true }
+    guard let ended else {
+      guard let on else { return true }
+      let shown = now.timeIntervalSince(on)
+      guard shown >= Bursts.gap else { return false }
+      // A sweep's shortest measuring where it isn't known (a setting just changed it).
+      if let began, now.timeIntervalSince(began) < (measure ?? 0.4) - Bursts.gap { return true }
+      return shown > min(measure ?? 1, 1) + 2 * Bursts.gap
+    }
     guard let measure else { return true }
     let since = now.timeIntervalSince(ended)
     return since < max(0.5 * measure, Bursts.gap + 0.05) || since > measure + 1
@@ -3293,6 +3307,7 @@ public final class Session {
     streamStartedAt = known ?? now
     sweepStartKnown = known != nil
     refreshOnAt = now
+    sweepBeganBeforeOn = [captureEnded, sweepRestartedAt, bursts.last?.end].compactMap { $0 }.max()
     try port.write("refresh on\r")
     if streamWorks != true {
       let reply = try readFor(0.3)
