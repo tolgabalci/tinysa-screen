@@ -32,7 +32,10 @@ public struct SweepRange: Equatable, Codable, Sendable {
 
   /// Whether the analyzer has this span when it says `current`. The firmware keeps a start and a stop to the hertz, and
   /// a span too narrow for its points as zero span at the middle, brought to an even hertz (`set_sweep_frequency` in
-  /// main.c, the same in v1.4-333 and v1.4-345): one asked for again is told by that.
+  /// main.c, the same in v1.4-333 and v1.4-345): such a span set from a wide one is told by that when it's asked for
+  /// again. Set from one as narrow, it may come out elsewhere, as the firmware does this after the start and again
+  /// after the stop: 3 Hz asked for at zero span read back as its stop at both ends, and asked for again as its last
+  /// hertz (tinySA Ultra+ ZS406, v1.4-345). It isn't taken for set then, and is sent again.
   public func isSet(on current: SweepRange) -> Bool {
     if (start, stop) == (current.start, current.stop) { return true }  // a band of MULTI BAND's can be a few hertz wide
     let half = (stop - start) / 2
