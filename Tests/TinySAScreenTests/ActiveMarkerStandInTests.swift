@@ -25,7 +25,7 @@ final class ActiveMarkerStandInTests: XCTestCase {
     standin.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
     standin.arguments = [
       "-I", repo.appendingPathComponent("scripts/standin-analyzer.py").path, portFile,
-      folder.appendingPathComponent("standin.log").path, "--measure", "0.4",
+      folder.appendingPathComponent("standin.log").path, "--measure", "0.4", "--marker-drag",
     ]
     standin.standardOutput = FileHandle.nullDevice
     try standin.run()
@@ -99,5 +99,19 @@ final class ActiveMarkerStandInTests: XCTestCase {
     marker.markerOn()
     marker.mend()
     XCTAssertFalse(log.contains("menu 7"))
+  }
+
+  /// A marker dragged and let go: the release goes though the tinySA draws the marker again and again while it's held.
+  func testADraggedMarkerIsLetGo() {
+    Thread.sleep(forTimeInterval: 1.5)  // sweeps under way
+    for _ in 0..<6 {
+      let before = log.components(separatedBy: "touch let go").count
+      session.touch(x: 250, y: 190)
+      Thread.sleep(forTimeInterval: 0.5)
+      session.touch(x: 245, y: 190)
+      session.release(x: 245, y: 190)
+      XCTAssertTrue(wait(4) { self.log.components(separatedBy: "touch let go").count > before }, "the touch is still down")
+      Thread.sleep(forTimeInterval: 1)
+    }
   }
 }

@@ -395,6 +395,9 @@ def main() -> None:
     parser.add_argument('--measure', type=float, default=0.5)
     parser.add_argument('--rate', type=float, default=150_000)
     parser.add_argument('--burst', type=int, default=30_000, help='bytes a sweep draws')
+    parser.add_argument('--marker-drag', action='store_true',
+                        help='a touch picks up a marker: its readout, at the graph\'s first cell, drawn again and again '
+                             'for as long as the touch is down (ui.c drag_marker), and no sweep')
     parser.add_argument('--stall-every', type=int, default=0,
                         help='every Nth sweep, its drawing held up half way (as when the Mac stops reading a while and '
                              'the analyzer waits on USB): for the --stalls seconds, in turn')
@@ -1455,6 +1458,10 @@ def main() -> None:
             state['wait_tick'] = now + 0.32
             if state['stream'] and not args.wait_keeps_graph and len(out) < PTY_BUFFER:
                 write(as_regions(words(TIME_LINE, 30, int(now))))
+        if args.marker_drag and state.get('ui_down') and state['stream'] and now >= state.get('drag_tick', 0) \
+                and len(out) < PTY_BUFFER:
+            state['drag_tick'] = now + 0.03
+            write(regions(whole_graph)[0][2])
         blocked = state.get('blocked')
         if blocked and not state.get('wait_screen') and not state.get('ui_down'):
             note(command=blocked['text'], thread='sweep', mode='run late', sweep=state['sweep'])

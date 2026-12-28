@@ -203,6 +203,9 @@ version string (after `-g`). The repository's default branch is far older than t
   `marker N <Hz>` choose marker N. With no marker left on, only the menu's own DELETE keeps one chosen: `marker 1 on`,
   `menu 7 1 8`, `menu` (`ActiveMarker`), with the graph showing, as `menu` closes a menu the person has open.
 - While a keypad is open, the analyzer doesn't sweep and refuses `menu 1` ("keypad active").
+- While a touch holds a marker or the trigger line, the analyzer doesn't sweep, draws it again and again with no pause
+  (`drag_marker`), and runs no command of the sweep thread, which blocks its shell and so the `release` behind it for up
+  to 20 s. Never wait for that drawing's end before a `release`, and send no `capture` while a touch is down.
 - Where the trace is drawn is worked out as a sweep ends (`plot_into_index`). A scale, a reference level, a span or the
   waterfall's size set on the analyzer redraws the screen at once, so the first pictures after it have the new labels
   over the trace drawn for the old ones (`OldTraceWatch`, `Snapshot.traceIsOld`). AUTO's own reference level moves both.

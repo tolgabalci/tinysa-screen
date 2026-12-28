@@ -302,4 +302,13 @@ extension LiveConsoleTests {
     XCTAssertFalse(goes(0.65, ended: 0.3))
     XCTAssertTrue(goes(1.9, ended: 0.3))
   }
+
+  /// A marker held is drawn again and again until it's let go: the release never waits for that to end. For a drawing
+  /// a busy Mac reads late it waits longer, never for ever.
+  func testAReleaseNeverWaitsForEver() {
+    XCTAssertTrue(Session.releaseWaits(held: 0.5, behind: 0), "the drawing the touch came into")
+    XCTAssertFalse(Session.releaseWaits(held: 1.6, behind: 0), "a marker held")
+    XCTAssertTrue(Session.releaseWaits(held: 2.3, behind: 100_000), "a drawing read late")
+    XCTAssertFalse(Session.releaseWaits(held: 6, behind: 100_000))
+  }
 }

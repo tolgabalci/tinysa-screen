@@ -331,6 +331,18 @@ public final class Session {
   /// The shortest time from a release to the next touch: while a touch is down the analyzer looks for its release every
   /// 20 ms (`touch_wait_release`), and a touch typed right after a release would make two quick clicks one long press.
   public static let shortestGap: TimeInterval = 0.1
+  /// How long a sweep's drawing can take, read as it comes, and how long at most a release waits for one a busy Mac
+  /// reads late (0.9 to 2.3 s under load).
+  static let longestDrawing: TimeInterval = 1.5
+  static let longestHold: TimeInterval = 5
+  /// Whether a release waits for the drawing under way to end, its touch `held` this long and `behind` bytes of what
+  /// came not read yet. A marker or the trigger line picked up is drawn again and again for as long as the touch is
+  /// down (firmware `drag_marker`), each time a drawing of its own to `bursts`: waiting for its end, the release never
+  /// went, and a tinySA Ultra+ ZS406 stood still with the marker held (1.8.0 to 1.9.0). So with the Mac reading along,
+  /// it waits no longer than a sweep's drawing takes.
+  static func releaseWaits(held: TimeInterval, behind: Int) -> Bool {
+    held < (behind < staleBytes ? longestDrawing : longestHold)
+  }
   /// A drawing that has gone on past `Bursts.endlessDrawing` and past twice the screen's pixels in bytes: no sweep's,
   /// but sweeps too fast to tell apart, or a redraw without end. By time alone, a sweep's drawing that a busy Mac read
   /// slowly (0.9 to 2.3 s under load against 0.28 s) was taken for one up to 1.7.
@@ -1496,7 +1508,9 @@ public final class Session {
           burstBytes += Self.headerBytes + Self.promptBytes + Self.pixelBytes(event)
           // The first region of a drawing after the one wanted, the drawing still going on: what's due to go with it
           // sent now (a capture, a read: both together, the capture first), to run after this drawing.
-          let capture = captures.goes(with: bursts.started)
+          // Not while a touch is down: the analyzer runs it once the touch is over, and its shell takes the release only
+          // after that (up to 20 s of nothing, firmware `cmd_capture` with a marker held).
+          let capture = touchHeld == nil && captures.goes(with: bursts.started)
           let read = sendAtDrawing.map { bursts.started > $0.after } ?? false
           if capture || read, bursts.started > before, bursts.started != partialBurst, let port {
             // Behind it: what's seen waiting, or what the analyzer may have drawn of it while the reading thread was
@@ -1987,13 +2001,18 @@ public final class Session {
         // drawings, and a drawing it sends while the stream isn't read finishes only once the Mac's USB driver has
         // room for it. A release also waits while the drawing the touch came into is still coming (as read), so the
         // analyzer has looked before the release clears the touch, however long a busy Mac takes to read it (up to
-        // 1.7, 1.5 s at most, and a click cleared early did nothing), unless the drawing has no end.
+        // 1.7, 1.5 s at most, and a click cleared early did nothing), unless the drawing has no end, as one the touch
+        // itself has the analyzer draw (`releaseWaits`).
         var wait: TimeInterval = 0
         if parts[0] == "release", let touchedAt {
           let held = Date().timeIntervalSince(touchedAt)
           heldFor = held
           wait = Self.shortestTouch - held
-          if mode == .stream, wait <= 0, bursts.drawing, !drawingEndless() { return }
+          if mode == .stream, wait <= 0, bursts.drawing, !drawingEndless(),
+            Self.releaseWaits(held: held, behind: port?.waiting() ?? 0)
+          {
+            return
+          }
         }
         if parts[0] == "touch", touchHeld == nil, let releasedAt {
           wait = Self.shortestGap - Date().timeIntervalSince(releasedAt)
