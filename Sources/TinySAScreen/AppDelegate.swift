@@ -1586,7 +1586,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       markers.lettingGo(send)
       hold.lettingGo(send)
       // Last, as it's the least of them: only as the app quits, not to hold up a program that waits for the tinySA.
-      if quitting.isSet { activeMarker.lettingGo(send) }
+      guard quitting.isSet else { return }
+      if let off = markers.offOnItsWay {
+        activeMarker.lastOff()
+        if off.allSatisfy(send) { Preferences.markersHeldOn = nil }
+      }
+      activeMarker.lettingGo(send)
     }
     // The app works on Trace 2 and the markers only while it has the tinySA to itself: over USB, no feeder, no
     // program's session (a read or a write with a drawing would cost a program reading every sweep that sweep).
@@ -4014,6 +4019,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     markersRequest += 1
     let request = markersRequest
     setupKeeper.activeMarker.markerOn()
+    heldMarkers.offOnItsWay = nil
     leaveHeldTraceOff = false
     markersSeen.startOver()
     markersGone.startOver()
@@ -4194,8 +4200,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     markersSent = nil
     let commands = AnalyzerMarkers.off(holding: held)
     let session = session
+    let markers = heldMarkers
+    let quitting = quitNowChosen
+    markers.offOnItsWay = commands
     let send = {
       session.send(commands) { [weak self] result in
+        // Dropped by a quit right after it: sent as the tinySA is let go (`beforeLetGo`).
+        if case .failure(.unavailable) = result, quitting.isSet {} else { markers.offOnItsWay = nil }
         DispatchQueue.main.async { self?.markersOffSent(commands, held: held, leaveOff: leaveOff, request, result) }
       }
     }

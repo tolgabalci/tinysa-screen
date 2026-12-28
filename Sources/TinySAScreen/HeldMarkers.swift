@@ -402,6 +402,14 @@ final class HeldMarkers: @unchecked Sendable {
       ? "Marker \(numbers[0])" : "Markers \(numbers.dropLast().map(String.init).joined(separator: ", ")) and \(numbers.last!)"
   }
 
+  /// The app's "off" for the markers and their traces, from when it's asked until it's answered: a quit in between
+  /// would leave them on, and the next launch would ask about Trace 3.
+  var offOnItsWay: [String]? {
+    get { locked { turningOff } }
+    set { locked { turningOff = newValue } }
+  }
+  private var turningOff: [String]?
+
   /// As the session lets go of the tinySA (quitting, lending it): the markers the app has on follow the peaks
   /// themselves again. On the session's thread, with `send` (`Session.beforeLetGo`).
   func lettingGo(_ send: (String) -> Bool) {
