@@ -88,9 +88,12 @@ put a window on the screen and never open a USB port. A feature or a bug is chec
 - The scenarios, the corpus and slow tests moved out of the ordinary run (the side list's pictures at every text
   size, long replays, the freeze watch, the feeders' real waits) are an on-demand suite, which `swift test` skips
   (`onlyOnDemand`). `scripts/scenarios.sh` runs it by area, `--changed` (the areas the files changed since main touch)
-  or `--all`, and `--long` for longer random runs. A change runs `--changed`, and a release the areas its changes
-  touch. check.sh runs `--changed` too (`CHECK_SCENARIOS=all` for all of it), so a moved test still runs whenever its
-  files change. A new slow test goes there, in an area whose files would break it.
+  or `--all`, and `--long` for longer random runs. `--optimized` runs them on an optimized build: use it for `gif-room`,
+  `label-churn` and `labels`, which go through whole recordings. `replay-labels` judges labels in motion too, and in an optimized
+  build it draws moments a debug build skips, so it can fail there on one arrow in thousands of drawings. A change runs
+  `--changed`, and a release the areas its changes touch. check.sh runs `--changed` too (`CHECK_SCENARIOS=all` for all
+  of it), so a moved test still runs whenever its files change. A new slow test goes there, in an area whose files would
+  break it.
 - `swift test` stays lean: a test there earns its place by guarding an area that changes often, in milliseconds, with
   no window and no waits. A fixed bug's test that doesn't is a scenario, a line of the review's checklist, or nothing.
 - The corpus (`Tests/TinySAKitTests/Fixtures/corpus`, played by `CorpusTests`) is what a real tinySA showed and said,

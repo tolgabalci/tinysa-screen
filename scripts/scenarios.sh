@@ -8,6 +8,8 @@
 #   scripts/scenarios.sh peaks menu     those areas
 #   scripts/scenarios.sh --changed      the areas the files changed since main touch (committed or not)
 #   scripts/scenarios.sh --long …       longer random runs: 20 seeds of 200 steps, the menu pictured
+#   scripts/scenarios.sh --optimized …  with an optimized build of the tests (.build/optimized, some minutes to make):
+#                                       for the areas that go through whole recordings (gif-room in 12 minutes, not 12 hours)
 #   scripts/scenarios.sh --list         the areas and the files that select them
 #
 # TINYSA_SCREEN_BANDS=<folder>[:<folder>…] holds a real tinySA's recordings of span after span for the bands area
@@ -57,9 +59,12 @@ files_of() { echo "$1" | tr ';' '\n' | sed -n '2,$p' | grep -vE '^TinySA'; }
 wanted=()
 long=0
 changed=0
+build=()
 for arg in "$@"; do
   case "$arg" in
     --long) long=1 ;;
+    # With the debug build's own hooks, which the tests use.
+    --optimized) build=(-c release -Xswiftc -enable-testing -Xswiftc -DDEBUG --scratch-path .build/optimized) ;;
     --all) ;;
     --changed) changed=1 ;;
     --list)
@@ -68,7 +73,7 @@ for arg in "$@"; do
         files_of "$a" | sed 's/^/    /'
       done
       exit 0 ;;
-    -h | --help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "Unknown option $arg" >&2; exit 2 ;;
     *) wanted+=("$arg") ;;
   esac
@@ -101,7 +106,7 @@ if [ $long = 1 ]; then
   export SCENARIO_SEEDS=${SCENARIO_SEEDS:-$(seq -s, 1 20)} SCENARIO_STEPS=${SCENARIO_STEPS:-200} SCENARIO_PICTURES=1
 fi
 start=$SECONDS
-swift test --filter "$filter" 2>&1 | grep -E "error:|Executed .* tests?, with|XCTExpectFailure|Corpus entries|after [0-9]+ steps" | grep -v "Executed 0 tests"
+swift test "${build[@]+"${build[@]}"}" --filter "$filter" 2>&1 | grep -E "error:|Executed .* tests?, with|XCTExpectFailure|Corpus entries|after [0-9]+ steps" | grep -v "Executed 0 tests"
 status=${PIPESTATUS[0]}
 echo "$([ "$status" = 0 ] && echo "Passed" || echo "Failed") in $((SECONDS - start)) s"
 exit "$status"
