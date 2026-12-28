@@ -342,8 +342,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // A span set (the Band menu, Custom Span, a program's sweep): the new labels read every sweep until read.
     // Zero span (start and stop the same) has a time axis, no frequencies to read.
     // The RBW and sweep time are the new span's to read, too.
-    session.spanSet = { [weak hold = peakHold, weak keeper = setupKeeper] span in
+    session.spanSet = { [weak self, weak hold = peakHold, weak keeper = setupKeeper] span in
       hold?.readLabelsSoon(timeAxis: span.start == span.stop)
+      DispatchQueue.main.async { self?.spansForHold.set(span) }
       keeper?.spanSet()
     }
     peakHold.onChange = { [weak self] state, frame in
@@ -4959,12 +4960,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if Self.anotherSpan(spanForPins, span) { heldMarkers.release(why: "another span") }
     // The hold starts over with another span the set-up read (one set at the tinySA, under its menu too), not only
     // once the labels are read: under the menu they weren't, for 87 s, every label at the wrong MHz (bench, 2026-12-15).
-    if Self.anotherSpan(spanForPins, span), let span { peakHold.readLabelsSoon(timeAxis: span.start == span.stop) }
+    if let span, spansForHold.isNew(span, after: spanForPins) {
+      peakHold.readLabelsSoon(timeAxis: span.start == span.stop)
+    }
     if span != nil { spanForPins = span }
   }
 
   /// The span the set-up last knew, for `setupChanged`.
   private var spanForPins: SweepRange?
+
+  private var spansForHold = SpansForHold()
+
+  /// Which spans the set-up reads are new to the peak hold. One the app or a program set started the hold over as it
+  /// was set, and the set-up reads it only seconds later: starting over again then took the peaks seen in between off
+  /// the picture (7 s after a band was chosen, on a tinySA Ultra+ ZS406).
+  struct SpansForHold {
+    private var justSet: SweepRange?
+
+    mutating func set(_ span: SweepRange) { justSet = span }
+
+    /// Whether the hold starts over with the span `read`, the set-up having had `was`.
+    mutating func isNew(_ read: SweepRange, after was: SweepRange?) -> Bool {
+      guard anotherSpan(was, read) else { return false }
+      defer { justSet = nil }
+      return justSet.map { anotherSpan($0, read) } ?? true
+    }
+  }
 
   /// Whether `now` is another span than `was` (its start or stop): nil, not known, is neither.
   nonisolated static func anotherSpan(_ was: SweepRange?, _ now: SweepRange?) -> Bool {
