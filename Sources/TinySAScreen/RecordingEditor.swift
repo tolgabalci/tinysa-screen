@@ -517,7 +517,9 @@ struct RecordingEditor: View {
       Text("Plays in \(TimeText.duration(model.choices.playingTime(of: model.trim.duration)))")
         .font(.callout)
         .foregroundStyle(.secondary)
-      Toggle("Show speed (\(Int(max(model.speed, 2)))×)", isOn: $model.choices.showsSpeed)
+      // At 1× the GIF shows none.
+      Toggle(
+        model.speed > 1 ? "Show speed (\(Int(model.speed))×)" : "Show speed", isOn: $model.choices.showsSpeed)
         .help(
           "Shows the speed on the GIF when it plays faster than real time. It appears left of the date, or in the "
             + "screen's top right corner when no labels are under the screen.")

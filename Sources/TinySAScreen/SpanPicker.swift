@@ -641,17 +641,14 @@ struct SpanPicker: View {
         frequencyField($centreText, .centre)
         Text("Width")
         frequencyField($widthText, .width)
-        if let fieldProblem {
-          Text(fieldProblem)
-            .foregroundStyle(Color(nsColor: .systemRed))
-            .font(.callout)
-        }
       }
+      // What's wrong with a box's text in the hint's place, so nothing moves as it comes and goes.
       Text(
-        "Drag a box left or right to change it (⇧ faster, ⌥ finer), or click it to type. A number alone is GHz under "
+        fieldProblem
+          ?? "Drag a box left or right to change it (⇧ faster, ⌥ finer), or click it to type. A number alone is GHz under "
           + "10 (2.4) and MHz from 10 (915). Add kHz for kilohertz (100 kHz).")
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(fieldProblem == nil ? Color.secondary : Color(nsColor: .systemRed))
         .fixedSize(horizontal: false, vertical: true)
     }
   }
@@ -698,7 +695,7 @@ struct SpanPicker: View {
         }
       }
     )
-    .frame(width: 120, height: 22)
+    .frame(width: 142, height: 22)  // "3452.561728 MHz" whole; four of them and their names fit the narrowest window
   }
 
   private var buttons: some View {

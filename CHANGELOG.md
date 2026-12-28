@@ -37,6 +37,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - With VoiceOver, the sliders in Settings and the editor say their name and value and move a step at a time. In the
   app's own look their value didn't change.
 - With VoiceOver, a number in Settings that's dimmed no longer changes, such as Pause at the end with Loop off.
+- Custom Span's boxes show a value such as 3452.561728 MHz whole. A message about a box's text shows under the boxes.
+- At 1× the recording editor says "Show speed" without a speed, as the GIF shows none. It said 2×.
 - Custom Span's boxes show the span after a fast drag. They could stay on a value from the middle of it, 13 MHz for a span of
   10 MHz.
 - The recording editor's picture and controls stay where they are while the estimated GIF size is worked out. They moved by
