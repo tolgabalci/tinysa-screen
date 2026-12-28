@@ -50,6 +50,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - Custom Span no longer gets too narrow for its row of band uses. The last, Weather and science, was cut off.
 - A marker or the trigger line dragged on the picture no longer stops the tinySA. The app waited for the end of a drawing
   that goes on for as long as the marker is held, so the tinySA stood still until the app was quit.
+- With tinySA Markers, a quick drag the tinySA doesn't follow no longer keeps another marker in place until Clear Peaks.
 - Quitting right after another choice than tinySA Markers in the Peaks menu puts the tinySA's traces back. Trace 3 stayed
   on, and the next launch asked to set up the tinySA.
 - The tinySA's MARKER › MODIFY MARKERS menu opens after the app turned the tinySA's markers off. A tinySA Ultra+ (ZS406,

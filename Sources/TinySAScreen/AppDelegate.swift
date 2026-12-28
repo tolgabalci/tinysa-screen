@@ -2543,7 +2543,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       guard case .success(let run) = session.console(["marker"], timeout: 5, reads: true), run.stopped == nil,
         let reply = run.sent.first?.reply, let listed = DragPickup.Listed.from(reply)
       else { return }
-      let n = DragPickup(screen: screen, listed: listed, points: points)?.nearestListed(x: x)
+      let n = DragPickup(screen: screen, listed: listed, points: points)?.dragged(to: x)
       DispatchQueue.main.async {
         self?.markersListed(reply, asked: asked)
         if let n { self?.markerDragged(n) }

@@ -146,10 +146,12 @@ public struct DragPickup: Equatable, Sendable {
     return best?.number
   }
 
-  /// The listed marker nearest the column `x`: the one a drag ended at (the firmware moves the marker it picked up to
-  /// the point under the touch).
-  public func nearestListed(x: Int) -> Int? {
-    markers.filter { $0.number != nil }.min { abs($0.x - x) < abs($1.x - x) }?.number
+  /// The listed marker a drag ended at, let go at the column `x`: the firmware moves the marker it picked up to the
+  /// point under the touch, so one further away than it picks up from wasn't dragged. None is there when the tinySA
+  /// didn't follow a quick drag, and the nearest marker, wherever it was, was then kept as the person's own.
+  public func dragged(to x: Int) -> Int? {
+    let near = markers.filter { $0.number != nil && abs($0.x - x) < Self.markerDistance }
+    return near.min { abs($0.x - x) < abs($1.x - x) }?.number
   }
 
   /// A trace's colour (bright and strong: yellow, green, magenta, red), or white where traces cross; not the trigger

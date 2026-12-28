@@ -106,7 +106,8 @@ final class DragPickupTests: XCTestCase {
     XCTAssertNil(bare.pickup(x: marker.x, y: row), "not seen in the picture")
     XCTAssertEqual(listed.pickup(x: marker.x, y: row), .marker)
     XCTAssertEqual(listed.pickedUp(x: marker.x + 3, y: row), 3, "the one the firmware picks")
-    XCTAssertEqual(listed.nearestListed(x: marker.x + 8), 3)
+    XCTAssertEqual(listed.dragged(to: marker.x + 8), 3)
+    XCTAssertNil(listed.dragged(to: marker.x + 60), "the tinySA didn't follow the drag: no marker nobody touched")
   }
 
   func testTheMarkersListIsReadAsTheTinySAWritesIt() {
