@@ -856,7 +856,7 @@ struct RecordingEditor: View {
       // In the sandbox a folder typed is the app's to use only once it's been picked in the panel.
       return SaveFolder.scoped
         ? ("Can't save here yet. Click Choose… and select the folder.", true)
-        : ("Can't save here. Choose another folder.", true)
+        : ("This folder is read-only. Choose another.", true)
     case .empty: return ("Type a folder, or choose one.", true)
     }
   }
