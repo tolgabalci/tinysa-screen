@@ -97,6 +97,8 @@ final class PeakOverlay {
   private let tagMemory = LabelMemory()
   /// Which labels are new, for their wash (`noteLabels`).
   private var newLabels = NewLabels()
+  /// When the hold noted last began (`PeakHold.State.since`): labels fading as another begins go with theirs.
+  private var holdBegan: Date?
   /// When the wash of each label washing now began, by its peak's number on this picture, in Core Animation's time,
   /// and the wash (shorter in a replay that plays faster). `newLabels` follows each wash on its own label.
   private var washStarts: [Int: (start: CFTimeInterval, wash: LabelWash)] = [:]
@@ -135,6 +137,7 @@ final class PeakOverlay {
       shapes = [:]
       ids = [:]
       ghosts = [:]
+      holdBegan = nil
       return LabelChanges()
     }
     // With Labels, a signal's tips are one label, and one for its sounds (`PeakHold.forLabels`).
@@ -147,6 +150,8 @@ final class PeakOverlay {
     // A label leaving stays where it was and fades out whole: at once (`fade`), or with its leave sound (`startFade`).
     // One back is itself again, and one gone with its hold (another span, Clear Peaks) goes at once.
     let shownIDs = Set(picture.ids.values)
+    if let began = holdBegan, began != state.since { ghosts = [:] }
+    holdBegan = state.since
     ghosts = ghosts.filter { !shownIDs.contains($0.key) && !$0.value.over(at: now) }
     gaveWay.formIntersection(ghosts.keys)
     if continuing {

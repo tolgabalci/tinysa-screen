@@ -144,6 +144,13 @@ final class LabelWashWindowTests: XCTestCase {
         XCTAssertTrue(overlay.leaving.isEmpty)
         overlay.show(both, in: parent.bounds, scale: 2, contentsScale: 2)
         XCTAssertEqual(overlay.keptPeaks, 0, "none kept")
+        // Fading as another hold begins (another span): gone with its own.
+        overlay.noteLabels(one, speed: speed, at: start + 2, leavesWait: waits)
+        XCTAssertEqual(overlay.leaving.count, 1)
+        var other = state([])
+        other.since = start + 3
+        overlay.noteLabels(other, speed: speed, at: start + 3, leavesWait: waits)
+        XCTAssertTrue(overlay.leaving.isEmpty, "\(readouts): not over another span's graph")
         overlay.layer.removeFromSuperlayer()
       }
     }

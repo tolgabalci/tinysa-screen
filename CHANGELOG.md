@@ -23,6 +23,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   5 dB. Back at 10 dB the held line stayed flat at −40 dBm for the whole Peak hold time.
 - Another center or span typed on the tinySA itself is no longer taken for SHIFT FREQ. `status`, `sweep` and AI apps were told that
   the frequencies were shifted until a span was set from the app.
+- In a GIF, the peaks, labels and line of the span before go as the span changes, or as the peaks are cleared. They faded out over
+  the new span's graph, for half a minute of it at 20×.
 - The peaks' Box stays off the peaks while the graph has room for it elsewhere. A few peaks could have it in the middle of the
   graph, over the tallest.
 - The time under a GIF turns pink only where pictures stopped coming. With a sweep of about a second it flickered pink in a fast GIF

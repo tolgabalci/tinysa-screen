@@ -426,6 +426,9 @@ public enum GIF {
     var drawnByID: [Int: PeakPicture.Drawn] = [:]
     var ids: [Int: Int] = [:]
     var leavingSince: [Int: (drawn: PeakPicture.Drawn, at: TimeInterval, gone: NewLabels.Gone)] = [:]
+    // When the hold drawn last began: labels gone with their hold (another span, Clear Peaks) go at once, as in the
+    // window. They faded over the new span's graph, for half a minute of it at 20× (up to 1.9.0).
+    var holdBegan: Date?
     // The frame's state over the graph (a keypad, a menu): how far across the hold is drawn over it.
     var covered = (frame: -1, across: canvasWidth)
     var drawnPeaks: (drawing: Int, across: Int, pixels: [UInt32]?) = (0, canvasWidth, nil)
@@ -469,7 +472,7 @@ public enum GIF {
             let labelled = state.map { peakPicture.look.readouts == .labels ? PeakHold.forLabels($0) : $0 }
             let picture = newLabels.next(
               labelled?.peaks ?? [], nearby: state.map { PeakLog.nearby($0.graph) } ?? 0, continuing: k > 0,
-              now: event.caption.clock, clock: event.time, lasting: wash?.total ?? 0)
+              now: event.caption.clock, clock: event.time, lasting: wash?.total ?? 0, since: state?.since)
             washStarts = picture.washes
             for label in picture.leftLabels {
               if let drawn = drawnByID[label.id] { leavingSince[label.id] = (drawn, event.time, label) }
@@ -478,8 +481,10 @@ public enum GIF {
             // One whose signal shows again, at its row's time or its place, goes at once, as in the window: a fading
             // copy beside the label shown again was one signal drawn twice (1.8.0 build 914).
             let nearby = state.map { PeakLog.nearby($0.graph) } ?? 0
+            let sameHold = state != nil && (holdBegan == nil || holdBegan == state?.since)
+            holdBegan = state?.since ?? holdBegan
             leavingSince =
-              k > 0
+              k > 0 && sameHold
               ? leavingSince.filter { !shown.contains($0.key) && !newLabels.showsAgain($0.value.gone, nearby: nearby) }
               : [:]
             ids = picture.ids

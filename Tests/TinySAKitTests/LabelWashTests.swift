@@ -322,6 +322,53 @@ final class LabelWashTests: XCTestCase {
     }
   }
 
+  /// In a GIF a label fades as it leaves, but one gone with its hold (another span, Clear Peaks) goes at once with its
+  /// piece of the line, as in the window: it was drawn over the new span's graph for half a minute at 20×.
+  func testInAGIFALabelGoneWithItsHoldGoesAtOnce() throws {
+    let screen = try Fixture.screen("screen-915.png")
+    let graph = try XCTUnwrap(Graph.find(on: screen))
+    let scale = GraphScale(level0: 10, perRow: -10.0 / 29, start: 902_000_000, stop: 928_000_000)
+    func state(_ peaks: [PeakHold.Peak], since: Double) -> PeakHold.State {
+      var peaks = peaks
+      for k in peaks.indices {
+        peaks[k].frequency = scale.frequency(column: peaks[k].column, of: graph)
+        peaks[k].level = scale.level(atRow: Double(peaks[k].row))
+      }
+      return PeakHold.State(
+        graph: graph, rows: Array(repeating: nil, count: graph.right - graph.left), scale: scale, peaks: peaks,
+        since: t0 + since, window: nil)
+    }
+    var first = peak(1, column: 150, time: 0)
+    first.row = 200
+    let frames = stride(from: 0.0, through: 4, by: 0.5).map { RecordedFrame(screen, at: t0 + $0) }
+    /// The GIF's picture a second after 2 s.
+    func shown(_ moments: [PeakMoment]) throws -> [UInt32] {
+      let clip = try XCTUnwrap(Clip(frames: frames, from: t0, to: t0 + 4, arrivals: frames.map(\.time), peaks: moments))
+      let options = GIFOptions(
+        scale: 1, showsDate: false, showsTime: false, speed: 1, framesPerSecond: 5,
+        peaks: PeakLook(readouts: .labels, wash: wash))
+      let gif = try DecodedGIF(try XCTUnwrap(GIF.make(clip, options: options)).data)
+      var time = 0.0
+      for image in gif.images {
+        time += Double(max(image.delay, 1)) / 100
+        if time > 3 { return image.canvas }
+      }
+      return []
+    }
+    let began = PeakMoment(time: t0, state: state([first], since: 0))
+    let none = try shown([PeakMoment(time: t0, state: state([], since: 0))])
+    XCTAssertFalse(none.isEmpty)
+    XCTAssertNotEqual(
+      try shown([began, PeakMoment(time: t0 + 2, state: state([], since: 0))]), none, "leaving: it fades")
+    XCTAssertEqual(
+      try shown([began, PeakMoment(time: t0 + 2, state: state([], since: 2))]), none, "gone with its hold")
+    XCTAssertEqual(
+      try shown([
+        began, PeakMoment(time: t0 + 1.5, state: state([], since: 0)), PeakMoment(time: t0 + 2, state: nil),
+        PeakMoment(time: t0 + 2.2, state: state([], since: 2.2)),
+      ]), none, "fading already as the hold went")
+  }
+
   /// Held at its fullest, then eased out: half way through its fade, half of it; none after. A GIF draws it in
   /// eighths.
   func testTheWashsStrengthByItsAge() {
