@@ -248,9 +248,12 @@ struct CorpusRun {
     hold.window = window
     var log = PeakLog()
     hold.onChange = { state, _ in _ = log.update(with: state) }
+    var oldTraces = OldTraceWatch()
     for frame in frames {
       let screen = ScreenState.of(frame.snapshot)
-      hold.add(frame.snapshot, at: frame.time, labels: screen == .graph ? frame.labels : nil)
+      var snapshot = frame.snapshot
+      snapshot.traceIsOld = oldTraces.isOld(snapshot, at: frame.time)  // as the session marks it
+      hold.add(snapshot, at: frame.time, labels: screen == .graph ? frame.labels : nil)
       seen.append(Seen(time: frame.time, screen: screen, state: hold.state))
     }
     hold.onChange = nil

@@ -469,7 +469,7 @@ final class HeldMarkers: @unchecked Sendable {
         }
       }
     }
-    guard !screen.levelsMayBeStale, let graph = graphFound, let scale = known else {
+    guard !screen.levelsMayBeStale, !screen.traceIsOld, let graph = graphFound, let scale = known else {
       locked {
         graphShown = false
         model.comeBack(at: time)

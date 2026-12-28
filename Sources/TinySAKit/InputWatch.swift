@@ -218,7 +218,7 @@ public final class InputWatch: @unchecked Sendable {
   /// A frame: the panel read again when its pixels changed, and the sweep it shows handed on. Frames with something
   /// over the graph, or labels not read yet, are passed over.
   public func seen(_ screen: Snapshot, at time: Date) {
-    guard !screen.levelsMayBeStale, ScreenState.of(screen) == .graph, let graph = Graph.find(on: screen),
+    guard !screen.levelsMayBeStale, !screen.traceIsOld, ScreenState.of(screen) == .graph, let graph = Graph.find(on: screen),
       graph.gridRows.count > 1
     else { return }
     readPanelIfChanged(screen)
@@ -235,8 +235,10 @@ public final class InputWatch: @unchecked Sendable {
     }
     let live = rows.compactMap { $0 }.sorted()
     let middle = live.isEmpty ? nil : live[live.count / 2]
+    // A trace under the graph is drawn on its last row, the one above the grid's bottom line.
     let sweep = Sweep(
-      time: time, tops: tops, floor: middle.map { scale.level(atRow: Double($0)) }, floorClipped: middle.map { $0 >= graph.bottom } ?? false,
+      time: time, tops: tops, floor: middle.map { scale.level(atRow: Double($0)) },
+      floorClipped: middle.map { $0 >= graph.bottom - 1 } ?? false,
       start: scale.start, stop: scale.stop, perColumn: Double(scale.stop - scale.start) / GraphScale.columns(graph),
       setting: setting)
     var seenSweep = sweep

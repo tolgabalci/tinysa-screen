@@ -19,6 +19,10 @@ public struct Snapshot: Equatable, Sendable {
   /// landed (`Session`). New labels may stand over the trace drawn at the old levels, so what reads levels from the
   /// picture passes it over (`PeakHold`, tinySA Markers' held trace). Shown and recorded as any other.
   public var levelsMayBeStale = false
+  /// Its labels are new, set on the tinySA itself, and its trace is still the one drawn for the labels before, until
+  /// the next sweep ends (`OldTraceWatch`). What reads levels takes none from it. What reads the labels alone may, as
+  /// they're right. Shown and recorded as any other, and left out of `==` as `floorMaySettle` is.
+  public var traceIsOld = false
   /// Taken as the app connected, or just after the attenuation was set (`Session`): the noise floor may stand higher
   /// than it soon will, as AUTO attenuation starts at 30 dB and comes down after a sweep. Once it comes down, what was
   /// held at it goes (`PeakHold`). Left out of `==`, as two pictures of the same pixels are the same sweep's.

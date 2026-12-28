@@ -844,8 +844,9 @@ public final class ReferenceHold: @unchecked Sendable {
     // another (or none known) would be wrong.
     guard let unit = unit(), unit.isDecibels else { return }
     lock.locked { rules.unitName = unit.name }
-    // The copy of the screen may still be stale (`Snapshot.levelsMayBeStale`): its labels over a trace at other levels.
-    guard !screen.levelsMayBeStale, ScreenState.of(screen) == .graph, let graph = Graph.find(on: screen),
+    // The copy of the screen may still be stale (`Snapshot.levelsMayBeStale`), or its trace old (`traceIsOld`): its
+    // labels over a trace at other levels.
+    guard !screen.levelsMayBeStale, !screen.traceIsOld, ScreenState.of(screen) == .graph, let graph = Graph.find(on: screen),
       graph.gridRows.count > 1,
       let manual = AnalyzerSetup.manualReference(on: screen),
       let scale = scale(for: graph.labelPrint(on: screen), graph: graph, screen: screen)

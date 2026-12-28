@@ -1916,11 +1916,23 @@ public final class Session {
     static let syncFramesForTests = ProcessInfo.processInfo.environment["TINYSA_SCREEN_SYNC_FRAMES"] == "1"
   #endif
 
+  /// The frame, marked if its labels are new over the trace drawn for those before (`Snapshot.traceIsOld`). Frame by
+  /// frame in order, on the frames queue.
+  private func marked(_ snapshot: Snapshot, at time: Date) -> Snapshot {
+    guard oldTraces.isOld(snapshot, at: time) else { return snapshot }
+    Self.log.info("a frame's labels are new and its trace the one before: no levels read from it")
+    var snapshot = snapshot
+    snapshot.traceIsOld = true
+    return snapshot
+  }
+  private var oldTraces = OldTraceWatch()
+
   /// A frame: to the recorder, and whoever else wants frames, on the frames queue.
   private func took(_ snapshot: Snapshot, at time: Date) {
     #if DEBUG
       if Self.syncFramesForTests {
         lock.locked { pictureCameAt = time }
+        let snapshot = marked(snapshot, at: time)
         recorder.add(snapshot, at: time)
         for handler in lock.locked({ frameHandlers.map(\.handler) }) { handler(snapshot, time) }
         return
@@ -1949,6 +1961,7 @@ public final class Session {
     }
     let handlers = lock.locked { frameHandlers.map(\.handler) }
     frames.async { [recorder] in
+      let snapshot = self.marked(snapshot, at: time)
       recorder.add(snapshot, at: time)
       for handler in handlers { handler(snapshot, time) }
       self.lock.locked {

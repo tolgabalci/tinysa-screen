@@ -82,6 +82,17 @@ final class CorpusTests: XCTestCase {
         }
       }
     }
+    if let most = expect["heldFloorAtMost"] as? Double {
+      for s in run.seen {
+        guard let state = s.state, let scale = state.scale else { continue }
+        // The held line's middle, unless it's on the graph's last row, where the level isn't known.
+        let held = state.rows.compactMap { $0 }.sorted()
+        guard !held.isEmpty, held[held.count / 2] < state.graph.bottom - 1 else { continue }
+        let floor = scale.level(atRow: Double(held[held.count / 2]))
+        XCTAssertLessThanOrEqual(
+          floor, most, "\(name): the noise held too high at \(s.time.timeIntervalSince(CorpusEntry.start)) s")
+      }
+    }
     if let least = expect["minPeaksAtEnd"] as? Int {
       XCTAssertGreaterThanOrEqual(run.seen.last?.state?.peaks.count ?? 0, least, "\(name): peaks held at the end")
     }

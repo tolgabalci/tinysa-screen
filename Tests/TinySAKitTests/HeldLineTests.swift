@@ -261,21 +261,24 @@ final class HeldLineTests: XCTestCase {
   func testALevelDrawnOnTheGraphsBottomLineIsLetGoAsTheLevelsMove() throws {
     let raised = GraphScale(level0: 30, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000)
     let usual = GraphScale(level0: 10, perRow: -10.0 / 24, start: 902_000_000, stop: 928_000_000)
-    let hold = PeakHold(readsLabels: false)
-    // The floor (−75 dBm) under the raised graph: drawn on its bottom line, with a −20 dBm peak (row 120 there).
-    hold.add(screen(row: 240, peak: 120), at: start, labels: raised)
-    hold.know(raised, for: screen(row: 240, peak: 120))
-    let clipped = try XCTUnwrap(hold.state)
-    XCTAssertEqual(clipped.rows[100], 240, "held on the bottom line")
-    XCTAssertEqual(clipped.rows[200 - 30], 120)
-    // The reference level back at +10 dBm: the floor at row 204 (−75 dBm), the peak at row 72.
-    let back = screen(row: 204, peak: 72)
-    hold.know(usual, for: back)
-    hold.add(back, at: start.addingTimeInterval(1), labels: usual)
-    let moved = try XCTUnwrap(hold.state)
-    XCTAssertEqual(moved.scale, usual)
-    XCTAssertEqual(moved.rows[200 - 30], 72, "the peak's level moved with the levels")
-    XCTAssertEqual(moved.rows[100], 204, "the floor is the one seen now, not the bottom line's −70 dBm (row 192)")
-    XCTAssertFalse(moved.rows.contains(192), "no flat line left at the old bottom's level")
+    // The floor (−75 dBm) under the raised graph: drawn on its bottom line, or on the row above it, where a ZS406 on
+    // v1.4-345 draws it, with a −20 dBm peak (row 120 there).
+    for row in [240, 239] {
+      let hold = PeakHold(readsLabels: false)
+      hold.add(screen(row: row, peak: 120), at: start, labels: raised)
+      hold.know(raised, for: screen(row: row, peak: 120))
+      let clipped = try XCTUnwrap(hold.state)
+      XCTAssertEqual(clipped.rows[100], row, "held where it's drawn")
+      XCTAssertEqual(clipped.rows[200 - 30], 120)
+      // The reference level back at +10 dBm: the floor at row 204 (−75 dBm), the peak at row 72.
+      let back = screen(row: 204, peak: 72)
+      hold.know(usual, for: back)
+      hold.add(back, at: start.addingTimeInterval(1), labels: usual)
+      let moved = try XCTUnwrap(hold.state)
+      XCTAssertEqual(moved.scale, usual)
+      XCTAssertEqual(moved.rows[200 - 30], 72, "the peak's level moved with the levels")
+      XCTAssertEqual(moved.rows[100], 204, "the floor is the one seen now, not the bottom line's −70 dBm (row 192)")
+      XCTAssertFalse(moved.rows.contains { $0.map { (190...193).contains($0) } ?? false }, "no flat line left there")
+    }
   }
 }

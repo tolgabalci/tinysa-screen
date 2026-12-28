@@ -1,0 +1,25 @@
+{
+  "about": "SCALE/DIV from 10 to 5 dB and back on the tinySA's own keypad: its first pictures after each show the new labels over the trace drawn for the ones before, and at 5 dB the noise is drawn on the graph's last row. The noise isn't held above where it is.",
+  "analyzer": "tinySA Ultra+ ZS406",
+  "firmware": "v1.4-345",
+  "source": {
+    "kind": "screens",
+    "frames": [
+      {"file": "1-graph.png", "t": 0, "labels": "ten"},
+      {"file": "2-menu.png", "t": 9.4, "labels": "ten"},
+      {"file": "3-keypad.png", "t": 12.1},
+      {"file": "4-five-old.png", "t": 13.0, "labels": "five"},
+      {"file": "5-five-old-2.png", "t": 13.1, "labels": "five"},
+      {"file": "6-five.png", "t": 14.4, "labels": "five"},
+      {"file": "7-keypad-2.png", "t": 28.4},
+      {"file": "8-ten-old.png", "t": 29.4, "labels": "ten"},
+      {"file": "9-ten-old-2.png", "t": 29.6, "labels": "ten"},
+      {"file": "10-ten.png", "t": 30.5, "labels": "ten"}
+    ]
+  },
+  "labels": {
+    "ten": {"level0": 10, "perRow": -0.4166666667, "start": 902000000, "stop": 928000000},
+    "five": {"level0": 10, "perRow": -0.2083333333, "start": 902000000, "stop": 928000000}
+  },
+  "expect": {"heldFloorAtMost": -70, "minPeaksAtEnd": 1}
+}

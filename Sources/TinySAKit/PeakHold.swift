@@ -895,8 +895,10 @@ public final class PeakHold: @unchecked Sendable {
     var bucket = bucket
     for i in bucket.rows.indices {
       guard let row = bucket.rows[i] else { continue }
-      // On the bottom line of the graph it was held on (the waterfall's size may have moved the bottom since).
-      if row >= before.bottom {
+      // On the bottom line of the graph it was held on (the waterfall's size may have moved the bottom since). A trace
+      // under the graph is drawn on its last row, the one above the grid's bottom line: at 5 dB a division a ZS406's
+      // noise stood at row 239 of 240, and back at 10 dB it was held as a flat line at −40 dBm (up to 1.9.0).
+      if row >= before.bottom - 1 {
         bucket.rows[i] = nil
         bucket.times[i] = nil
       } else {
@@ -1141,6 +1143,10 @@ public final class PeakHold: @unchecked Sendable {
       let menu = Self.menuLeft(screen)
       for i in rows.indices where graph.left + i >= menu { rows[i] = nil }
     }
+    // New labels over the trace drawn for the ones before (`Snapshot.traceIsOld`): the labels are taken in, and what's
+    // held moves to them, but there's no level in it and no sweep.
+    let newSweep = !screen.traceIsOld
+    if !newSweep { rows = rows.map { _ in nil } }
     // The labels' fingerprint. Under the tinySA's menu the levels at the right edge, which it goes by, are covered,
     // so every menu looked like other labels: what was held went apart, labels came with their times alone and the
     // list took nothing until the menu closed. What the menu leaves in sight (`sidePrint`) says whether the span
@@ -1227,8 +1233,10 @@ public final class PeakHold: @unchecked Sendable {
         numbered.removeAll()  // what's shown now may be another span: its peaks aren't the ones before
       }
       if heldSince == nil { heldSince = time }
-      lastSweep = time
-      latestRows = rows
+      if newSweep {
+        lastSweep = time
+        latestRows = rows
+      }
       let second = Int(time.timeIntervalSinceReferenceDate.rounded(.down))
       let live = rows.compactMap { $0 }.sorted()
       let liveFloor = live.isEmpty ? nil : live[live.count / 2]
@@ -1279,7 +1287,7 @@ public final class PeakHold: @unchecked Sendable {
       state.quietSpot = Self.quietSpot(
         screen, graph: graph, size: Self.readoutSize(peaks: state.peaks.count),
         tops: state.peaks.map { ($0.column, $0.row) }, staying: current?.graph == graph ? current?.quietSpot : nil)
-      state.sweep = time
+      state.sweep = newSweep ? time : lastSweep
       state.liveTops = Self.liveTops(rows, graph: graph, scale: scale, rule: labelRule)
       state.liveRows = rows
       if let scale, scale.stop > scale.start {

@@ -198,6 +198,10 @@ version string (after `-g`). The repository's default branch is far older than t
 - Never send `resume`, which starts the max holds, min holds and averages over. To restart a paused analyzer, send
   `status`, then `menu 1` (PAUSE is a toggle) only if it says Paused.
 - While a keypad is open, the analyzer doesn't sweep and refuses `menu 1` ("keypad active").
+- Where the trace is drawn is worked out as a sweep ends (`plot_into_index`). A scale, a reference level, a span or the
+  waterfall's size set on the analyzer redraws the screen at once, so the first pictures after it have the new labels
+  over the trace drawn for the old ones (`OldTraceWatch`, `Snapshot.traceIsOld`). AUTO's own reference level moves both.
+- A trace under the graph is drawn on the graph's last row, one above the grid's bottom line: a level there isn't known.
 - On a number keypad every touch above the value line lands on a key, four columns of 120 pixels and four rows of 72,
   and acts as it's let go. The line and blank keys do nothing. A unit key, ×1 or ENT sets the value and closes the
   keypad, and so does the erase key with nothing typed, which cancels it.

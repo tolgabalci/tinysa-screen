@@ -8,6 +8,8 @@ public struct RecordedFrame: Sendable {
   public let height: Int
   /// The snapshot's `levelsMayBeStale`: replays pass it over for levels as the window did.
   public let levelsMayBeStale: Bool
+  /// The snapshot's `traceIsOld`: replays take no levels from it, as the window took none.
+  public let traceIsOld: Bool
   /// The snapshot's `floorMaySettle`: a replay lets go of a raised floor as the window did.
   public let floorMaySettle: Bool
   private let storage: Storage
@@ -22,6 +24,7 @@ public struct RecordedFrame: Sendable {
     width = snapshot.width
     height = snapshot.height
     levelsMayBeStale = snapshot.levelsMayBeStale
+    traceIsOld = snapshot.traceIsOld
     floorMaySettle = snapshot.floorMaySettle
     storage = .memory(Self.pack(snapshot.pixels))
   }
@@ -110,6 +113,7 @@ public struct RecordedFrame: Sendable {
     width = frame.width
     height = frame.height
     levelsMayBeStale = frame.levelsMayBeStale
+    traceIsOld = frame.traceIsOld
     floorMaySettle = frame.floorMaySettle
     self.storage = storage
   }
@@ -126,6 +130,7 @@ public struct RecordedFrame: Sendable {
     if bytes.count != count * 4, let pixels = Self.unpackPalette(bytes, count: count) {
       var snapshot = Snapshot(width: width, height: height, pixels: pixels)
       snapshot.levelsMayBeStale = levelsMayBeStale
+      snapshot.traceIsOld = traceIsOld
       snapshot.floorMaySettle = floorMaySettle
       return snapshot
     }
@@ -142,6 +147,7 @@ public struct RecordedFrame: Sendable {
     let pixels = bytes.withUnsafeBytes { Array($0.bindMemory(to: UInt32.self)) }
     var snapshot = Snapshot(width: width, height: height, pixels: pixels)
     snapshot.levelsMayBeStale = levelsMayBeStale
+    snapshot.traceIsOld = traceIsOld
     snapshot.floorMaySettle = floorMaySettle
     return snapshot
   }
