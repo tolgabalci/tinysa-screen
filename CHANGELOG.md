@@ -21,6 +21,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - Another SCALE/DIV, reference level or span set on the tinySA itself leaves no false peaks and no false line. The tinySA shows its
   new labels over the old trace until its next sweep ends, and noise at −75 dBm was held at −37 after a change from 10 to
   5 dB. Back at 10 dB the held line stayed flat at −40 dBm for the whole Peak hold time.
+- Another center or span typed on the tinySA itself is no longer taken for SHIFT FREQ. `status`, `sweep` and AI apps were told that
+  the frequencies were shifted until a span was set from the app.
 - The peaks' Box stays off the peaks while the graph has room for it elsewhere. A few peaks could have it in the middle of the
   graph, over the tallest.
 - The time under a GIF turns pink only where pictures stopped coming. With a sweep of about a second it flickered pink in a fast GIF

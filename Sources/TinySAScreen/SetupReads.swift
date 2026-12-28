@@ -19,6 +19,9 @@ struct SetupReads: Equatable {
   /// The menu was left for a screen that isn't known (CONFIG › VERSION: the analyzer waits there for a touch and
   /// answers no read): it's closed once the graph is back.
   private var menuLeftForOther = false
+  /// A number keypad was left for a screen that isn't known: a ZS406 on v1.4-345 clears its screen before it draws the
+  /// graph again, and a picture of that came between them (up to 1.9.0 the span typed was then never read).
+  private var keypadLeftForOther = false
   private var foundPutOff = false
   private var readPutOff = false
 
@@ -41,7 +44,9 @@ struct SetupReads: Equatable {
     menuLeftForOther = cover == .other && (self.cover == .menu || menuLeftForOther)
     // A number keypad closed, onto its menu as FREQUENCY's do: its value may have moved the span, which the labels
     // under the menu don't show (bench, 2026-12-15: STOP typed under FREQUENCY, labels at the wrong MHz for 87 s).
-    let keypadClosed = self.cover == .numberKeypad && (cover == .menu || cover == .graph)
+    let keypadLeft = self.cover == .numberKeypad || (self.cover == .other && keypadLeftForOther)
+    let keypadClosed = keypadLeft && (cover == .menu || cover == .graph)
+    keypadLeftForOther = keypadLeft && cover == .other
     self.cover = cover
     if keypadClosed, cover == .menu, !foundPutOff {
       readPutOff = false  // this read is the one put off

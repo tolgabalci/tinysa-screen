@@ -259,6 +259,39 @@ final class AnalyzerSetupTests: XCTestCase {
     XCTAssertNil(AnalyzerSetup.state(from: traces + Array(extras.prefix(3)))?.attenuation, "not asked: not known")
   }
 
+  /// Another center set on the tinySA itself, its labels read before the span swept: no shift is told from the span
+  /// read before (−481 MHz was, up to 1.9.0), the set-up is worth reading again, and that read tells.
+  func testAShiftIsToldOnlyFromASpanReadAfterTheLabels() {
+    let before = SweepRange(start: 902_000_000, stop: 928_000_000)
+    let after = SweepRange(start: 420_920_000, stop: 446_920_000)
+    let keeper = SetupKeeper(session: Session())
+    var state = AnalyzerSetup.State()
+    state.traces = AnalyzerTraces.State([AnalyzerTraces.Trace(on: true, mode: .live)])
+    state.span = before
+    keeper.know(state, stale: false)
+    var asked = 0
+    keeper.onMayHaveChanged = { asked += 1 }
+    keeper.labelsSeen(start: before.start, stop: before.stop)
+    XCTAssertEqual(asked, 0)
+    keeper.labelsSeen(start: after.start, stop: after.stop)
+    XCTAssertNil(keeper.state.frequencyShift)
+    XCTAssertTrue(keeper.isStale)
+    XCTAssertEqual(asked, 1)
+
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+    func read(shown: SweepRange, at since: Double, swept: SweepRange, began: Double, shift: Int64? = nil) -> String {
+      let told = SetupKeeper.shiftRead(
+        shown: (shown.start, shown.stop), since: start + since, swept: swept, began: start + began,
+        known: (before, shift, start))
+      return "\(told.shift.map(String.init) ?? "none")\(told.again ? ", again" : "")"
+    }
+    XCTAssertEqual(read(shown: after, at: 5, swept: after, began: 6), "none", "another center")
+    XCTAssertEqual(read(shown: after, at: 5, swept: before, began: 6), "-481080000", "SHIFT FREQ")
+    XCTAssertEqual(read(shown: after, at: 5, swept: before, began: 4), "none, again", "the labels came while it read")
+    XCTAssertEqual(read(shown: before, at: -5, swept: after, began: 6), "none", "the span before's labels")
+    XCTAssertEqual(read(shown: before, at: 5, swept: before, began: 6, shift: -481_080_000), "none", "turned off")
+  }
+
   func testMultiBandIsTurnedOffAndTheSpanPutBack() throws {
     // A tinySA after MEASURE › HARMONIC (a fundamental of 20 Hz) and MEASURE › OFF: MULTI BAND still on, its
     // bands at the harmonics, the span set from the Band menu without effect (2026-12-03).

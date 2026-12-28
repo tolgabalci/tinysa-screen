@@ -4816,6 +4816,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         self.setupReadAfterSessions = true
         return
       }
+      guard self.setupKeeper.isStale else { return }  // read meanwhile, as the menu or a keypad closed
       self.traces.read(for: why)
     }
   }

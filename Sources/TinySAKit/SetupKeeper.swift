@@ -98,25 +98,48 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
     if let changed { onChange?(changed) }
   }
 
-  /// The span the screen's labels show, as the window's peak hold last read them (START and STOP).
+  /// The span the screen's labels show, as the window's peak hold last read them (START and STOP), and since when.
   private var labelSpan: (start: Int64, stop: Int64)?
+  private var labelSpanSince = Date.distantPast
 
   /// The screen's labels read (the window's peak hold): SHIFT FREQ told from them against the span swept, as the
-  /// console gives it unshifted (`AnalyzerSetup.frequencyShift`).
+  /// console gives it unshifted (`AnalyzerSetup.frequencyShift`). Only a span read after the labels changed tells a
+  /// shift: against one read before, the same width moved is as likely another center set on the tinySA itself, and a
+  /// shift that wasn't there was told until a span was set from the app (up to 1.9.0). So then the set-up is worth
+  /// reading again, and that read tells (`shiftRead`).
   public func labelsSeen(start: Int64, stop: Int64) {
-    let changed = lock.locked { () -> AnalyzerSetup.State? in
-      guard labelSpan.map({ $0.start != start || $0.stop != stop }) ?? true else { return nil }
+    let (changed, ask) = lock.locked { () -> (AnalyzerSetup.State?, Bool) in
+      guard labelSpan.map({ $0.start != start || $0.stop != stop }) ?? true else { return (nil, false) }
       labelSpan = (start, stop)
+      labelSpanSince = Date()
       let shift = Self.shift(shown: labelSpan, swept: current.span)
-      guard current.traces != nil, shift != current.frequencyShift else { return nil }
-      current.frequencyShift = shift
-      return current
+      guard current.traces != nil, shift != current.frequencyShift else { return (nil, false) }
+      if shift != nil {
+        stale = true
+        return (nil, true)
+      }
+      current.frequencyShift = nil
+      return (current, false)
     }
+    if ask { onMayHaveChanged?() }
     guard let changed else { return }
-    Self.log.notice(
-      "setup: \(changed.frequencyShift.map { "frequencies shifted by \(AnalyzerSetup.shiftText($0))" } ?? "no frequency shift", privacy: .public), told from the labels"
-    )
+    Self.log.notice("setup: no frequency shift, told from the labels")
     onChange?(changed)
+  }
+
+  /// SHIFT FREQ as a read of the span swept (`swept`, the read begun at `began`) tells it from the labels, `shown`
+  /// `since` then, and whether it's worth reading again: the labels changed while it read, so the span may have too.
+  /// Labels that haven't changed since the read before (`known`), though the span swept has, are the span before's, not
+  /// read again yet: the shift stays as it was known, and the labels to come tell (`labelsSeen`).
+  static func shiftRead(
+    shown: (start: Int64, stop: Int64)?, since: Date, swept: SweepRange?, began: Date,
+    known: (span: SweepRange?, shift: Int64?, at: Date)
+  ) -> (shift: Int64?, again: Bool) {
+    let told = shift(shown: shown, swept: swept)
+    guard let told, told != known.shift else { return (told, false) }
+    if since >= began { return (known.shift, true) }
+    if let before = known.span, swept != before, since <= known.at { return (known.shift, false) }
+    return (told, false)
   }
 
   static func shift(shown: (start: Int64, stop: Int64)?, swept: SweepRange?) -> Int64? {
@@ -500,6 +523,7 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
       if panelLater { panelFrom = screen } else { state.panel = settled(readPanel(screen)) }
       state.waterfall = Waterfall.on(screen)
     }
+    var readAgain = false
     let kept = lock.locked { () -> Bool? in
       // Commands followed while it read: what they left is newer than this read; it's read again before it's relied on.
       guard generation == began.generation else {
@@ -511,7 +535,11 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
       // The console can't tell a frozen Trace 1: as the pictures (or the commands sent) told it.
       if state.traceOneFrozen == nil { state.traceOneFrozen = current.traceOneFrozen }
       // SHIFT FREQ, which the console can't tell: the span swept against the one the labels showed.
-      state.frequencyShift = Self.shift(shown: labelSpan, swept: state.span)
+      let told = Self.shiftRead(
+        shown: labelSpan, since: labelSpanSince, swept: state.span, began: began.time,
+        known: (current.span, current.frequencyShift, readAt))
+      state.frequencyShift = told.shift
+      readAgain = told.again
       state.referenceHeld = current.referenceHeld  // the app's own hold, not the analyzer's to tell
       state.attenuationHeld = current.attenuationHeld
       state.referenceManaged = managesReference()
@@ -521,7 +549,7 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
       readAt = began.time
       defer {
         current = state
-        stale = false
+        stale = readAgain
         readFailed = nil
       }
       return current != state
@@ -531,6 +559,7 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
       return (state, true)
     }
     if changed { onChange?(state) }
+    if readAgain { onMayHaveChanged?() }
     if let screen = panelFrom {
       Self.log.notice("setup read (\(why, privacy: .public)): the console's part; the panel being read")
       readPanelLater(from: screen, readAt: began.time, for: why)

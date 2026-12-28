@@ -91,6 +91,22 @@ final class SetupReadsTests: XCTestCase {
     XCTAssertNil(reads.picture(.graph))
   }
 
+  /// A number keypad closed by way of a screen that isn't known, which a ZS406 clears its screen to before it draws the
+  /// graph again: read as if it had closed straight onto it. A key's press may clear it too, with the keypad back after.
+  func testANumberKeypadClosedByWayOfABlankScreenIsRead() {
+    for next in [ScreenState.graph, .menu] {
+      var reads = SetupReads()
+      XCTAssertNil(reads.picture(.menu))
+      XCTAssertNil(reads.picture(.numberKeypad))
+      XCTAssertNil(reads.picture(.other))
+      XCTAssertNil(reads.picture(.numberKeypad))
+      XCTAssertNil(reads.picture(.other))
+      XCTAssertNil(reads.picture(.other))
+      XCTAssertEqual(reads.picture(next), .read("a keypad closed"))
+      XCTAssertNil(reads.picture(next), "once")
+    }
+  }
+
   /// Another keyboard closing (a file name's) isn't a span's value: nothing read for it over the menu.
   func testANameKeyboardClosedOntoItsMenuReadsNothing() {
     var reads = SetupReads()
