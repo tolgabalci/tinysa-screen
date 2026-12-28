@@ -48,6 +48,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - In Liquid Glass, the recording editor's bottom buttons keep their margin in the narrowest window. Cancel came 12 points
   too close to the edge.
 - Custom Span no longer gets too narrow for its row of band uses. The last, Weather and science, was cut off.
+- The tinySA's MARKER › MODIFY MARKERS menu opens after the app turned the tinySA's markers off. A tinySA Ultra+ (ZS406,
+  v1.4-345) locked up there until it was switched off and on, as its firmware had no marker chosen. The app now
+  leaves one chosen, on firmware v1.4-109 to v1.4-345.
 - A small change of a narrow span is set. At 2.4 GHz, a span of 10 kHz widened to 14 kHz stayed at 10 kHz, and no
   message said so.
 - With tinySA Markers, a marker moved at the tinySA stays where it was put until Clear Peaks. Where peaks come and go, the

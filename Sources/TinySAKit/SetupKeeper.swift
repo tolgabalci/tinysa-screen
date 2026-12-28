@@ -60,7 +60,13 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
 
   public init(session: Session) {
     self.session = session
+    activeMarker = ActiveMarker(session: session)
   }
+
+  /// The tinySA left with a marker chosen once its last one is off (`ActiveMarker`), told of the app's own commands as
+  /// they're followed. The window does it at a good moment (`mendsLater`); the command line alone, with the set-up.
+  public let activeMarker: ActiveMarker
+  public var mendsLater = false
 
   /// What was last read, followed since.
   /// The tinySA's External gain as last read (`ext_gain`, or the panel's "Gain:"): the input warnings' (`InputWatch`).
@@ -358,6 +364,7 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
   /// set-up read again before it's relied on when one changed it another way (MEASURE, a menu pressed, a program's
   /// SUBTRACT).
   public func followed(_ commands: [String], ours: Bool = false) {
+    if ours, Set(AnalyzerMarkers.off).isSubset(of: commands) { activeMarker.lastOff() }
     let changing = commands.filter(AnalyzerSetup.mayChange)
     guard !changing.isEmpty else { return }
     var known: [String] = []
@@ -723,6 +730,7 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
     if !commands.isEmpty {
       if case .failure(let error) = send(commands) { return failed(error, left: before) }
       followed(commands, ours: true)  // what they did, known without reading
+      if !mendsLater, mayRead { activeMarker.mend(within: 5) }
     }
     // The waterfall: pressed to small, but not while paused (the button is SINGLE SWEEP then).
     if differences.contains(where: { $0.item == .waterfall }), let waterfall = state.waterfall {

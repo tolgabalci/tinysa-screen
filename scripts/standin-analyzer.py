@@ -75,7 +75,10 @@ port (scripts/live-check.py). It behaves as the firmware's source says (commit 3
   each (number, point, Hz, level as %.2e), the level its trace's at that point: Trace 2's while it holds, else the
   levels `data 2` gives. A tracking marker is on its trace's highest maxima, as sa_core.c gives them at a sweep's end
   (setting.noise 5 dB, highest first). At the start the markers are what marker.txt lists (none on), marker 1
-  tracking, as markers_reset leaves them. Nothing about them is drawn on its screen.
+  tracking, as markers_reset leaves them. Nothing about them is drawn on its screen. The marker its menus act on
+  (active_marker) is the last turned on or placed, and none once that one is turned off by `marker N off` or `marker
+  off`. `menu 7 1` opens MARKER › MODIFY MARKERS: with none chosen it locks up, as a tinySA Ultra+ ZS406 does (logged,
+  `locked up`): nothing drawn or answered any more. `menu 7 1 8` is its DELETE: the marker chosen off, and still chosen.
 - SIGHUP opens its Version screen (CONFIG › VERSION, ui.c show_version), and again closes it, as a touch on the
   analyzer itself does: the screen cleared, lines of words drawn, then the time drawn again every 0.32 s, its sweep
   stopped until a touch (`touch X Y` closes it too: touch_check reads the remote touch every 40 ms, so a release
@@ -870,6 +873,7 @@ def main() -> None:
         if args[0].startswith('?'):
             return MARKER_USAGE
         if args[0] == 'off':
+            state['active'] = None
             for m in markers:
                 m['on'] = False
             return ''
@@ -878,11 +882,15 @@ def main() -> None:
             return MARKER_USAGE
         m = markers[k]
         if len(args) == 1:
-            m['on'] = True
+            m['on'], state['active'] = True, k
             return line(k)
         what = args[1]
         if what in ('on', 'off'):
             m['on'] = what == 'on'
+            if m['on']:
+                state['active'] = k
+            elif state.get('active', 0) == k:
+                state['active'] = None  # MARKER_INVALID, whatever others are on
             return ''
         if what == 'peak':
             # marker_search_max: the first point whose level, cut to a whole number, tops those before it.
@@ -891,7 +899,7 @@ def main() -> None:
             for i, x in enumerate(levels):
                 if int(x) > value:
                     best, value = i, int(x)
-            m['on'] = True
+            m['on'], state['active'] = True, k
             set_marker_index(m, best)
             return line(k)
         if what not in ('delta', 'noise', 'tracking', 'trace', 'trace_aver'):
@@ -899,7 +907,7 @@ def main() -> None:
             if not what[0].isdigit():
                 return MARKER_USAGE
             value = atoui(what)
-            m['tracking'] = False
+            m['tracking'], state['active'] = False, k
             if value > POINTS:
                 set_marker_frequency(m, value)
             else:
@@ -1059,6 +1067,17 @@ def main() -> None:
                     sweep_again('menu 1')
                 else:
                     pause_now('menu 1')
+            elif words[1:3] == ['7', '1']:  # MARKER › MODIFY MARKERS
+                active = state.get('active', 0)
+                if active is None:
+                    note(event='locked up', by=text, sweep=state['sweep'])
+                    while True:
+                        time.sleep(1)
+                if words[3:4] == ['8']:  # DELETE: the marker chosen, and those whose DELTA refers to it
+                    for m in markers:
+                        m['on'] = m['on'] and not (m['delta'] and m['ref'] == active)
+                    markers[active]['on'] = False
+                    note(event='marker deleted', marker=active + 1, sweep=state['sweep'])
         elif word == 'capture':
             waiting = state.get('wait_screen') and not args.wait_keeps_graph
             screen = (version_picture() if waiting else typed_screen() if state.get('keypad') else

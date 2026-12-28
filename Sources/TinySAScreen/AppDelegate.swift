@@ -140,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// in a decibel unit, and the peaks start over in another unit and say it.
   private let unitWatch = UnitWatch()
   /// tinySA Markers holding their peaks on Trace 2: placed by the app, Trace 2's levels let go point by point.
-  private lazy var heldMarkers = HeldMarkers(session: session)
+  private lazy var heldMarkers = HeldMarkers(session: session, activeMarker: setupKeeper.activeMarker)
   private lazy var listView: NSHostingView<PeakListView> = {
     let host = NSHostingView(rootView: PeakListView(list: peakList))
     if #available(macOS 13.0, *) { host.sizingOptions = [] }
@@ -259,6 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // Programs' set-ups hide Max Decay or show it by the settings and the Max Decay button's choice (the window gives
     // its own set-ups its own view), on Trace 3 while the tinySA's markers hold their peaks on Trace 2.
     setupKeeper.hidesDecay = { Preferences.decayHidden }
+    setupKeeper.mendsLater = true  // at a good moment (`leaveAMarkerChosen`)
     setupKeeper.keptTrace = { Preferences.keptTrace }
     // A band chosen while the tinySA is in MULTI BAND (MEASURE › HARMONIC leaves it on) would have no effect: MULTI
     // BAND is turned off first, as Reset does, when the latest picture's panel says it's on. Left on where its button's
@@ -641,6 +642,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let panelWatch = self.panelWatch
     _ = session.onFrame { [weak self] snapshot, time in
       let cover = ScreenState.of(snapshot)
+      keeper.activeMarker.seen(cover)
       let waterfall = Waterfall.on(snapshot)
       // Trace 1 frozen at the analyzer (TRACE › FREEZE), which its console can't tell: seen from the graph itself.
       if cover == .graph { keeper.traceSeen(snapshot, at: time) }
@@ -683,6 +685,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // An "off" still to send, judged with this picture (a keypad that kept it from the analyzer closed, say; the
         // markers gone already, a feeder having turned them off).
         self.sendPendingOff(keypad: cover.isKeypad)
+        if cover == .graph, !snapshot.levelsMayBeStale { self.leaveAMarkerChosen() }
         if self.markersOnScreen, !counts { self.markersNotOurs() }
         if counts {
           self.analyzerMarkersShown(markers)
@@ -1568,6 +1571,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let markers = heldMarkers
     let checking = spurGate
     let attenuation = attenuationHold
+    let activeMarker = keeper.activeMarker
+    let quitting = quitNowChosen
     session.beforeLetGo = { [weak self] send in
       // The attenuation check's attenuation put back as it was, then AUTO for the attenuation hold's. The check is over
       // then: nothing of it may follow to an analyzer a feeder or a program has taken.
@@ -1580,6 +1585,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       attenuation.lettingGo(send)
       markers.lettingGo(send)
       hold.lettingGo(send)
+      // Last, as it's the least of them: only as the app quits, not to hold up a program that waits for the tinySA.
+      if quitting.isSet { activeMarker.lettingGo(send) }
     }
     // The app works on Trace 2 and the markers only while it has the tinySA to itself: over USB, no feeder, no
     // program's session (a read or a write with a drawing would cost a program reading every sweep that sweep).
@@ -4006,6 +4013,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let peaksBefore = Preferences.peakHold
     markersRequest += 1
     let request = markersRequest
+    setupKeeper.activeMarker.markerOn()
     leaveHeldTraceOff = false
     markersSeen.startOver()
     markersGone.startOver()
@@ -4164,8 +4172,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       markersOffUntil = markersGoneBy.addingTimeInterval(MarkersWait.longest)
       return
     }
-    // The app's own command otherwise, waited for; sent once it can be, if another program has the analyzer now.
-    guard status.settable else {
+    // The app's own command otherwise, waited for; sent once it can be, if another program has the analyzer now, or its
+    // menu is open.
+    if menuHoldsOff { view.flash("The tinySA's markers turn off once its menu is closed.") }
+    guard status.settable, !menuHoldsOff else {
       markersOffPending = true
       return
     }
@@ -4246,12 +4256,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       || (status.feeder != nil && !status.lends)
     {
       markersOffPending = false
-    } else if send, status.settable, status.feeder == nil || status.lends, !keypad, Date() >= markersOffRetry {
+    } else if send, status.settable, status.feeder == nil || status.lends, !keypad, !menuHoldsOff,
+      Date() >= markersOffRetry
+    {
       markersOffPending = false
       markersGoneBy = max(markersGoneBy, Date().addingTimeInterval(status.feeder == nil ? 5 : 15))
       sendMarkersOff()
     }
   }
+
+  /// The tinySA's menu is open: its last marker isn't turned off under it. With no marker chosen, its MARKER › MODIFY
+  /// MARKERS locks it up, and the marker is chosen again only once the menu is closed (`leaveAMarkerChosen`).
+  private var menuHoldsOff: Bool {
+    liveCover == .menu && status.feeder == nil && setupKeeper.activeMarker.applies
+  }
+
+  /// The tinySA left with a marker chosen after the app turned its last one off (`ActiveMarker`), if that's owed: with
+  /// each picture of the graph, once the app has the tinySA to itself and nothing is recording, whose pictures it would
+  /// hold up for a second or two.
+  private func leaveAMarkerChosen() {
+    let marker: ActiveMarker = setupKeeper.activeMarker
+    guard marker.due(), !choosingMarker, status.tunable, status.settable, status.feeder == nil, status.note == nil,
+      programLock == nil, automation?.sessions.all.isEmpty ?? true, !settingUp, !startGate.waiting, !markersOffPending,
+      markerCommandsOut == 0, session.recorder.recordingCount == 0
+    else { return }
+    choosingMarker = true
+    // Marker 1 is on for a moment: not taken for one turned on at the tinySA.
+    markersIgnoredUntil = max(markersIgnoredUntil ?? .distantPast, Date().addingTimeInterval(5))
+    let session = session
+    let automation: Automation? = automation
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      marker.mend { session.recorder.recordingCount == 0 && (automation?.sessions.all.isEmpty ?? true) }
+      DispatchQueue.main.async { self?.choosingMarker = false }
+    }
+  }
+  private var choosingMarker = false
 
   private var ownMarkersUnavailable: String {
     if let feeder = status.feeder {
@@ -4374,6 +4413,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The person's own markers on at the analyzer: the Peaks menu switches to them, the window's peaks off, to come back
   /// once the markers are gone (`ownMarkersGone`).
   private func switchToOwnMarkers() {
+    setupKeeper.activeMarker.markerOn()
     Preferences.peaksBeforeMarkers = Preferences.peakHold
     markersGone.startOver()
     Preferences.peakHold = false

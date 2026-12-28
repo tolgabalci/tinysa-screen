@@ -55,7 +55,7 @@ final class MovedMarkerStandInTests: XCTestCase {
     defer { session.stop() }
     XCTAssertTrue(wait(15) { session.status.controllable }, "live on the stand-in: \(session.status)")
 
-    let markers = HeldMarkers(session: session)
+    let markers = HeldMarkers(session: session, activeMarker: ActiveMarker(session: session))
     markers.mayAct = { session.status.controllable }
     markers.maySend = { true }
     func settings(_ order: PeakLog.Order) -> HeldMarkers.Settings {

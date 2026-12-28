@@ -60,6 +60,7 @@ public enum AnalyzerConsole {
   /// readouts comes down 3 s after they need less), and counted as a setting changed, each one made the markers' probe
   /// read refused and their model start over, every level due postponed a Peak hold time.
   public static func keepsTraces(_ line: String) -> Bool {
+    if ActiveMarker.commands.contains(line) { return true }  // a marker alone
     let words = line.lowercased().split(separator: " ")
     return words.count == 3 && words[0] == "trace" && words[1] == "reflevel"
   }
@@ -87,6 +88,7 @@ public enum AnalyzerConsole {
   /// SPAN, SWEEP POINTS), another mode (leaving the signal generator sets the analyzer's defaults), a keypad's value
   /// set, a preset loaded. The span said before isn't known to hold after one.
   public static func mayChangeSpan(_ line: String) -> Bool {
+    if ActiveMarker.pressesDelete(line) { return false }  // MARKER › MODIFY MARKERS › DELETE: a marker alone
     let words = line.split(separator: " ")
     switch words.first?.lowercased() {
     case "menu", "mode", "text", "load", "recall": return words.count > 1
@@ -109,7 +111,8 @@ public enum AnalyzerConsole {
     let words = line.split(separator: " ").map { $0.lowercased() }
     switch words.first {
     case "calc", "marker", "trace", "pause", "resume", "refresh", "capture", "leveloffset", "ext_gain", "wait": return true
-    case "menu": return words.count == 2 && words[1] == "1"  // the top menu's PAUSE
+    // `menu` alone closes a menu, the top menu's PAUSE, and MARKER › MODIFY MARKERS › DELETE.
+    case "menu": return words.count == 1 || words == ["menu", "1"] || ActiveMarker.pressesDelete(line)
     default: return false
     }
   }

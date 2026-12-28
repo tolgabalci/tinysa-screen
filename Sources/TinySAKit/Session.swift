@@ -480,9 +480,12 @@ public final class Session {
   /// keypad never wait behind. Over the live screen it stops before any line not sent yet while one waits, waits a
   /// few seconds at most for a reply, and never goes the paused way: what it didn't read it says by a run with fewer
   /// lines sent, for its caller to ask again later.
+  /// `when`: asked on the session's thread just before the first line goes, the live screen paused, with what the
+  /// analyzer's screen shows then. False, or that screen not known for sure (the live screen on again a moment ago), and
+  /// nothing is sent: a run with no line sent.
   public func console(
     _ lines: [String], timeout: TimeInterval = 30, keepGoing: Bool = false, reads: Bool = false, borrows: Bool = true,
-    givesWay: Bool = false
+    givesWay: Bool = false, when: (@Sendable (ScreenState) -> Bool)? = nil
   ) -> Result<ConsoleRun, AnalyzerError> {
     let finished = DispatchSemaphore(value: 0)
     let result = ConsoleBox()
@@ -496,7 +499,7 @@ public final class Session {
       jobs.append(
         (
           id,
-          .console(lines, keepGoing: keepGoing, reads: reads) { outcome in
+          .console(lines, keepGoing: keepGoing, reads: reads, when: when) { outcome in
             result.set(outcome)
             finished.signal()
           }
@@ -633,7 +636,9 @@ public final class Session {
     /// Another program's commands (`console`): each its own time limit, stopping at a refusal (or, keeping going,
     /// each refusal noted and the rest sent). Not held back while a keypad is open (a touch on its keys is how a
     /// program closes it): `waitscan` alone is.
-    case console([String], keepGoing: Bool, reads: Bool, @Sendable (Result<ConsoleRun, AnalyzerError>) -> Void)
+    case console(
+      [String], keepGoing: Bool, reads: Bool, when: (@Sendable (ScreenState) -> Bool)?,
+      @Sendable (Result<ConsoleRun, AnalyzerError>) -> Void)
     /// The analyzer's screen as it is at this point in the work queued before (`capture rle`): `atOnce`, a drawing to
     /// send it with not waited for long (`captureNow`).
     case capture(atOnce: Bool, noDrawing: Bool, @Sendable (Result<Snapshot, AnalyzerError>) -> Void)
@@ -644,7 +649,7 @@ public final class Session {
       switch self {
       case let .sweep(_, done): done(.failure(.unavailable(reason)))
       case let .commands(_, done): done(.failure(.unavailable(reason)))
-      case let .console(_, _, _, done): done(.failure(.unavailable(reason)))
+      case let .console(_, _, _, _, done): done(.failure(.unavailable(reason)))
       case let .capture(_, _, done): done(.failure(.unavailable(reason)))
       case let .between(_, _, done): done(.failure(.unavailable(reason)), -1, nil)
       }
@@ -657,7 +662,7 @@ public final class Session {
       switch self {
       case .sweep: return true
       case let .commands(lines, _): return !lines.allSatisfy(AnalyzerConsole.keepsTraces)
-      case let .console(lines, _, reads, _):
+      case let .console(lines, _, reads, _, _):
         return !reads
           && !lines.allSatisfy {
             AnalyzerConsole.onlyReads($0) || AnalyzerConsole.waitsForSweeps($0) || AnalyzerConsole.keepsTraces($0)
@@ -2298,8 +2303,8 @@ public final class Session {
         switch job {
         case let .sweep(target, done): done(try sweepOrRefuse(target))
         case let .commands(lines, done): done(.success(try run(lines)))
-        case let .console(lines, keepGoing, reads, done):
-          done(.success(try runConsole(lines, keepGoing: keepGoing, reads: reads)))
+        case let .console(lines, keepGoing, reads, when, done):
+          done(.success(try runConsole(lines, keepGoing: keepGoing, reads: reads, when: when)))
         case let .capture(atOnce, noDrawing, done):
           done(.success(try captureNow(atOnce: atOnce, noDrawing: noDrawing)))
         case let .between(lines, since, done):
@@ -2385,9 +2390,21 @@ public final class Session {
   /// Another program's commands: over the live screen while the analyzer sweeps (`runConsoleLive`), else the live
   /// screen paused meanwhile: each one's reply and times, up to a refusal (or, keeping going, every one sent, each
   /// refusal noted).
-  private func runConsole(_ lines: [String], keepGoing: Bool = false, reads asked: Bool = false) throws -> ConsoleRun {
+  private func runConsole(
+    _ lines: [String], keepGoing: Bool = false, reads asked: Bool = false, when: ((ScreenState) -> Bool)? = nil
+  ) throws -> ConsoleRun {
     guard let screen else { throw Failure.noAnswer }
     var run = ConsoleRun()
+    if let when {
+      // A copy waiting for its whole capture may not show a menu opened while the live screen was off. The live screen
+      // is left on for that capture: turned off again at each try, it never came.
+      if mode == .stream, copyStaleUntil.map({ $0 > Date() }) ?? false { return run }
+      if mode == .stream { try pauseStream() } else if mode == .quiet { try takePicture() }
+      guard when(state(of: screen)) else {
+        if mode == .stream { try holdStream() }
+        return run
+      }
+    }
     var from = 0
     // Over the live screen only commands that read (and waitscan, answered from the sweeps drawn): a setting makes
     // the analyzer redraw (a span change: all of it), its prompt lost among the regions, so a job with one goes the

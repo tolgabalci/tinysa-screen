@@ -356,10 +356,14 @@ public struct MarkerPlacement: Equatable, Sendable {
   /// them the first time, and when that isn't known): a marker coming on is put on the held trace first; one that
   /// moves less than a quarter of a point's spacing stays. What the app has set from then on, and the markers that may
   /// be on with their tracking off, those about to come on among them, until `confirmed`.
+  /// Those going off go last, once one that stays is the marker chosen on the tinySA (a placement chooses its marker,
+  /// else `marker N on`): the chosen one turned off leaves none chosen, and MODIFY MARKERS locks the tinySA up
+  /// (`ActiveMarker`).
   public mutating func commands(slots: [Spot?], span: Span) -> [String] {
     guard mayPlace else { return [] }  // a measurement's markers, or its end's stale levels: nothing set or taken as set
     let spacing = max(1, (span.frequency(of: 1) - span.frequency(of: 0)) / 4)
     var commands: [String] = []
+    var off: [String] = []
     var now = [Spot?](repeating: nil, count: AnalyzerMarkers.count)
     for k in 0..<AnalyzerMarkers.count {
       let n = k + 1
@@ -381,9 +385,15 @@ public struct MarkerPlacement: Equatable, Sendable {
       case (.some(.none), .none):
         continue
       case (_, .none):
-        commands += ["marker \(n) tracking off", "marker \(n) off"]
+        off += ["marker \(n) tracking off", "marker \(n) off"]
       }
     }
+    if commands.isEmpty, !off.isEmpty,
+      let stays = now.firstIndex(where: { $0 != nil }).map({ $0 + 1 }) ?? pinned.keys.min()
+    {
+      commands.append("marker \(stays) on")
+    }
+    commands += off
     placed = now
     placedSpan = span
     return commands

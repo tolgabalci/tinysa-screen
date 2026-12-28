@@ -141,9 +141,12 @@ final class HeldMarkers: @unchecked Sendable {
   /// as Clear Peaks does, a minute apart at most.
   var notMaxHold: (@MainActor () -> Void)?
   private var putBackAt = Date.distantPast
+  /// The tinySA left with a marker chosen once no marker is on (`ActiveMarker`).
+  private let activeMarker: ActiveMarker
 
-  init(session: Session) {
+  init(session: Session, activeMarker: ActiveMarker) {
     self.session = session
+    self.activeMarker = activeMarker
     hold.whiteHidesLive = true
   }
 
@@ -1029,6 +1032,7 @@ final class HeldMarkers: @unchecked Sendable {
       markersOn = analyzer
       return letGoes
     }
+    if !plan.turnedOn.isEmpty { activeMarker.markerOn() }
     // Only to the tinySA the app has itself: never through a borrow from a program feeding the pictures, whose markers
     // would stay fixed under it.
     let sent = Date()
@@ -1057,6 +1061,7 @@ final class HeldMarkers: @unchecked Sendable {
       }
       if trackedSince != nil { (trackedSince, placedAfterTracking) = (nil, sent) }
     }
+    if locked({ placement.noneOn }) { activeMarker.lastOff(quietFor: ActiveMarker.quiet) }
     Self.log.notice("\(plan.spots) markers placed: \(plan.commands.joined(separator: "; "), privacy: .public)")
     if let placed { DispatchQueue.main.async { MainActor.assumeIsolated { placed() } } }
     // The tinySA's list right after: the side list at once, and a press on the graph.
@@ -1077,6 +1082,8 @@ final class HeldMarkers: @unchecked Sendable {
     let peaks = heldPeaks.peaks(
       in: model.held, live: model.live, bottomLevel: model.bottomLevel, span: span, count: count, rule: settings.rule,
       at: Date())
+    // The last marker isn't turned off under the tinySA's menu: with none chosen, its MODIFY MARKERS locks it up.
+    if peaks.isEmpty, placement.pinned.isEmpty, !graphShown { return nil }
     let signature = peaks.map { span.point(nearest: $0.frequency) } + peaks.map(\.number)
     if let placedFor, placement.placed != nil, placedFor.signature == signature, placedFor.count == count,
       placedFor.order == settings.order, placedFor.reversed == settings.reversed

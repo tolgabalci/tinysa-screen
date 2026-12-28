@@ -125,7 +125,9 @@ final class MarkerPlacementTests: XCTestCase {
     nudged[1].frequency += 1_000
     XCTAssertEqual(placement.commands(for: nudged, span: span), [])
     XCTAssertEqual(placement.commands(for: [spots[0], spots[2]], span: span), ["marker 2 \(spots[2].frequency)"])
-    XCTAssertEqual(placement.commands(for: [spots[0]], span: span), ["marker 2 tracking off", "marker 2 off"])
+    XCTAssertEqual(
+      placement.commands(for: [spots[0]], span: span), ["marker 1 on", "marker 2 tracking off", "marker 2 off"],
+      "the one that stays chosen first (`ActiveMarker`)")
     XCTAssertEqual(
       placement.commands(for: [spots[0], spots[1]], span: span),
       ["marker 2 trace 2", "marker 2 delta off", "marker 2 \(spots[1].frequency)"])

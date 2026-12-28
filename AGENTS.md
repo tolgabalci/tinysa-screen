@@ -197,6 +197,11 @@ version string (after `-g`). The repository's default branch is far older than t
   listed, with `trace 3 value`.
 - Never send `resume`, which starts the max holds, min holds and averages over. To restart a paused analyzer, send
   `status`, then `menu 1` (PAUSE is a toggle) only if it says Paused.
+- Never leave the tinySA with no marker chosen. The firmware keeps the marker its menus act on (`active_marker`), and
+  `marker N off` for that one, or `marker off`, leaves none, even with others on. Opening MARKER › MODIFY MARKERS then
+  locks the tinySA up until it's switched off and on (v1.4-345, the same code from v1.4-105). `marker N on` and
+  `marker N <Hz>` choose marker N. With no marker left on, only the menu's own DELETE keeps one chosen: `marker 1 on`,
+  `menu 7 1 8`, `menu` (`ActiveMarker`), with the graph showing, as `menu` closes a menu the person has open.
 - While a keypad is open, the analyzer doesn't sweep and refuses `menu 1` ("keypad active").
 - Where the trace is drawn is worked out as a sweep ends (`plot_into_index`). A scale, a reference level, a span or the
   waterfall's size set on the analyzer redraws the screen at once, so the first pictures after it have the new labels

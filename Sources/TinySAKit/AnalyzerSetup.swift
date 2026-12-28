@@ -764,14 +764,18 @@ public enum AnalyzerSetup {
   /// been read: with a button added above it, the sixth would be ZERO SPAN, which opens a keypad.
   public static let multiBandPressVersions = 109...345
 
+  /// The number after "v1.4-" in a firmware's version: 333 in "v1.4-333", or as the analyzer says it,
+  /// "tinySA4_v1.4-333-g347a1df". Nil for another, or none.
+  static func number(ofFirmware version: String?) -> Int? {
+    guard let version, let marker = version.range(of: "v1.4-") else { return nil }
+    return Int(version[marker.upperBound...].prefix(while: { $0.isASCII && $0.isNumber }))
+  }
+
   /// Whether MULTI BAND's button is known to be where `multiBandPress` presses it on firmware `version`: "v1.4-333",
   /// or as the analyzer says it, "tinySA4_v1.4-333-g347a1df". Not on a version outside `multiBandPressVersions`, nor
   /// when the version isn't known.
   public static func pressesMultiBand(firmware version: String?) -> Bool {
-    guard let version, let marker = version.range(of: "v1.4-") else { return false }
-    let digits = version[marker.upperBound...].prefix(while: { $0.isASCII && $0.isNumber })
-    guard let number = Int(digits) else { return false }
-    return multiBandPressVersions.contains(number)
+    number(ofFirmware: version).map(multiBandPressVersions.contains) ?? false
   }
 
   // MARK: UNLOCK DISPLAY
@@ -787,20 +791,14 @@ public enum AnalyzerSetup {
 
   /// Whether `unlockPress` presses UNLOCK DISPLAY on firmware `version`; not when the version isn't known.
   public static func pressesUnlock(firmware version: String?) -> Bool {
-    guard let version, let marker = version.range(of: "v1.4-") else { return false }
-    let digits = version[marker.upperBound...].prefix(while: { $0.isASCII && $0.isNumber })
-    guard let number = Int(digits) else { return false }
-    return unlockPressVersions.contains(number)
+    number(ofFirmware: version).map(unlockPressVersions.contains) ?? false
   }
 
   /// Whether `menu` alone closes a menu on firmware `version` ("v1.4-345", or "tinySA4_v1.4-345-gf38c7d7"): from
   /// v1.4-109 the `menu` command starts from the main screen (firmware `cmd_menu`: `ui_mode_normal` first), so with no
   /// buttons it only closes what's open. Not when the version isn't known.
   public static func closesMenuByCommand(firmware version: String?) -> Bool {
-    guard let version, let marker = version.range(of: "v1.4-") else { return false }
-    let digits = version[marker.upperBound...].prefix(while: { $0.isASCII && $0.isNumber })
-    guard let number = Int(digits) else { return false }
-    return number >= multiBandPressVersions.lowerBound
+    number(ofFirmware: version).map { $0 >= multiBandPressVersions.lowerBound } ?? false
   }
 
   /// What a set-up says of a MULTI BAND it left on because its button isn't pressed on firmware `version` (nil: not
