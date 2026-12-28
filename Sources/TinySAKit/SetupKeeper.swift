@@ -135,8 +135,9 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
 
   /// SHIFT FREQ as a read of the span swept (`swept`, the read begun at `began`) tells it from the labels, `shown`
   /// `since` then, and whether it's worth reading again: the labels changed while it read, so the span may have too.
-  /// Labels that haven't changed since the read before (`known`), though the span swept has, are the span before's, not
-  /// read again yet: the shift stays as it was known, and the labels to come tell (`labelsSeen`).
+  /// Labels that haven't changed since the read before (`known`), or that still show the span known before, though the
+  /// span swept has changed, are the span before's, not read again yet: the shift stays as it was known, and the labels
+  /// to come tell (`labelsSeen`).
   static func shiftRead(
     shown: (start: Int64, stop: Int64)?, since: Date, swept: SweepRange?, began: Date,
     known: (span: SweepRange?, shift: Int64?, at: Date)
@@ -144,8 +145,18 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
     let told = shift(shown: shown, swept: swept)
     guard let told, told != known.shift else { return (told, false) }
     if since >= began { return (known.shift, true) }
-    if let before = known.span, swept != before, since <= known.at { return (known.shift, false) }
+    if let before = known.span, swept != before,
+      since <= known.at || shown.map({ shows($0, before, shiftedBy: known.shift ?? 0) }) == true
+    {
+      return (known.shift, false)
+    }
     return (told, false)
+  }
+
+  /// Whether the labels show `span` moved by `shift`, as near as they're read.
+  private static func shows(_ shown: (start: Int64, stop: Int64), _ span: SweepRange, shiftedBy shift: Int64) -> Bool {
+    let tolerance = max(1_000, (span.stop - span.start) / 1_000)
+    return abs(shown.start - span.start - shift) <= tolerance && abs(shown.stop - span.stop - shift) <= tolerance
   }
 
   static func shift(shown: (start: Int64, stop: Int64)?, swept: SweepRange?) -> Int64? {

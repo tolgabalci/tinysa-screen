@@ -289,6 +289,10 @@ final class AnalyzerSetupTests: XCTestCase {
     XCTAssertEqual(read(shown: after, at: 5, swept: before, began: 6), "-481080000", "SHIFT FREQ")
     XCTAssertEqual(read(shown: after, at: 5, swept: before, began: 4), "none, again", "the labels came while it read")
     XCTAssertEqual(read(shown: before, at: -5, swept: after, began: 6), "none", "the span before's labels")
+    // A band chosen in the app, its labels read since the last read of the set-up, then another center on the tinySA.
+    XCTAssertEqual(read(shown: before, at: 5, swept: after, began: 6), "none", "the span before's, read later")
+    let moved = SweepRange(start: before.start + 100_000_000, stop: before.stop + 100_000_000)
+    XCTAssertEqual(read(shown: moved, at: 5, swept: after, began: 6, shift: 100_000_000), "100000000", "shifted already")
     XCTAssertEqual(read(shown: before, at: 5, swept: before, began: 6, shift: -481_080_000), "none", "turned off")
   }
 
