@@ -6,6 +6,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ### Fixed
 
+- A marker or the trigger line dragged on the picture no longer stops the tinySA. The app waited for the end of a drawing
+  that goes on for as long as the marker is held, so the tinySA stood still until the app was quit.
+- The tinySA's MARKER › MODIFY MARKERS menu opens after the app turned the tinySA's markers off. A tinySA Ultra+ (ZS406,
+  v1.4-345) locked up there until it was switched off and on, as its firmware had no marker chosen. The app now
+  leaves one chosen, on firmware v1.4-109 to v1.4-345.
 - Restarting into or out of Liquid Glass saves a recording under way or open in the editor. The app stopped answering at
   "Saving…", and the recording was lost.
 - After another span, the resolution bandwidth and sweep time are the new span's at once, in Settings › Device, `status`, the
@@ -48,16 +53,11 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - In Liquid Glass, the recording editor's bottom buttons keep their margin in the narrowest window. Cancel came 12 points
   too close to the edge.
 - Custom Span no longer gets too narrow for its row of band uses. The last, Weather and science, was cut off.
-- A marker or the trigger line dragged on the picture no longer stops the tinySA. The app waited for the end of a drawing
-  that goes on for as long as the marker is held, so the tinySA stood still until the app was quit.
 - With tinySA Markers, a quick drag the tinySA doesn't follow no longer keeps another marker in place until Clear Peaks.
 - Peaks seen in the first seconds after a span was set in the app stay. The app cleared them a second time once it had
   read the tinySA's settings.
 - Quitting right after another choice than tinySA Markers in the Peaks menu puts the tinySA's traces back. Trace 3 stayed
   on, and the next launch asked to set up the tinySA.
-- The tinySA's MARKER › MODIFY MARKERS menu opens after the app turned the tinySA's markers off. A tinySA Ultra+ (ZS406,
-  v1.4-345) locked up there until it was switched off and on, as its firmware had no marker chosen. The app now
-  leaves one chosen, on firmware v1.4-109 to v1.4-345.
 - A small change of a narrow span is set. At 2.4 GHz, a span of 10 kHz widened to 14 kHz stayed at 10 kHz, and no
   message said so.
 - With tinySA Markers, a marker moved at the tinySA stays where it was put until Clear Peaks. Where peaks come and go, the
