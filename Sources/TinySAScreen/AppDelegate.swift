@@ -784,6 +784,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self?.lastGIFButton.show(glow: level)
           },
           making: { [weak self] what in self?.makingChanged(what) },
+          connect: { [weak self] step in
+            // The scene for no tinySA, for its pictures (TINYSA_SCREEN_SHOWCASE_CONNECT), begun and ended as the
+            // session has it: nothing found, and a picture come.
+            guard let self else { return }
+            switch step {
+            case .none:
+              self.session(self.session, status: Status(source: "", note: Status.notFound, why: "usb", controllable: false))
+            case .at(let moment):
+              self.view.connectScene?.standsAt = moment
+              self.view.connectScene?.layoutSubtreeIfNeeded()
+            case .found:
+              if let image = self.image { self.session(self.session, show: image) }
+              self.session(self.session, status: Status(source: "tinySA Ultra", note: nil, controllable: false))
+            }
+            print("connect \(step): the scene \(self.view.connectScene == nil ? "isn't there" : "shows")")
+          },
           peakRowsCount: { [weak self] in self?.peakList.rowCount ?? 0 })
         return
       }
@@ -1235,6 +1251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   func session(_ session: Session, show image: CGImage) {
     let sizeChanged = self.image.map { $0.width != image.width || $0.height != image.height } ?? true
     self.image = image
+    if connectRule.picture() { sayNote() }
     if replay == nil { view.show(image) }  // a replay shows its own; the latest live picture as it ends
     if markerRowsWanted { ringRows() }  // the markers' rings follow their markers as the picture changes
     if sizeChanged { updateWindowShape() }
@@ -1390,6 +1407,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
   }
 
+  /// The session's note over the picture, or the scene for no tinySA in their place (`ConnectSceneRule`): now, and again
+  /// as it's due.
+  private func sayNote() {
+    let now = Date()
+    view.say(status.note, shown: connectRule.shown(at: now))
+    connectDue?.invalidate()
+    connectDue = connectRule.next(after: now).map { due in
+      let timer = Timer(timeInterval: due.timeIntervalSince(now) + 0.01, repeats: false) { [weak self] _ in
+        MainActor.assumeIsolated { self?.sayNote() }
+      }
+      RunLoop.main.add(timer, forMode: .common)
+      return timer
+    }
+  }
+  private var connectRule = ConnectSceneRule()
+  private var connectDue: Timer?
+
   func session(_ session: Session, status: Status) {
     gifs.pictureComing = status.why == nil
     // When the picture stopped coming, for GIFs: they end there rather than show it as live.
@@ -1442,7 +1476,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     // After the found set-up has begun (or been put off), so the gate doesn't open between the two.
     gate { $0.analyzerReady = traces.available }
-    view.say(status.note)
+    connectRule.said(status.note, at: Date())
+    sayNote()
     view.controllable = status.controllable && Preferences.controlEnabled
     view.tapEcho = status.feeder != nil
     followHeldMarkers()  // placed by the app over USB, by the tinySA with a feeder's pictures
@@ -2968,6 +3003,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return view.flash("Nothing to replay yet. No pictures from the tinySA.", for: 4)
     }
     self.replay = replay
+    connectRule.replaying = true
+    sayNote()
     replayRun = (Date(), seconds, 0, nil, nil, 0, 0)
     view.showReplayTitle(Replay.title(seconds))
     updateReplayButton()
@@ -2999,6 +3036,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func replayEnded(_ caughtUp: Bool) {
     guard replay != nil else { return }
     replay = nil
+    connectRule.replaying = false
+    sayNote()
     if let run = replayRun, let first = run.first, let last = run.last {
       let took = Date().timeIntervalSince(run.began)
       let covered = last.timeIntervalSince(first)

@@ -37,6 +37,10 @@
       var time: Date
     }
 
+    /// What the scene for no tinySA is told for its pictures: no tinySA is found, stand at a moment of the turn (nil: as
+    /// with Reduce Motion on), and one is found.
+    enum ConnectStep { case none, at(Double?), found }
+
     static var environment: [String: String] { ProcessInfo.processInfo.environment }
     static var count: Int { Int(environment["TINYSA_SCREEN_SHOWCASE_PEAKS"] ?? "") ?? 9 }
     static let look = PeakLook(color: .cyan, readouts: .labels, labelColor: .orange)
@@ -467,6 +471,7 @@
       toolbar: @escaping () -> String = { "" }, status: (Status) -> Void,
       type: @escaping (NSEvent) -> Void = { _ in }, glow: @escaping (CGFloat) -> Void = { _ in },
       making: @escaping (String?) -> Void = { _ in },
+      connect: @escaping (ConnectStep) -> Void = { _ in },
       peakRowsCount: @escaping () -> Int = { 0 }
     ) {
       guard let out = environment["TINYSA_SCREEN_EDITOR_SNAPSHOTS"].map({ URL(fileURLWithPath: $0) }) else { exit(1) }
@@ -632,6 +637,22 @@
       }
       func finish() {
         print("Pictured \(frames.count) frames of the window, \(Int(window.frame.width)) × \(Int(window.frame.height))")
+        // The scene for no tinySA in the window (TINYSA_SCREEN_SHOWCASE_CONNECT=0.3,2.9,still), a picture at each of
+        // these seconds of its turn, "still" the one with Reduce Motion: `connect-<seconds>.png`.
+        if let moments = environment["TINYSA_SCREEN_SHOWCASE_CONNECT"]?.split(separator: ",") {
+          connect(.none)
+          DispatchQueue.main.asyncAfter(deadline: .now() + ConnectSceneRule.wait + 0.2) {
+            for moment in moments {
+              ConnectSceneView.reducesMotion = { moment == "still" }
+              connect(.at(Double(moment)))
+              save(picture(of: window), pictures.appendingPathComponent("connect-\(moment).png"))
+            }
+            connect(.found)
+            save(picture(of: window), pictures.appendingPathComponent("connect-found.png"))
+            exit(0)
+          }
+          return
+        }
         // The pictures Settings' themes are drawn from (TINYSA_SCREEN_SHOWCASE_THEME_ART, a folder): `ThemeArtwork`.
         if let folder = environment["TINYSA_SCREEN_SHOWCASE_THEME_ART"], let last = frames.last {
           return themeArt(window: window, last: last, hold: hold.state, folder: URL(fileURLWithPath: folder))

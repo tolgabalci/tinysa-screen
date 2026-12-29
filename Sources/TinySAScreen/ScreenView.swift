@@ -305,6 +305,7 @@ final class ScreenView: NSView {
     picture.frame = pictureRect.rect
     typed.frame = pictureRect.rect
     ink.frame = bounds
+    connectScene?.area = sides.area(in: bounds.size)
     for stroke in strokes { stroke.layer.path = path(stroke.points) }
     CATransaction.commit()
     drawPeaks()
@@ -436,6 +437,7 @@ final class ScreenView: NSView {
     set {
       guard newValue != peaks.labelColor else { return }
       peaks.labelColor = newValue
+      connectScene?.labelColor = newValue
       drawPeaks()
     }
   }
@@ -770,7 +772,9 @@ final class ScreenView: NSView {
   /// the latest frame and the peaks' state kept. Seen again, both are drawn once, as they are then.
   var drawingPaused = false {
     didSet {
-      guard drawingPaused != oldValue, !drawingPaused else { return }
+      guard drawingPaused != oldValue else { return }
+      connectScene?.plays = !drawingPaused
+      guard !drawingPaused else { return }
       if let shown { show(shown) }
       drawPeaks()
     }
@@ -788,11 +792,74 @@ final class ScreenView: NSView {
   }
   private var typedText: String?
 
-  /// Why the picture isn't live, or nil.
-  func say(_ note: String?) {
-    if let note, note != statusNote { announce(note) }
+  /// Why the picture isn't live, or nil. `shown`: whether the note shows, or the scene for no tinySA in its place and the
+  /// picture's, or neither yet (`ConnectSceneRule`).
+  func say(_ note: String?, shown: ConnectSceneRule.Shown = .picture) {
+    let before = spokenNote
     statusNote = note
+    connect = shown
+    if let spoken = spokenNote, spoken != before { announce(spoken) }
     updateNote()
+  }
+
+  /// What the note says, or the scene's words in its place.
+  private var spokenNote: String? {
+    switch connect {
+    case .picture: statusNote
+    case .nothing: nil
+    case .scene: ConnectSceneStory.spoken
+    }
+  }
+
+  /// The scene for no tinySA (`ConnectSceneView`), in the view while it shows and as it fades away.
+  private(set) var connectScene: ConnectSceneView?
+  private var connect = ConnectSceneRule.Shown.picture {
+    didSet {
+      guard connect != oldValue, (connect == .scene) != (oldValue == .scene) else { return }
+      if connect == .scene { showConnectScene() } else { hideConnectScene() }
+    }
+  }
+  /// How long the scene takes to come, and to go as the first picture comes.
+  private static let connectFade = (comes: 0.5, goes: 0.35)
+
+  private func showConnectScene() {
+    let scene = connectScene ?? ConnectSceneView(frame: bounds)
+    if connectScene == nil {
+      scene.autoresizingMask = [.width, .height]
+      addSubview(scene, positioned: .below, relativeTo: noteBox)
+      connectScene = scene
+      scene.alphaValue = 0
+    }
+    scene.labelColor = peakLabelColor
+    scene.area = sides.area(in: bounds.size)
+    scene.plays = !drawingPaused
+    fadeConnectScene(to: 1, Self.connectFade.comes)
+  }
+
+  private func hideConnectScene() { fadeConnectScene(to: 0, Self.connectFade.goes) }
+
+  /// The scene comes as the picture there was goes, with its peaks, or the other way round.
+  private func fadeConnectScene(to alpha: CGFloat, _ seconds: TimeInterval) {
+    guard let scene = connectScene else { return }
+    let seconds = window?.isVisible == true && !drawingPaused ? seconds : 0
+    CATransaction.begin()
+    CATransaction.setAnimationDuration(seconds)
+    CATransaction.setDisableActions(seconds == 0)
+    for layer in [picture, typed, peaks.layer] { layer.opacity = Float(1 - alpha) }
+    CATransaction.commit()
+    let gone = { [weak self, weak scene] in
+      guard let self, let scene, self.connect != .scene, self.connectScene === scene else { return }
+      scene.removeFromSuperview()
+      self.connectScene = nil
+    }
+    guard seconds > 0 else {
+      scene.alphaValue = alpha
+      return gone()
+    }
+    NSAnimationContext.runAnimationGroup({ context in
+      context.duration = seconds
+      scene.animator().alphaValue = alpha
+    }, completionHandler: { MainActor.assumeIsolated(gone) })
   }
 
   /// A screenshot taken: the picture goes white for a moment and fades back, like a camera's flash (gentler with Reduce
@@ -868,6 +935,7 @@ final class ScreenView: NSView {
 
   /// The note shown now: why the picture isn't live, a note for a moment, or advice; and whether advice's button shows.
   private var shownNote: (text: String?, advice: Bool) {
+    if connect != .picture { return (flashNote, false) }  // the scene has words of its own in the session's note's place
     if let note = statusNote ?? flashNote { return (note, false) }
     return (adviceNote, adviceNote != nil && adviceAction != nil && !adviceButton.title.isEmpty)
   }
@@ -900,6 +968,7 @@ final class ScreenView: NSView {
   }
 
   private var accessibilityText: String {
+    if connect == .scene { return ConnectSceneStory.spoken }
     var text = statusNote ?? adviceNote ?? "Live"
     if let typedText { text += ", \(typedText) typed on the tinySA's keypad" }
     switch tool {
@@ -1435,6 +1504,10 @@ final class ScreenView: NSView {
     let activating = activatingDown == event.timestamp
     activatingDown = nil
     // A ⌘-click labels the peak there, the one that brings the window forward too; with the pointer or the pen, theirs.
+    if tool == .none, connect == .scene {
+      Self.log.notice("press on the scene for no tinySA: its drag the window's")
+      return holdOffPicture(event, activating: activating)
+    }
     if tool == .none, event.modifierFlags.contains(.command), let onLabelClick {
       Self.log.notice("⌘-click: a label by hand")
       // On a label's box: its peak (one added by hand is taken away there, another plays the error sound).
@@ -1472,7 +1545,7 @@ final class ScreenView: NSView {
       return
     }
     forgetPressesKept()
-    if tool == .none { press(event, long: true) }
+    if tool == .none, connect != .scene { press(event, long: true) }
   }
 
   override func rightMouseDragged(with event: NSEvent) { mouseDragged(with: event) }

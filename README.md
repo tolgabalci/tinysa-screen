@@ -395,7 +395,7 @@ screen as it draws it. [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) covers the f
 
 | Message or symptom | Fix |
 | --- | --- |
-| "No tinySA found. Connect it with a USB cable and switch it on." | Check the cable. A charging-only cable doesn't carry data. |
+| "No tinySA connected" in the window, or "No tinySA found" from a command. | Check the cable. A charging-only cable doesn't carry data. |
 | "The tinySA is in use by another program" | Quit that program (another viewer, a terminal, NanoVNA-Saver or QtTinySA), or have it [borrow](docs/INTEGRATION.md#borrowing) the tinySA. |
 | "The tinySA doesn't answer over USB." | Switch the tinySA off and on. Firmware before v1.4-223 could stop answering after hours of use, so [update it](#updating-the-firmware). |
 | The tinySA's screen froze after tinySA Screen crashed | Open tinySA Screen again, or switch the tinySA off and on. |

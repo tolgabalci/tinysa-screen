@@ -4,6 +4,11 @@ import os
 
 /// What the window shows besides the picture.
 public struct Status: Equatable, Sendable {
+  /// The notes of no tinySA on USB: none found, and the one that was there gone. The window has a scene for them
+  /// (`ConnectSceneRule`), and programs get the words.
+  public static let notFound = "No tinySA found. Connect it with a USB cable and switch it on."
+  public static let disconnected = "The tinySA was disconnected. Plug it in again, or switch it on."
+
   /// Where the picture comes from, for `tinysa-screen status` and a GIF's comment: the analyzer and its firmware, or
   /// the feeding program.
   public var source: String
@@ -1059,7 +1064,7 @@ public final class Session {
           return
         }
       #endif
-      if borrowAsked == nil { failJobs(lastStatus?.note ?? "No tinySA found. Connect it with a USB cable and switch it on.") }
+      if borrowAsked == nil { failJobs(lastStatus?.note ?? Status.notFound) }
       connect()
     } else {
       pump()
@@ -1123,7 +1128,7 @@ public final class Session {
       #endif
       publish(
         Status(
-          source: "", note: "No tinySA found. Connect it with a USB cable and switch it on.", why: "usb",
+          source: "", note: Status.notFound, why: "usb",
           controllable: false))
       pause(1)
       return
@@ -1340,7 +1345,7 @@ public final class Session {
       }
       publish(
         Status(
-          source: "", note: "The tinySA was disconnected. Plug it in again, or switch it on.", why: "usb",
+          source: "", note: Status.disconnected, why: "usb",
           controllable: false))
       pause(1)
     }

@@ -157,6 +157,8 @@ put a window on the screen and never open a USB port. A feature or a bug is chec
   Last recording's picture and glow), and prints as they come Last recording's pictures, its glow and each time the
   main thread was held over 50 ms. Run it on an optimized build with the showcase compiled in
   (`swift build -c release -Xswiftc -DDEBUG`): a debug build reads a long recording too slowly.
+- `TINYSA_SCREEN_SHOWCASE_CONNECT=0.3,2.9,6.2,still` pictures the scene for no tinySA in the window at those seconds of
+  its turn (`connect-<seconds>.png`), `still` as with Reduce Motion on, at any `_WIDTH`, look and theme colour.
 - `TINYSA_SCREEN_SHOWCASE_PREVIEW=<a GIF>` pictures what Last recording's preview holds for that GIF, dark and light,
   and says which frame it picked. `TINYSA_SCREEN_SHOWCASE_PREVIEW_PATH` sets the path it shows, such as a long one. The popover's own frame and arrow can't be pictured. A theme colour for a
   picture goes in the binary's own settings (`defaults write tinysa-screen themeColor green`).
@@ -507,6 +509,12 @@ bundle's binary for live checks of the peak hold or `peaks`, and read labels off
   Traces 3 and 4 are the user's. Reset and Settings › Recommended Setup set these, and the check at launch offers to.
 - **Adaptive over fixed.** When one of the analyzer's AUTO features misbehaves, keep it automatic and calm it with a
   hold, instead of fixing a value that suits one set-up.
+- **No tinySA connected.** The window shows a scene of how to connect one, only for "No tinySA found" and never for another
+  note (`ConnectSceneRule`): not before a search found nothing, not over a replay or a program's picture, and gone with the
+  first picture. Its sizes, places and times are in `ConnectSceneStory`, its colours and parts in `ConnectSceneArt`.
+  Each part is drawn once into a layer and Core Animation moves it, so the app does no work while it plays, and it
+  has no animation at all while the window can't be seen or with Reduce Motion on. Nothing is drawn behind it.
+  Programs and commands get the session's words (`Status.notFound`).
 - **The window shows the analyzer.** While a program uses the analyzer through tinySA Screen, the window keeps showing
   the analyzer's screen.
 - **App Nap.** The session holds an activity with `.latencyCritical` while the port is open. Without it, macOS slows

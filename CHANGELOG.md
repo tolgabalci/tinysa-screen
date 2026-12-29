@@ -4,6 +4,12 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 
 ## 1.9.1 (unreleased)
 
+### Added
+
+- With no tinySA connected, the window shows how to connect one: an animation of the USB cable going into the Mac, the
+  tinySA switched on and its picture on both screens, in the window's own theme and theme color. With the Mac's Reduce
+  Motion on, it's one still picture.
+
 ### Fixed
 
 - A marker or the trigger line dragged on the picture no longer stops the tinySA. The app waited for the end of a drawing
