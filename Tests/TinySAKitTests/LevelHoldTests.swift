@@ -28,6 +28,10 @@ final class LevelHoldTests: XCTestCase {
     shoulder[202] = -46
     XCTAssertEqual(LevelHold.peaks(in: shoulder, count: 9), [200])
     XCTAssertEqual(LevelHold.peaks(in: sweep(), count: 9), [], "noise alone")
+    // Two tops of one level with a small dip between them are one signal, its first top; far down between them, two.
+    let one = sweep([106: -20, 107: -13.5, 108: -15, 109: -13.5, 110: -13.5, 111: -13.5, 112: -20])
+    XCTAssertEqual(LevelHold.peaks(in: one, count: 9), [107])
+    XCTAssertEqual(LevelHold.peaks(in: sweep([100: -40, 200: -40, 300: -40]), count: 9).sorted(), [100, 200, 300])
   }
 
   func testTheHoldKeepsEachPointsHighest() throws {

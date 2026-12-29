@@ -81,6 +81,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   new peak near a cleared one had its time.
 - With tinySA Markers, a burst that comes while the tinySA's menu is open has its marker as soon as the menu closes. With
   Peak hold time at Until Cleared it could take a minute.
+- With tinySA Markers, a signal with two tops of the same level has one marker. A dip of 1.5 dB between them was enough for
+  two.
 - With tinySA Markers, no marker is placed while the tinySA's menu is open. MODIFY MARKERS › DELETE could take the marker
   just placed instead of the one chosen.
 - With tinySA Markers, the side list starts with the peaks the app puts the markers on. It could start with rows of
