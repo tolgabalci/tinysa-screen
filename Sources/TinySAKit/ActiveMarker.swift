@@ -44,8 +44,9 @@ public final class ActiveMarker: @unchecked Sendable {
   /// The firmware versions `commands` are for, by the number after "v1.4-". DELETE is the eighth button of MODIFY
   /// MARKERS, the first of the seventh, MARKER, in every version from v1.4-105, on the tinySA and the tinySA Ultra
   /// alike. The `menu` command counts them from 1 since v1.4-106, and closes a menu alone since v1.4-109
-  /// (`AnalyzerSetup.multiBandPressVersions`). A newer version than v1.4-345 joins once its menus have been read.
-  static let versions = 109...345
+  /// (`AnalyzerSetup.multiBandPressVersions`). v1.4-366 has the buttons in the same places, and still draws MODIFY
+  /// MARKERS with no text where no marker is chosen. A newer version joins once its menus have been read.
+  static let versions = 109...366
 
   /// Whether DELETE is known to be where `commands` press it on firmware `version`; not when the version isn't known.
   public static func deletes(firmware version: String?) -> Bool {

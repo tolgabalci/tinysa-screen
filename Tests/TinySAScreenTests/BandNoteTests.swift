@@ -9,8 +9,8 @@ final class BandNoteTests: XCTestCase {
   /// the window says what happened and what to do in place of the band's name.
   func testABandChosenWhileMultiBandStaysOnSaysWhatToDo() {
     XCTAssertEqual(
-      BandController.bandWaits(AnalyzerSetup.multiBandLeftOn(firmware: "v1.4-346")),
-      "MULTI BAND was left on, because the place of its button isn't known on firmware v1.4-346. Turn it off on the "
+      BandController.bandWaits(AnalyzerSetup.multiBandLeftOn(firmware: "v1.4-367")),
+      "MULTI BAND was left on, because the place of its button isn't known on firmware v1.4-367. Turn it off on the "
         + "tinySA with FREQUENCY › MULTI BAND, then choose the band again.")
   }
 }

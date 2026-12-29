@@ -343,32 +343,32 @@ final class AnalyzerSetupTests: XCTestCase {
   }
 
   /// MULTI BAND has no console command, so its button is pressed by its place in the menu (`menu 3 6`), and only on
-  /// firmware where that place is known from its source: v1.4-109 to v1.4-345 of the tinySA Ultra's. On v1.4-105 the
+  /// firmware where that place is known from its source: v1.4-109 to v1.4-366 of the tinySA Ultra's. On v1.4-105 the
   /// same command pressed a button of LEVEL's menu, and a newer version's menus aren't known until they're read. There
   /// MULTI BAND is left on, nothing is pressed, and the set-up says what to do.
   func testMultiBandIsPressedOnlyOnFirmwareWhereItsButtonIsKnown() {
-    for known in ["v1.4-109", "v1.4-252", "v1.4-333", "v1.4-345", "tinySA4_v1.4-333-g347a1df"] {
+    for known in ["v1.4-109", "v1.4-252", "v1.4-333", "v1.4-345", "v1.4-366", "tinySA4_v1.4-333-g347a1df"] {
       XCTAssertTrue(AnalyzerSetup.pressesMultiBand(firmware: known), known)
     }
-    for unknown in ["v1.4-105", "v1.4-108", "v1.4-346", "v1.4-1090", "v1.4", "v1.5-12", "v1.2.52", "", "tinySA4"] {
+    for unknown in ["v1.4-105", "v1.4-108", "v1.4-367", "v1.4-1090", "v1.4", "v1.5-12", "v1.2.52", "", "tinySA4"] {
       XCTAssertFalse(AnalyzerSetup.pressesMultiBand(firmware: unknown), unknown)
     }
     XCTAssertFalse(AnalyzerSetup.pressesMultiBand(firmware: nil), "not known")
     // Escape closes a menu with `menu` alone wherever it starts from the main screen (v1.4-109 on), its buttons' places
     // aside: so a locked display's menu closes too.
-    for closes in ["v1.4-109", "v1.4-345", "v1.4-346", "tinySA4_v1.4-345-gf38c7d7"] {
+    for closes in ["v1.4-109", "v1.4-345", "v1.4-367", "tinySA4_v1.4-345-gf38c7d7"] {
       XCTAssertTrue(AnalyzerSetup.closesMenuByCommand(firmware: closes), closes)
     }
     for not in ["v1.4-105", "v1.4-108", "v1.4", "v1.2.52", "", "tinySA4"] {
       XCTAssertFalse(AnalyzerSetup.closesMenuByCommand(firmware: not), not)
     }
     XCTAssertFalse(AnalyzerSetup.closesMenuByCommand(firmware: nil))
-    // Reset presses UNLOCK DISPLAY where DISPLAY › LOCK DISPLAY's place is known from the source: v1.4-333 to v1.4-345.
+    // Reset presses UNLOCK DISPLAY where DISPLAY › LOCK DISPLAY's place is known: v1.4-333 to v1.4-366.
     XCTAssertEqual(AnalyzerSetup.unlockPress, ["menu 6 9 2", "menu"])
-    for known in ["v1.4-333", "v1.4-345", "tinySA4_v1.4-345-gf38c7d7"] {
+    for known in ["v1.4-333", "v1.4-345", "v1.4-366", "tinySA4_v1.4-366-g5bec51b"] {
       XCTAssertTrue(AnalyzerSetup.pressesUnlock(firmware: known), known)
     }
-    for unknown in ["v1.4-332", "v1.4-346", "v1.4", "", "tinySA4"] {
+    for unknown in ["v1.4-332", "v1.4-367", "v1.4", "", "tinySA4"] {
       XCTAssertFalse(AnalyzerSetup.pressesUnlock(firmware: unknown), unknown)
     }
     XCTAssertFalse(AnalyzerSetup.pressesUnlock(firmware: nil))
@@ -379,7 +379,7 @@ final class AnalyzerSetupTests: XCTestCase {
     let differences = AnalyzerSetup.differences(state, items: [.multiBand])
     let band = SweepRange(start: 902_000_000, stop: 928_000_000)
     // Nothing pressed, and no span set either: it would have no effect while MULTI BAND is on.
-    XCTAssertEqual(AnalyzerSetup.commands(for: differences, state: state, span: band, firmware: "v1.4-346"), [])
+    XCTAssertEqual(AnalyzerSetup.commands(for: differences, state: state, span: band, firmware: "v1.4-367"), [])
     XCTAssertEqual(AnalyzerSetup.commands(for: differences, state: state, span: band, firmware: "v1.4-105"), [])
     XCTAssertEqual(AnalyzerSetup.commands(for: differences, state: state, span: band), [], "the firmware not known")
     XCTAssertEqual(
@@ -388,20 +388,20 @@ final class AnalyzerSetupTests: XCTestCase {
     // The rest of a set-up goes on without it.
     state.unit = "dBµV"
     let more = AnalyzerSetup.differences(state, items: [.multiBand, .dBm])
-    XCTAssertEqual(AnalyzerSetup.commands(for: more, state: state, span: band, firmware: "v1.4-346"), ["trace dBm"])
+    XCTAssertEqual(AnalyzerSetup.commands(for: more, state: state, span: band, firmware: "v1.4-367"), ["trace dBm"])
     // Zero span with it: the span is still put back, as before.
     state.unit = "dBm"
     state.span = SweepRange(start: 915_000_000, stop: 915_000_000)
     let both = AnalyzerSetup.differences(state, items: [.multiBand, .span])
     XCTAssertEqual(
-      AnalyzerSetup.commands(for: both, state: state, span: band, firmware: "v1.4-346"), ["sweep 902000000 928000000"])
+      AnalyzerSetup.commands(for: both, state: state, span: band, firmware: "v1.4-367"), ["sweep 902000000 928000000"])
 
     // What the set-up says of it: what happened, then what to do, the firmware named when it's known.
-    let left = AnalyzerSetup.explaining(differences, notPressedOn: "v1.4-346")
+    let left = AnalyzerSetup.explaining(differences, notPressedOn: "v1.4-367")
     XCTAssertEqual(left.map(\.item), [.multiBand])
     XCTAssertEqual(
       left.first?.now,
-      "MULTI BAND was left on, because the place of its button isn't known on firmware v1.4-346. Turn it off on the "
+      "MULTI BAND was left on, because the place of its button isn't known on firmware v1.4-367. Turn it off on the "
         + "tinySA with FREQUENCY › MULTI BAND")
     XCTAssertEqual(
       AnalyzerSetup.multiBandLeftOn(firmware: nil),

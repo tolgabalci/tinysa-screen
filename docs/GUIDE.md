@@ -647,7 +647,7 @@ program. Settings › **Recommended Setup** chooses what it sets:
 | Ref Level | Auto (set by hand, it can leave the trace above or below the graph) | LEVEL › REF LEVEL › AUTO |
 | Attenuation | Auto where it's 0 dB by hand, kept calm by Attenuation hold. Set by hand above 0 dB, it's left as it is | LEVEL › ATTENUATE › AUTO |
 
-Reset also unlocks the tinySA's display (DISPLAY › LOCK DISPLAY › UNLOCK DISPLAY), on firmware v1.4-333 to v1.4-345.
+Reset also unlocks the tinySA's display (DISPLAY › LOCK DISPLAY › UNLOCK DISPLAY), on firmware v1.4-333 to v1.4-366.
 A locked display ignores every touch, clicks in the window among them, and nothing shows that it's locked.
 
 In another level unit (LEVEL › UNIT), tinySA Screen follows the tinySA. In dBmV, dBµV or dBV the peaks, the Side List, its
@@ -700,7 +700,7 @@ What tinySA Screen tells from the tinySA:
   any span set, the Band menu's too. MEASURE › HARMONIC turns it on with a band at each harmonic, and MEASURE › OFF
   leaves it on. The tinySA has no console command for it, so Reset presses FREQUENCY › MULTI BAND and then puts back
   the last span tinySA Screen saw. A band chosen while it's on turns it off first. The button is pressed by its place
-  in the menu, which is known for firmware v1.4-109 to v1.4-345. On another version MULTI BAND is left on, and the
+  in the menu, which is known for firmware v1.4-109 to v1.4-366. On another version MULTI BAND is left on, and the
   window says to turn it off on the tinySA (FREQUENCY › MULTI BAND). While it's on, its frequency line names no start
   or stop and the labels can't be read, so Peak hold stands aside. The window says so, with **Turn MULTI BAND Off**.
 - **Paused**, or a **trigger** armed (NORMAL or SINGLE): the panel says PAUSED or ARMED, and Reset sets the tinySA

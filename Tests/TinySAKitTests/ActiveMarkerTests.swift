@@ -59,10 +59,10 @@ final class ActiveMarkerTests: XCTestCase {
 
   /// DELETE is pressed only on firmware whose menus were read, and taken for no change of span, timing or traces.
   func testWhereDeleteIsPressed() {
-    for version in ["v1.4-109", "v1.4-333", "tinySA4_v1.4-345-gf38c7d7", "tinySA_v1.4-222-g1"] {
+    for version in ["v1.4-109", "v1.4-333", "tinySA4_v1.4-366-g5bec51b", "tinySA_v1.4-222-g1"] {
       XCTAssertTrue(ActiveMarker.deletes(firmware: version), version)
     }
-    for version in ["v1.4-105", "v1.4-108", "v1.4-346", "v1.3-345", "", nil] {
+    for version in ["v1.4-105", "v1.4-108", "v1.4-367", "v1.3-345", "", nil] {
       XCTAssertFalse(ActiveMarker.deletes(firmware: version), version ?? "none")
     }
     for line in ActiveMarker.commands {

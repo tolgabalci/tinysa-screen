@@ -758,11 +758,12 @@ public enum AnalyzerSetup {
   /// The tinySA Ultra's firmware versions, by the number after "v1.4-", on which `multiBandPress` presses MULTI BAND
   /// and closes the menu, as the firmware's source has it. The `menu` command came in v1.4-105 numbering a menu's
   /// buttons from 0, so `menu 3 6` pressed a button of LEVEL's menu there. It numbers them from 1 since v1.4-106, and
-  /// since v1.4-109 it starts from the main screen, so `menu` alone closes a menu. From v1.4-109 to v1.4-345, the
-  /// newest when this was written, FREQUENCY is the top menu's third button and MULTI BAND its menu's sixth in every
-  /// version. Tried on a tinySA Ultra+ ZS406 with v1.4-333 and v1.4-345. A newer version joins once its menus have
-  /// been read: with a button added above it, the sixth would be ZERO SPAN, which opens a keypad.
-  public static let multiBandPressVersions = 109...345
+  /// since v1.4-109 it starts from the main screen, so `menu` alone closes a menu. From v1.4-109 to v1.4-345 FREQUENCY
+  /// is the top menu's third button and MULTI BAND its menu's sixth in every version, and so they are in v1.4-354's
+  /// source and v1.4-366's own file, the newest when this was written. Tried on a tinySA Ultra+ ZS406 with v1.4-333
+  /// and v1.4-345. A newer version joins once its menus have been read: with a button added above it, the sixth would
+  /// be ZERO SPAN, which opens a keypad.
+  public static let multiBandPressVersions = 109...366
 
   /// The number after "v1.4-" in a firmware's version: 333 in "v1.4-333", or as the analyzer says it,
   /// "tinySA4_v1.4-333-g347a1df". Nil for another, or none.
@@ -786,8 +787,8 @@ public enum AnalyzerSetup {
   public static let unlockPress = ["menu 6 9 2", "menu"]
 
   /// The firmware versions whose DISPLAY menu has LOCK DISPLAY as its ninth button under the top menu's sixth, as read
-  /// from the source at v1.4-333 and v1.4-345 (LOCK DISPLAY came in v1.4-52).
-  public static let unlockPressVersions = 333...345
+  /// from the source at v1.4-333, v1.4-345 and v1.4-354 and from v1.4-366's own file (LOCK DISPLAY came in v1.4-52).
+  public static let unlockPressVersions = 333...366
 
   /// Whether `unlockPress` presses UNLOCK DISPLAY on firmware `version`; not when the version isn't known.
   public static func pressesUnlock(firmware version: String?) -> Bool {

@@ -10,7 +10,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   that goes on for as long as the marker is held, so the tinySA stood still until the app was quit.
 - The tinySA's MARKER › MODIFY MARKERS menu opens after the app turned the tinySA's markers off. A tinySA Ultra+ (ZS406,
   v1.4-345) locked up there until it was switched off and on, as its firmware had no marker chosen. The app now
-  leaves one chosen, on firmware v1.4-109 to v1.4-345.
+  leaves one chosen, on firmware v1.4-109 to v1.4-366.
+- Reset turns MULTI BAND off and unlocks the tinySA's display on firmware up to v1.4-366 too. It did so up to v1.4-345, as the
+  places of those buttons in later versions weren't known.
 - Restarting into or out of Liquid Glass saves a recording under way or open in the editor. The app stopped answering at
   "Saving…", and the recording was lost.
 - After another span, the resolution bandwidth and sweep time are the new span's at once, in Settings › Device, `status`, the
