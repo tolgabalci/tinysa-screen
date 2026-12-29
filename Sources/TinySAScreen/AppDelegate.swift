@@ -4444,7 +4444,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         shown: shown, programHolds: programLock != nil,
         peaksChosen: Preferences.peakHold && !Preferences.analyzerMarkers, goingOff: goingOff,
         launchCheckOpen: launchCheckOpen, fed: status.feeder != nil, feederSays: status.feederMarkers,
-        goneBy: markersGoneBy),
+        goneBy: markersGoneBy, mayBeMeasure: measureWatch.mayBeMeasure),
       now: now)
     if verdict != .passedOver, !shown { markersMeasurement = nil }
     guard verdict == .own else { return }
@@ -4461,9 +4461,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let self else { return }
         self.markersChecking = false
         guard self.markersSeen.pictures >= 2, Preferences.peakHold, !Preferences.analyzerMarkers,
-          !self.launchCheckOpen
+          !self.launchCheckOpen, !self.measureWatch.mayBeMeasure
         else { return }
-        guard let measurement else { return self.switchToOwnMarkers() }
+        guard let measurement = measurement ?? self.measureWatch.measuring else { return self.switchToOwnMarkers() }
         self.markersMeasurement = measurement
         self.advise(
           .measurement, "MEASURE \(measurement) is running on the tinySA. Peak hold pauses while its markers show.",
@@ -4975,11 +4975,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   /// MEASURE as the panel or the set-up says it: once a measurement has ended, Trace 2, which it left frozen, is let go
-  /// (`MeasureWatch.told`), where the app has the tinySA to itself.
+  /// (`MeasureWatch.told`), and the marker it left on goes off, where the app has the tinySA to itself.
   private func measurementTold(_ name: String?) {
     measureWatch.told(name) { command, done in
       guard traces.available, programLock == nil, status.feeder == nil, automation?.sessions.all.isEmpty ?? true else {
         return done(false)
+      }
+      // The tinySA leaves marker 1 on as a measurement ends: not the person's choice of markers, so with the app's own
+      // peaks chosen it goes off, and they carry on, Max Decay as it is.
+      if Preferences.peakHold, !Preferences.analyzerMarkers {
+        leaveHeldTraceOff = true
+        hideOwnMarkers()
       }
       session.send([command]) { [weak self] result in
         let taken = (try? result.get()).map { $0.allSatisfy { AnalyzerConsole.refusal($0, to: command) == nil } } ?? false

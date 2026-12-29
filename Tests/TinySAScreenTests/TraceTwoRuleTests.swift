@@ -97,6 +97,7 @@ final class TraceTwoRuleTests: XCTestCase {
     XCTAssertTrue(DecayRule.afterMarkersOff(hidByPerson: false, held: AnalyzerMarkers.holdTrace))
     XCTAssertTrue(DecayRule.afterMarkersOff(hidByPerson: true, held: AnalyzerMarkers.formerHoldTrace))
     XCTAssertTrue(DecayRule.afterMarkersOff(hidByPerson: false, held: nil))
+    XCTAssertFalse(DecayRule.afterMarkersOff(hidByPerson: true, held: nil), "the marker a measurement left on")
     var rule = DecayRule()
     _ = rule.look(hidden: false, markers: true)
     rule.done(hidden: false, markers: false)  // as the window notes it, not acted on

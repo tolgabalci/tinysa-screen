@@ -114,6 +114,9 @@ public final class MeasureWatch: @unchecked Sendable {
     }
   }
 
+  /// The measurement running, as last told: a picture from as it began can show its markers and not its name yet.
+  public var measuring: String? { lock.locked { running } }
+
   /// Another analyzer, or none.
   public func reset() { lock.locked { (count, running, leftFrozen) = (Count(), nil, false) } }
 }

@@ -26,6 +26,15 @@ final class MarkersSeenTests: XCTestCase {
     XCTAssertEqual(seen.count(picture(), now: now), .counted)
   }
 
+  /// MEASURE's markers show before the tinySA has drawn the panel that names it: not the person's until that's read.
+  func testMarkersThatMayBeAMeasurementsWait() {
+    var seen = MarkersSeen()
+    var maybe = picture()
+    maybe.mayBeMeasure = true
+    for _ in 0..<5 { XCTAssertEqual(seen.count(maybe, now: now), .counted) }
+    XCTAssertEqual(seen.count(picture(), now: now), .own, "the panel read: counted from the first picture on")
+  }
+
   /// A tinySA at its defaults shows marker 1. From the tinySA found to the launch question answered, its pictures
   /// never switch Peaks to tinySA Markers, however many come.
   func testNothingCountsWhileTheCheckAtLaunchIsOpen() {

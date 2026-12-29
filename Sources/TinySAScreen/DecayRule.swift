@@ -46,9 +46,10 @@ struct DecayRule: Equatable {
   mutating func waits() { pending = true }
 
   /// Whether Max Decay is hidden or shown as the rule has it once the tinySA's markers are off: not when they went
-  /// because the person turned their Trace 2 off (`hidByPerson`), which stays off.
+  /// because the person turned their Trace 2 off (`hidByPerson`), which stays off, nor when they held no trace and only
+  /// went as a measurement ended, where Max Decay stays as the person has it.
   static func afterMarkersOff(hidByPerson: Bool, held: Int?) -> Bool {
-    !(hidByPerson && held == AnalyzerMarkers.holdTrace)
+    !(hidByPerson && (held == nil || held == AnalyzerMarkers.holdTrace))
   }
 }
 

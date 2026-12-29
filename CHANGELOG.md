@@ -92,6 +92,9 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - With tinySA Markers, a burst is held for its whole Peak hold time. One could be lost if it came just as the app put
   another level back at the same frequency.
 - The side list no longer fills the Mac's log with "invalid numeric value" errors as rows come.
+- MEASURE on the tinySA itself leaves the Peaks menu as it is. In Labels, a measurement changed it to tinySA Markers as it started
+  or a minute after it ended, as the tinySA's own markers were taken for ones turned on there. The marker the tinySA
+  leaves on as a measurement ends now goes off, and the labels carry on.
 
 ## 1.9.0 (2026-12-24)
 

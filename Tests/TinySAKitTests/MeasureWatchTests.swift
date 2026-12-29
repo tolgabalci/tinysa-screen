@@ -51,10 +51,13 @@ final class MeasureWatchTests: XCTestCase {
       }
     }
     tell(nil)
+    XCTAssertNil(watch.measuring)
     tell("SNR")
     tell("SNR")
     XCTAssertEqual(sent, [], "none has ended")
+    XCTAssertEqual(watch.measuring, "SNR")
     tell(nil)
+    XCTAssertNil(watch.measuring)
     XCTAssertEqual(sent, ["trace 2 freeze off"], "refused, a keypad open")
     answer = nil
     tell(nil)

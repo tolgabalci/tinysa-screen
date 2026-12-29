@@ -80,10 +80,13 @@ public struct MarkersSeen: Equatable, Sendable {
     public var feederSays: String?
     /// The grace after a choice or a feeder's first pictures (`MarkersWait.goneBy`).
     public var goneBy: Date
+    /// A menu closed and the panel not read since (`MeasureWatch.mayBeMeasure`): they may be a measurement's.
+    public var mayBeMeasure: Bool
 
     public init(
       shown: Bool, programHolds: Bool = false, peaksChosen: Bool = true, goingOff: Bool = false,
-      launchCheckOpen: Bool = false, fed: Bool = false, feederSays: String? = nil, goneBy: Date = .distantPast
+      launchCheckOpen: Bool = false, fed: Bool = false, feederSays: String? = nil, goneBy: Date = .distantPast,
+      mayBeMeasure: Bool = false
     ) {
       self.shown = shown
       self.programHolds = programHolds
@@ -93,6 +96,7 @@ public struct MarkersSeen: Equatable, Sendable {
       self.fed = fed
       self.feederSays = feederSays
       self.goneBy = goneBy
+      self.mayBeMeasure = mayBeMeasure
     }
   }
 
@@ -132,7 +136,7 @@ public struct MarkersSeen: Equatable, Sendable {
     // Two pictures or more: markers that came during the grace and stayed count once it's over. A feeder that follows
     // the window's choice and says its markers are off needs no grace: any seen now are new.
     let graceOver = now > picture.goneBy || (picture.fed && picture.feederSays == "off")
-    return pictures >= 2 && graceOver ? .own : .counted
+    return pictures >= 2 && graceOver && !picture.mayBeMeasure ? .own : .counted
   }
 }
 
