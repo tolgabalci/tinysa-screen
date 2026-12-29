@@ -456,6 +456,34 @@ final class MarkerPlacementTests: XCTestCase {
     XCTAssertEqual(round.on, [1: 50], "still off")
   }
 
+  /// The peak of a marker turned off gone in the look another comes in, far away: the marker is free, the other marked.
+  /// Its number went to the other, which had no marker, and the marker stayed off.
+  func testANewPeakDoesntTakeTheNumberOfOneGone() {
+    var round = Round(span: span)
+    round.place([50: -20, 150: -30])
+    XCTAssertEqual(round.turnOff(2), [2])
+    round.place([50: -20, 300: -30])
+    XCTAssertEqual(round.placement.off, [:])
+    XCTAssertEqual(round.on, [1: 50, 2: 300])
+  }
+
+  /// The peak of a marker turned off gone, others held as near as a peak's own top may wander (channels 8 points apart,
+  /// as an RFID reader's), marked or past the Number of peaks: none of them takes its place.
+  func testAPeakGoneDoesntPassToOneBesideIt() {
+    for count in [2, 5] {
+      var round = Round(count: count, span: span)
+      let tops = [50: -20.0, 150: -30, 158: -40, 142: -42]
+      round.place(tops)
+      XCTAssertEqual(round.on[2], 150)
+      XCTAssertEqual(round.turnOff(2), [2])
+      round.place(tops)
+      XCTAssertEqual(round.placement.off.keys.sorted(), [2])
+      round.place(tops.filter { $0.key != 150 })
+      XCTAssertEqual(round.placement.off, [:], "count \(count)")
+      XCTAssertEqual(round.on.count, min(count, 3))
+    }
+  }
+
   /// Marker 1 turned off: the others stay on their signals, none moves to the highest in its place. On again at the
   /// tinySA: the app's own, on the peak it was on.
   func testMarkerOneTurnedOffAndOnAgain() {

@@ -534,6 +534,8 @@ public struct MarkerPlacement: Equatable, Sendable {
 /// trace shows, and nothing it holds goes unmarked while a marker is free.
 public struct HeldPeaks: Equatable, Sendable {
   private var known: [Known] = []
+  /// The points of the other peaks at the latest look, by the same rule, past the highest ones numbered.
+  private var others: [Int] = []
 
   private struct Known: Equatable, Sendable {
     var number: Int
@@ -544,7 +546,7 @@ public struct HeldPeaks: Equatable, Sendable {
   public init() {}
 
   /// Forgotten: the next look numbers its peaks afresh (another span, the held trace started over).
-  public mutating func forget() { known = [] }
+  public mutating func forget() { (known, others) = ([], []) }
 
   /// The point peak `number` was last at, nil once it isn't held.
   public func point(of number: Int) -> Int? { known.first { $0.number == number }?.point }
@@ -564,25 +566,27 @@ public struct HeldPeaks: Equatable, Sendable {
     rule: PeakRule, keeping: Set<Int> = [], at time: Date
   ) -> [MarkerPlacement.Peak] {
     guard levels.count == span.points, span.points > 1 else {
-      known = []
+      forget()
       return []
     }
-    let points = LevelHold.peaks(in: levels, count: count, rule: rule, live: live, bottomLevel: bottomLevel)
+    let ranked = LevelHold.peaks(in: levels, count: levels.count, rule: rule, live: live, bottomLevel: bottomLevel)
+    let points = Array(ranked.prefix(count))
     // Then the lower tops, for the peaks to keep.
-    var tops = points
+    var tops = ranked
     if !keeping.isEmpty {
       let anyHeight = PeakRule(minimumHeight: max(rule.minimum, PeakRule.allTops.minimum), relativeHeight: 0)
-      for rule in [rule, anyHeight] {
-        let more = LevelHold.peaks(in: levels, count: levels.count, rule: rule, live: live, bottomLevel: bottomLevel)
-        tops += more.filter { [tops] in !tops.contains($0) }
-      }
+      let more = LevelHold.peaks(in: levels, count: levels.count, rule: anyHeight, live: live, bottomLevel: bottomLevel)
+      tops += more.filter { !ranked.contains($0) }
     }
     // Each top is the peak known nearest to it, within reach, the nearest pairs first: a new top beside a peak never
-    // takes the number of the one that's still there.
+    // takes the number of the one that's still there, nor does a peak that goes pass its number to one beside it that
+    // was there before (`others`, after the numbered ones): on a busy band a marker turned off stayed off for the next
+    // peak, and the one after it.
+    let before = known.map(\.point) + others
     var pairs: [(top: Int, known: Int, away: Int)] = []
     for (i, point) in tops.enumerated() {
-      for (k, peak) in known.enumerated() where abs(peak.point - point) <= span.near {
-        pairs.append((i, k, abs(peak.point - point)))
+      for (k, was) in before.enumerated() where abs(was - point) <= span.near {
+        pairs.append((i, k, abs(was - point)))
       }
     }
     var peakOf = [Int?](repeating: nil, count: tops.count)
@@ -594,15 +598,17 @@ public struct HeldPeaks: Equatable, Sendable {
     }
     var now: [Known] = []
     for (i, point) in tops.enumerated() {
-      guard let k = peakOf[i], i < points.count || keeping.contains(known[k].number) else { continue }
+      guard let k = peakOf[i], k < known.count, i < points.count || keeping.contains(known[k].number) else { continue }
       now.append(Known(number: known[k].number, point: point, since: known[k].since))
     }
-    for i in points.indices where peakOf[i] == nil {
-      let taken = Set(now.map(\.number))
+    // A new one never takes the number of a peak just gone that's kept: its marker would go on being off for it.
+    for i in points.indices where (peakOf[i] ?? known.count) >= known.count {
+      let taken = Set(now.map(\.number)).union(keeping)
       let number = (1...).first { !taken.contains($0) }!
       now.append(Known(number: number, point: points[i], since: time))
     }
     known = now
+    others = ranked.filter { point in !now.contains { $0.point == point } }
     return points.compactMap { point in
       now.first { $0.point == point }.map {
         MarkerPlacement.Peak(number: $0.number, frequency: span.frequency(of: point), time: $0.since)
