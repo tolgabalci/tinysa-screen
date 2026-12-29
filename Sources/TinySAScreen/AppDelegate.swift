@@ -3068,7 +3068,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     view.peakReadouts = Preferences.peakDisplay.window
     view.showPeaks(livePeaks, continuing: false)
     updateReplayButton()
-    view.flash(caughtUp ? "Live" : "Replay stopped. Back to live.")
+    if let said = ConnectSceneRule.replayOver(caughtUp: caughtUp, note: status.note) { view.flash(said) }
   }
 
   private func updateReplayButton() {

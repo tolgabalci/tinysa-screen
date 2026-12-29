@@ -322,7 +322,7 @@ struct ConnectSceneArt {
     pen.stroke(Self.box(grip, 3.6), Self.grey(0, 0.22), 0.6)
   }
 
-  /// The cable and its plug drawn whole, `gap` from the port: the next turn's, which comes over this one's.
+  /// The cable and its plug drawn whole, `gap` from the port: the next turn's, which comes as this one's has gone.
   func cable(_ pen: Pen, gap: CGFloat) {
     let path = Self.cablePath(gap: gap)
     pen.context.setLineCap(.round)

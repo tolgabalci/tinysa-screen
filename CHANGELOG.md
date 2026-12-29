@@ -27,6 +27,7 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   second command was refused.
 - A command sent just after a setting no longer takes 10 seconds now and then. The live screen had just come back on, the tinySA
   was drawing, and the command's reply was lost. The commands behind it waited too.
+- A replay that ends with no tinySA connected no longer says "Live", and a stopped one no longer says "Back to live".
 - A new burst has its own time and its own row in the side list. One with the same frequency and level as a peak from long
   before was labeled with that peak's time, and had no row.
 - Record works as soon as the window opens: the recording starts with the tinySA's first picture. Before that picture, a second or

@@ -61,4 +61,13 @@ struct ConnectSceneRule {
     guard let due, !replaying, !pictured, now < due else { return nil }
     return due
   }
+
+  /// What's said as a replay is over, by the session's note. With no tinySA nothing is live to go back to: a replay that
+  /// came to its end says nothing, and one that was stopped only that.
+  static func replayOver(caughtUp: Bool, note: String?) -> String? {
+    guard note == Status.notFound || note == Status.disconnected else {
+      return caughtUp ? "Live" : "Replay stopped. Back to live."
+    }
+    return caughtUp ? nil : "Replay stopped."
+  }
 }

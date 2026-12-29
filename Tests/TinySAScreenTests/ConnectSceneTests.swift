@@ -94,6 +94,19 @@ final class ConnectSceneTests: XCTestCase {
     XCTAssertEqual(rule.shown(at: at(6)), .scene)
   }
 
+  /// With no tinySA nothing is live as a replay is over, and it isn't said to be. With one, and with a tinySA that's there
+  /// and waited for, it's as ever.
+  func testAReplayOverWithNoTinySASaysNothingIsLive() {
+    for note in [Status.notFound, Status.disconnected] {
+      XCTAssertNil(ConnectSceneRule.replayOver(caughtUp: true, note: note))
+      XCTAssertEqual(ConnectSceneRule.replayOver(caughtUp: false, note: note), "Replay stopped.")
+    }
+    for note in [nil, "Waiting for the tinySA. Check that it's switched on and connected by USB."] as [String?] {
+      XCTAssertEqual(ConnectSceneRule.replayOver(caughtUp: true, note: note), "Live")
+      XCTAssertEqual(ConnectSceneRule.replayOver(caughtUp: false, note: note), "Replay stopped. Back to live.")
+    }
+  }
+
   // MARK: In the picture's view
 
   private func view(_ size: CGSize = CGSize(width: 960, height: 640)) -> ScreenView {
@@ -227,6 +240,14 @@ final class ConnectSceneTests: XCTestCase {
     XCTAssertTrue(CATransform3DIsIdentity(scene.stageLayer.transform))
     XCTAssertEqual(scene.stageLayer.frame.width, scaled.width, accuracy: 25)
     XCTAssertGreaterThan(scene.animationsRunning, 10)
+  }
+
+  /// Never two cables at once: the plugged one has gone before the next turn's loose one comes.
+  func testThereIsOneCableAtATime() {
+    typealias Story = ConnectSceneStory
+    for t in stride(from: 0, through: Story.turn, by: 0.01) {
+      XCTAssertEqual(min(Story.cableIn.at(t), Story.cableOut.at(t)), 0, accuracy: 1e-9, "two cables at \(t)")
+    }
   }
 
   /// The end of a turn is the start of the next: nothing of it is left, and the next one's cable is there.

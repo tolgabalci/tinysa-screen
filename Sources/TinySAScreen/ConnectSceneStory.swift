@@ -83,10 +83,10 @@ enum ConnectSceneStory {
 
   /// How far the plug is from the port.
   static let plugGap = Track(spans: [0.9...1.75]) { Double(gap) * (1 - smooth($0, 0.9...1.75)) }
-  /// The cable plugged in, and the tinySA's switch at ON, give way to those of the next turn's start: that one comes over it in the first half of
-  /// the end, then the other goes, so what both have never dims.
-  static let cableIn = Track(spans: [(turn - 0.25)...turn]) { 1 - smooth($0, (turn - 0.25)...turn) }
-  static let cableOut = Track(spans: [(turn - 0.5)...(turn - 0.25)]) { smooth($0, (turn - 0.5)...(turn - 0.25)) }
+  /// The cable plugged in, and the tinySA's switch at ON, go in the first half of the end. Those of the next turn's start
+  /// come in the other half, so there's never more than one cable.
+  static let cableIn = Track(spans: [(turn - 0.5)...(turn - 0.25)]) { 1 - smooth($0, (turn - 0.5)...(turn - 0.25)) }
+  static let cableOut = Track(spans: [(turn - 0.25)...turn]) { smooth($0, (turn - 0.25)...turn) }
   /// The ring round the port as the plug is in, from 0 to 1.
   static let ring = Track(spans: [1.72...2.25]) { linear($0, 1.72...2.25) }
   /// The circle with the switch: a line grows from the tinySA, the circle a little past its size and back.
