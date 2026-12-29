@@ -645,9 +645,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let keeper: SetupKeeper = setupKeeper  // made above
     let panelWatch = self.panelWatch
     let measureWatch = self.measureWatch
-    measureWatch.onRead = { [heldMarkers] measurement in
+    measureWatch.onRead = { [weak self, heldMarkers] measurement in
       heldMarkers.measurementIs(measurement)
       keeper.measurementRead(measurement)
+      DispatchQueue.main.async { self?.measurementTold(measurement) }
     }
     _ = session.onFrame { [weak self] snapshot, time in
       let cover = ScreenState.of(snapshot)
@@ -4972,6 +4973,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     DispatchQueue.main.async { [weak self] in self?.analyzerFound() }
   }
 
+  /// MEASURE as the panel or the set-up says it: once a measurement has ended, Trace 2, which it left frozen, is let go
+  /// (`MeasureWatch.told`), where the app has the tinySA to itself.
+  private func measurementTold(_ name: String?) {
+    measureWatch.told(name) { command, done in
+      guard traces.available, programLock == nil, status.feeder == nil, automation?.sessions.all.isEmpty ?? true else {
+        return done(false)
+      }
+      session.send([command]) { [weak self] result in
+        let taken = (try? result.get()).map { $0.allSatisfy { AnalyzerConsole.refusal($0, to: command) == nil } } ?? false
+        done(taken)
+        DispatchQueue.main.async {
+          Self.log.notice("MEASURE is off: Trace 2, which it left frozen, \(taken ? "let go" : "not let go yet", privacy: .public)")
+          if taken { self?.setupKeeper.followed([command], ours: true) }
+        }
+      }
+    }
+  }
+
   /// The measurement the set-up's state last said (MEASURE), as told to the app's markers.
   private var measurementFromSetup: String?
 
@@ -5004,6 +5023,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if let panel = setup.panel, panel.measurement != measurementFromSetup {
       measurementFromSetup = panel.measurement
       heldMarkers.measurementIs(panel.measurement)
+      measurementTold(panel.measurement)
     }
     let span = setupKeeper.state.span
     if Self.anotherSpan(spanForPins, span) { heldMarkers.release(why: "another span") }

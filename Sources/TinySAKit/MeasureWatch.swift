@@ -83,6 +83,37 @@ public final class MeasureWatch: @unchecked Sendable {
     }
   }
 
+  /// The measurement last told (nil for none), whether one that ended has left Trace 2 frozen, and whether the command
+  /// for it is on its way.
+  private var running: String?
+  private var leftFrozen = false
+  private var sending = false
+
+  /// Lets Trace 2 go once a measurement has ended: the firmware freezes it as a measurement starts and as it ends
+  /// (sa_core.c `set_measurement`), its console doesn't say so, and nothing on the tinySA lets it go. After MEASURE › OFF
+  /// on a tinySA Ultra+ ZS406 on v1.4-345 none of its 450 points changed in 40 s, with new bursts on the screen.
+  public static let letGo = "trace 2 freeze off"
+
+  /// The measurement running, by its name, or nil for none, as the panel or the set-up says it, as often as they do.
+  /// `send` gets the command that lets Trace 2 go, and says whether the tinySA took it; until it has, it's sent again
+  /// the next time none is told running.
+  public func told(_ name: String?, send: (String, @escaping @Sendable (Bool) -> Void) -> Void) {
+    let due = lock.locked { () -> Bool in
+      if running != nil, name == nil { leftFrozen = true }
+      running = name
+      guard name == nil, leftFrozen, !sending else { return false }
+      sending = true
+      return true
+    }
+    guard due else { return }
+    send(Self.letGo) { [self] taken in
+      lock.locked {
+        sending = false
+        if taken { leftFrozen = false }
+      }
+    }
+  }
+
   /// Another analyzer, or none.
-  public func reset() { lock.locked { count = Count() } }
+  public func reset() { lock.locked { (count, running, leftFrozen) = (Count(), nil, false) } }
 }

@@ -38,6 +38,37 @@ final class MeasureWatchTests: XCTestCase {
     XCTAssertTrue(count.waiting)
   }
 
+  /// A measurement leaves Trace 2 frozen as it ends: let go once, and again only until the tinySA takes it.
+  func testTraceTwoIsLetGoOnceAMeasurementEnds() {
+    let watch = MeasureWatch()
+    var sent: [String] = []
+    var answer: Bool? = false
+    var late: ((Bool) -> Void)?
+    let tell = { (name: String?) in
+      watch.told(name) { command, done in
+        sent.append(command)
+        if let answer { done(answer) } else { late = done }
+      }
+    }
+    tell(nil)
+    tell("SNR")
+    tell("SNR")
+    XCTAssertEqual(sent, [], "none has ended")
+    tell(nil)
+    XCTAssertEqual(sent, ["trace 2 freeze off"], "refused, a keypad open")
+    answer = nil
+    tell(nil)
+    tell(nil)
+    XCTAssertEqual(sent.count, 2, "sent again, once while it's on its way")
+    late?(true)
+    tell(nil)
+    XCTAssertEqual(sent.count, 2, "let go")
+    tell("OIP3")
+    watch.reset()
+    tell(nil)
+    XCTAssertEqual(sent.count, 2, "another tinySA")
+  }
+
   /// The tinySA's own panels: −3dB WIDTH told as its menu closes, before anything waits no longer.
   func testTheMeasurementIsToldBeforeTheWaitEnds() throws {
     let watch = MeasureWatch()
