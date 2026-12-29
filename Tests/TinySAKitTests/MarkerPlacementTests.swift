@@ -517,6 +517,23 @@ final class MarkerPlacementTests: XCTestCase {
     XCTAssertEqual(round.on, [1: 50, 2: 150, 3: 250])
   }
 
+  /// Turned on again there once higher peaks have the Number of peaks: on, in place of the last marker, and no more of
+  /// them on. It was turned off again at once.
+  func testAMarkerTurnedOnAgainStaysOnPastTheNumberOfPeaks() {
+    var round = Round(count: 3, span: span)
+    round.place([50: -20, 150: -40, 250: -30])
+    XCTAssertEqual(round.on, [1: 50, 2: 250, 3: 150])
+    XCTAssertEqual(round.turnOff(3), [3])
+    let tops = [50: -20.0, 150: -40, 250: -30, 350: -25]
+    round.place(tops)
+    XCTAssertEqual(round.on, [1: 50, 2: 250, 4: 350])
+    XCTAssertEqual(round.placement.turnedOn(in: round.list(and: [3: 150])), [3])
+    let commands = round.place(tops)
+    XCTAssertEqual(round.on, [1: 50, 2: 250, 3: 350])
+    XCTAssertTrue(commands.contains("marker 4 off"), "\(commands)")
+    XCTAssertEqual(round.place(tops), [])
+  }
+
   /// Clear Peaks and another Peaks choice (`release`), the held trace started over and MEASURE each give it back. A list
   /// under another span than the markers were placed in tells nothing.
   func testWhatGivesAMarkerTurnedOffBack() {

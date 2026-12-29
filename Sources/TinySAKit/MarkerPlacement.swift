@@ -95,6 +95,8 @@ public struct MarkerPlacement: Equatable, Sendable {
   /// was on (`HeldPeaks`): left off, and no other marker put on that peak, while it's held (`free`), until they're
   /// turned on again there (`turnedOn`) or the held trace starts over.
   public private(set) var off: [Int: Int] = [:]
+  /// The markers just turned on again there (`turnedOn`): on a peak at the next placement (`assign`).
+  private var turnedOnAgain = Set<Int>()
   /// Whether the person turned the last marker off, not the app for want of a peak.
   public private(set) var emptied = false
   /// The span the app last placed the markers in.
@@ -241,6 +243,7 @@ public struct MarkerPlacement: Equatable, Sendable {
     for n in back { peakOf[n - 1] = off.removeValue(forKey: n) }
     if !back.isEmpty {
       mayBeOn.formUnion(back)
+      turnedOnAgain.formUnion(back)
       placed = nil
       emptied = false
     }
@@ -378,12 +381,15 @@ public struct MarkerPlacement: Equatable, Sendable {
   /// many as the markers not pinned at most.
   /// The markers the person turned off take none either. With marker 1 off, the others stay on their signals: none of
   /// them moves to the highest in its place.
+  /// One just turned on again there goes on its own peak, or, higher ones having taken the Number of peaks, on the peak
+  /// of the last marker on, which goes off: it was the one turned off again.
   public mutating func assign(_ targets: [(peak: Int, spot: Spot)]) -> [Spot?] {
     var slots = [Spot?](repeating: nil, count: AnalyzerMarkers.count)
     var peaks = [Int?](repeating: nil, count: AnalyzerMarkers.count)
     let own = (0..<AnalyzerMarkers.count).filter { pinned[$0 + 1] == nil }
     let free = own.filter { off[$0 + 1] == nil }
     let targets = Array(targets.prefix(free.count))
+    defer { turnedOnAgain = [] }
     guard let first = targets.first, let top = own.first else {
       peakOf = peaks
       return slots
@@ -412,6 +418,11 @@ public struct MarkerPlacement: Equatable, Sendable {
       guard let k = free.first(where: { peaks[$0] == nil }) else { break }
       slots[k] = target.spot
       peaks[k] = target.peak
+    }
+    for k in turnedOnAgain.map({ $0 - 1 }).sorted() where free.contains(k) && peaks[k] == nil {
+      guard let last = free.last(where: { peaks[$0] != nil && $0 != top && !turnedOnAgain.contains($0 + 1) }) else { break }
+      slots.swapAt(k, last)
+      peaks.swapAt(k, last)
     }
     peakOf = peaks
     return slots
