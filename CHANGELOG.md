@@ -97,6 +97,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   leaves on as a measurement ends now goes off, and the labels carry on.
 - With tinySA Markers, a weak peak beside a strong one has its marker on its own top. It could go on the strong one's slope,
   beside the marker already there.
+- With tinySA Markers, a peak goes whole once its Peak hold time is over. Two points of its sides could stay up to a minute
+  longer, each with a marker and a row in the side list.
 
 ## 1.9.0 (2026-12-24)
 

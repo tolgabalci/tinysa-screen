@@ -349,6 +349,19 @@ final class RollingHoldTests: XCTestCase {
     XCTAssertEqual(hold.due(at: at(32.5)).map(\.point), [3])
   }
 
+  /// A peak goes whole: on its steep side a column holds the line from far below the point's level to far above it, so
+  /// its own level can't be told. Read 20 s later, that point goes with the peak's top all the same, not 20 s after it.
+  func testAPeaksSteepSideGoesWithItsTop() {
+    var hold = held(until: 1)
+    hold.seen(live([3: -20, 4: -30]), own: (0..<10).map { $0 == 3 ? -20 : $0 == 4 ? -65 : -90 }, at: at(2))
+    for second in 3...22 { hold.seen(live(), at: at(Double(second))) }
+    var levels = Array(repeating: -90.0, count: 10)
+    (levels[3], levels[4]) = (-20, -40)
+    hold.exact(levels, at: at(22.5))
+    for second in 23...33 { hold.seen(live(), at: at(Double(second))) }
+    XCTAssertEqual(Set(hold.due(at: at(33.5)).map(\.point)), [3, 4])
+  }
+
   /// A point beside a strong neighbour: its column's top is the line rising to the neighbour, its own level lower. It's
   /// let go by the top (later rather than sooner) but lowered to its own level, never the line's.
   func testLoweredToThePointsOwnLevel() {

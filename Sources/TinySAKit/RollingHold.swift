@@ -172,8 +172,8 @@ public struct RollingHold: Equatable, Sendable {
     var restore: Double
   }
 
-  /// Each point's own highest level in the pictures since the last read: a rise a read finds that no picture showed is
-  /// timed by the read (`exact`).
+  /// The highest level drawn in each point's column in the pictures since the last read: a rise a read finds that no
+  /// picture showed is timed by the read (`exact`).
   private var sinceRead: [Double] = []
   /// When the latest picture came, and the gaps between pictures as they came (a sweep's time, as drawn).
   private var lastPicture: Date?
@@ -319,7 +319,7 @@ public struct RollingHold: Equatable, Sendable {
       case .level(let level):
         levels[i] = level
         owns[i] = min(point ?? level, level)
-        if !under(owns[i]) { sinceRead[i] = max(sinceRead[i], owns[i]) }
+        if !under(level) { sinceRead[i] = max(sinceRead[i], level) }
         held[i] = max(held[i], level)
       case .above(let top):
         held[i] = max(held[i], top)
@@ -466,9 +466,11 @@ public struct RollingHold: Equatable, Sendable {
     var missedLevels = [Double](repeating: -.infinity, count: levels.count)
     var anyMissed = false
     // Max Hold only rises where the live trace reached the new level: a rise since the last read that no picture
-    // showed (the point's own level not within the tolerance of it) is a level seen since then all the same (on a
+    // showed (its column not drawn up to within the tolerance of it) is a level seen since then all the same (on a
     // tinySA Ultra+ ZS406, noise rising 0.5 or 1 dB, no picture showing it, was let go a few seconds later). Counted as seen at the
-    // read, a little late rather than early. A rise a picture showed is timed by that picture.
+    // read, a little late rather than early. A rise a picture showed is timed by that picture. It goes by the column's
+    // top, as the level's own row can't be told on a peak's steep side: timed by the read, up to a minute later, two
+    // points of a peak's sides stayed after the rest of it had gone, and each had a marker.
     let before = lastRead.count == levels.count ? lastRead : held
     let shown = sinceRead.count == levels.count ? sinceRead : Array(repeating: -.infinity, count: levels.count)
     for i in levels.indices {
