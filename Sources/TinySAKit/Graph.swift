@@ -136,7 +136,9 @@ public struct Graph: Equatable, Sendable {
       }
     }
     let joined = joinedTops(on: screen, plates: plates, textBottom: textBottom)
-    return (left..<right).map { x -> (top: Int, bottom: Int)? in
+    // Where each column's live trace is if the white at the top of its run is the holds' alone (`liveOnly`).
+    var under = [(top: Int, bottom: Int)?](repeating: nil, count: right - left)
+    let runs = (left..<right).map { x -> (top: Int, bottom: Int)? in
       func isTrace(_ y: Int) -> Bool {
         let i = y * screen.width + x
         return Self.isTrace(screen.pixels[i]) && !plates[i]
@@ -153,24 +155,31 @@ public struct Graph: Equatable, Sendable {
         let last = bottom - 1
         var y = top
         var highestWhite: (top: Int, bottom: Int)?
+        var lowestWhite: (top: Int, bottom: Int)?
         while y <= last {
           guard isTrace(y) || isWhite(y) else {
             y += 1
             continue
           }
           let start = y
-          var yellow = false
+          var yellow: Int?
           while y <= last, isTrace(y) || isWhite(y) {
-            if isTrace(y) { yellow = true }
+            if yellow == nil, isTrace(y) { yellow = y }
             y += 1
           }
-          guard yellow else {
+          guard let yellow else {
             if highestWhite == nil { highestWhite = (start, y - 1) }
+            lowestWhite = (start, y - 1)
             continue
           }
           // Readouts' text with the live trace under the holds below it, all white there: text all the same.
           if y <= textBottom, y < bottom, (y..<bottom).contains(where: { isTrace($0) || isWhite($0) }) { continue }
+          if yellow > start { under[x - left] = (yellow, y - 1) }
           return (start, y - 1)
+        }
+        // A marker's symbol right under the white hides where the line goes on.
+        if let high = highestWhite, let low = lowestWhite, !plates[(high.bottom + 1) * screen.width + x] {
+          under[x - left] = low.top > high.top ? low : (high.bottom, high.bottom)
         }
         return highestWhite
       }
@@ -202,6 +211,57 @@ public struct Graph: Equatable, Sendable {
       }
       return nil
     }
+    guard whiteHidesLive else { return runs }
+    // White from a third of a division up: less is no other level (`RollingHold.tolerance`), and it's in all the noise.
+    let least = gridRows.count > 1 ? (gridRows[1] - gridRows[0]) / 3 : 8
+    for c in runs.indices {
+      if let run = runs[c], let low = under[c], low.top - run.top < least { under[c] = nil }
+    }
+    return Self.liveOnly(runs, under: under) { c, y in
+      let i = y * screen.width + left + c
+      let pixel = screen.pixels[i]
+      // The readouts in the graph's top divisions are in the holds' colours too.
+      return !plates[i] && (Self.isWhite(pixel) || (y > textBottom && AnalyzerMarkers.isMarkerColour(pixel)))
+    }
+  }
+
+  /// `runs` without the white that's the holds' alone, which begin where `under` says instead. After a burst Traces 2
+  /// and 3 lie on each other down its steep sides, white, and where such a side comes down to the noise the live yellow
+  /// touches it, or is under it: read as one run, the live trace was up there again. A burst's side counted as seen
+  /// again long after it, so it outlived its top and had a marker of its own (a tinySA Ultra+ ZS406, v1.4-345).
+  ///
+  /// The live trace is one line. So where it does go up, the live run of a column beside it goes up with it, or it's a
+  /// top, and the line down from it goes on in the next column about as far again. The white is the holds' where both
+  /// runs beside it are lower, and either neither of them comes to it, or they end near its foot and a hold's line goes
+  /// on up from its top (`isHold`).
+  static func liveOnly(
+    _ runs: [(top: Int, bottom: Int)?], under: [(top: Int, bottom: Int)?], isHold: (_ column: Int, _ row: Int) -> Bool
+  ) -> [(top: Int, bottom: Int)?] {
+    var runs = runs
+    var open = runs.indices.filter { under[$0] != nil }
+    var changed = true
+    while changed {
+      changed = false
+      for c in open {
+        guard let run = runs[c], let low = under[c] else { continue }
+        let columns = [c - 1, c + 1].filter { runs.indices.contains($0) }
+        let beside = columns.compactMap { runs[$0] }
+        guard beside.count == columns.count, let highest = beside.map(\.top).min(), highest > run.top + 1,
+          let lowest = beside.map(\.bottom).max()
+        else { continue }
+        let apart = highest > run.bottom + 1
+        let ends = (lowest - run.bottom) * 2 < run.bottom - run.top
+        guard
+          apart || ends
+            && ((run.top > 0 && isHold(c, run.top - 1))
+              || columns.contains { n in (max(run.top - 1, 0)...run.top).contains { isHold(n, $0) } })
+        else { continue }
+        runs[c] = low
+        open.removeAll { $0 == c }
+        changed = true
+      }
+    }
+    return runs
   }
 
   /// A run of yellow in a column, by its top row.

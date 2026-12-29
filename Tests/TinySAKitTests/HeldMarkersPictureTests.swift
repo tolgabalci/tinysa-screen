@@ -64,6 +64,31 @@ final class HeldMarkersPictureTests: XCTestCase {
     }
   }
 
+  /// After a burst Traces 2 and 3 are white on each other down its side. Where that touches the live trace's noise at
+  /// the side's foot, or covers it there, the live trace is still the noise: the burst isn't seen again.
+  func testAHeldPeaksSideIsntTheLiveTrace() throws {
+    for (name, column, white, live) in [
+      ("screen-915-side-over-noise.png", 74, 141, 204), ("screen-915-side-over-white.png", 413, 173, 207),
+    ] {
+      let screen = try Fixture.screen(name)
+      let graph = try XCTUnwrap(Graph.find(on: screen))
+      let x = graph.left + column
+      XCTAssertTrue((white...white + 20).allSatisfy { Graph.isWhite(screen.pixels[$0 * screen.width + x]) }, name)
+      XCTAssertEqual(graph.traceRuns(on: screen, whiteHidesLive: true)[column]?.top, live, name)
+    }
+  }
+
+  /// A short signal, one point wide, comes in all white down to its own yellow: a top of the live trace, with its line
+  /// going on down in the columns beside it, whatever a hold draws above it.
+  func testAShortSignalIsTheLiveTrace() {
+    let runs: [(top: Int, bottom: Int)?] = [(209, 214), (183, 208), (162, 185), (182, 211), (212, 213)]
+    let under: [(top: Int, bottom: Int)?] = [nil, (204, 208), (183, 185), (205, 211), nil]
+    for hold in [false, true] {
+      let live = Graph.liveOnly(runs, under: under) { _, _ in hold }
+      XCTAssertEqual(live.map { $0?.top }, [209, 183, 162, 182, 212], "a hold above it: \(hold)")
+    }
+  }
+
   /// A marker on Trace 1 (MEASURE's, or marker 1 after a reset) writes its readout in yellow at the graph's top, and
   /// below it the live trace may be all white, under holds that meet it everywhere in the noise: the text isn't the
   /// live trace there, which is the white below.
