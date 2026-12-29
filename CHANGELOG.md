@@ -99,6 +99,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   beside the marker already there.
 - With tinySA Markers, a peak goes whole once its Peak hold time is over. Two points of its sides could stay up to a minute
   longer, each with a marker and a row in the side list.
+- With tinySA Markers and the waterfall on, a strong burst has one marker, on its top. Others went on its sides, for up to a
+  minute after it came or a few seconds after its top went, each with a row in the side list.
 
 ## 1.9.0 (2026-12-24)
 

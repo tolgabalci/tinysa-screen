@@ -146,16 +146,21 @@ public struct Graph: Equatable, Sendable {
           let i = y * screen.width + x
           return Self.isWhite(screen.pixels[i]) && !plates[i]
         }
+        // The trace's last row is the one above the graph's bottom line. With the waterfall on, that line is the
+        // waterfall's newest, in its own colours: yellow where a strong burst's side is, some 45 dB under 0 dBm. Taken for
+        // the live trace, it hid the burst's white in that column, and a marker went on what was left beside it
+        // (a tinySA Ultra+ ZS406, v1.4-345).
+        let last = bottom - 1
         var y = top
         var highestWhite: (top: Int, bottom: Int)?
-        while y <= bottom {
+        while y <= last {
           guard isTrace(y) || isWhite(y) else {
             y += 1
             continue
           }
           let start = y
           var yellow = false
-          while y <= bottom, isTrace(y) || isWhite(y) {
+          while y <= last, isTrace(y) || isWhite(y) {
             if isTrace(y) { yellow = true }
             y += 1
           }
@@ -164,7 +169,7 @@ public struct Graph: Equatable, Sendable {
             continue
           }
           // Readouts' text with the live trace under the holds below it, all white there: text all the same.
-          if y <= textBottom, (y...bottom).contains(where: { isTrace($0) || isWhite($0) }) { continue }
+          if y <= textBottom, y < bottom, (y..<bottom).contains(where: { isTrace($0) || isWhite($0) }) { continue }
           return (start, y - 1)
         }
         return highestWhite

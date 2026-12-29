@@ -49,6 +49,21 @@ final class HeldMarkersPictureTests: XCTestCase {
     }
   }
 
+  /// A strong burst's sweep with the waterfall on: its line is all white, and the waterfall's newest line, on the graph's
+  /// bottom row, is yellow under the burst's sides at some -45 dBm. The burst is read whole, those columns too.
+  func testABurstIsReadWholeOverTheWaterfall() throws {
+    let screen = try Fixture.screen("screen-915-burst-waterfall.png")
+    let graph = try XCTUnwrap(Graph.find(on: screen))
+    let yellow = (0..<40).filter { Graph.isTrace(screen.pixels[graph.bottom * screen.width + graph.left + $0]) }
+    XCTAssertEqual(yellow, [6, 11, 23], "the waterfall's yellow, on each side of the burst and beside it")
+    let runs = graph.traceRuns(on: screen, whiteHidesLive: true)
+    // One line from point to point: each column's run touches the next one's.
+    for c in 4..<25 {
+      let run = try XCTUnwrap(runs[c]), next = try XCTUnwrap(runs[c + 1])
+      XCTAssertTrue(run.top <= next.bottom + 1 && next.top <= run.bottom + 1, "column \(c): \(run) then \(next)")
+    }
+  }
+
   /// A marker on Trace 1 (MEASURE's, or marker 1 after a reset) writes its readout in yellow at the graph's top, and
   /// below it the live trace may be all white, under holds that meet it everywhere in the noise: the text isn't the
   /// live trace there, which is the white below.
