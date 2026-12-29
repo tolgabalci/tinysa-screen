@@ -857,10 +857,11 @@ public struct PeakLog: Sendable {
   /// up as the peaks' do. A marker within `markerReach` sweep points of a row's signal (where the row began) is on that
   /// row, whatever its level, so a marker coming back takes its row again, and a marker on a signal with none makes a
   /// row of its own. A row shows the number of the marker on it now (`held`), and stays, no longer held, once the marker
-  /// leaves. Its time is when a marker first landed on it, and its level the highest a marker read there. A second
-  /// marker on a row shares it (`sharedBy`). `step`: the span's hertz between points, for the reach and the megahertz's
-  /// decimals. Nil: none known (the markers off, or not known), every row kept, none held. Whether the list changed;
-  /// the rows a marker landed on and the ones it left are in `markerChanges`.
+  /// leaves. Its time is when a marker first landed on it, its level the highest a marker read there, and its frequency
+  /// that level's: with the latest marker's, 907.60 MHz -13.5 dBm read 907.83 MHz -13.5 dBm once a signal of -58.3 dBm
+  /// was there (up to 1.9.0). A second marker on a row shares it (`sharedBy`). `step`: the span's hertz between points,
+  /// for the reach and the megahertz's decimals. Nil: none known (the markers off, or not known), every row kept, none
+  /// held. Whether the list changed; the rows a marker landed on and the ones it left are in `markerChanges`.
   ///
   /// A row a marker kept up to date as it moved filled the list with as many rows as markers, each moving about, while
   /// the eight markers showed the same on the screen (1.8.0).
@@ -892,12 +893,12 @@ public struct PeakLog: Sendable {
         entries[i].sharedBy.append(marker.number)  // two markers on one signal: one row
       } else if let i = same {
         entries[i].number = marker.number
-        entries[i].frequency = marker.frequency
-        entries[i].megahertz = megahertz
         if !entries[i].held { entries[i].came = marker.time }
         if marker.level > entries[i].level {
           entries[i].level = marker.level
           entries[i].dBm = dBm
+          entries[i].frequency = marker.frequency
+          entries[i].megahertz = megahertz
         }
         entries[i].held = true
         marked.insert(i)

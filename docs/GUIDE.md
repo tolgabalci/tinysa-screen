@@ -237,8 +237,8 @@ and Side List ⌘B. They're in View › Peaks too.
   from 0 Hz, has no row and no label.
   With tinySA Markers the rows build up a signal each, as the markers on the tinySA land on them, whoever turned the
   markers on: a row for each signal a marker lands on, numbered as the tinySA numbers the marker on it now, with the
-  highest level the tinySA showed there and no "+ secs". A row's time is when a marker first landed on its signal. A
-  row stays, grayed, once its marker moves on, and a marker that comes back within 3 sweep points of where the row
+  highest level the tinySA showed there and its frequency, and no "+ secs". A row's time is when a marker first landed
+  on its signal. A row stays, grayed, once its marker moves on, and a marker that comes back within 3 sweep points of where the row
   began takes it again, whatever the level. Two markers on one signal share its row. The rows on the screen now are
   bright, and a peak no longer there stays, grayed. A row
   that just came has a bar in your theme colour at its right for 10 seconds, rows that came together sharing one, and

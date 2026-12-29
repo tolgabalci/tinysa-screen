@@ -103,6 +103,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   minute after it came or a few seconds after its top went, each with a row in the side list.
 - With tinySA Markers, a strong peak's side is no longer taken for a new burst. It could stay a Peak hold time longer than its top,
   with a marker and a row in the side list.
+- With tinySA Markers, a row of the side list keeps the frequency its highest level was read at. A weaker signal nearby gave
+  the row its own frequency beside the stronger one's level.
 - With tinySA Markers, a burst under another marker's symbol has its marker on its own top. It could have two, one on each side,
   for up to a minute.
 

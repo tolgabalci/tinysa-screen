@@ -200,10 +200,36 @@ final class PeakLogTests: XCTestCase {
     }
     XCTAssertEqual(log.entries.count, 4, "past 3 points from 915.20: another signal")
     XCTAssertEqual(log.entries.last?.megahertz, "915.43")
-    XCTAssertEqual(log.entries(in: .frequency).map(\.megahertz), ["906.50", "915.37", "915.43", "921.00"])
+    XCTAssertEqual(
+      log.entries(in: .frequency).map(\.megahertz), ["906.50", "915.25", "915.43", "921.00"], "where its level was read")
     XCTAssertTrue(log.update(markers: nil, step: step))
     XCTAssertEqual(log.entries.count, 4)
     XCTAssertTrue(log.entries.allSatisfy { !$0.held })
+  }
+
+  /// A markers' row has its highest level and that level's frequency: a weaker signal within its reach later changes
+  /// neither, and a stronger one brings both. Its time, and so its place by time, is when a marker first landed on it.
+  func testAMarkersRowHasItsHighestLevelsFrequency() {
+    var log = PeakLog()
+    let step = 26e6 / 449
+    func update(_ readings: (megahertz: Double, level: Double, seconds: TimeInterval)...) {
+      log.update(
+        markers: readings.enumerated().map { n, at in
+          .init(
+            number: n + 1, frequency: Int64(at.megahertz * 1e6), level: at.level, time: start.addingTimeInterval(at.seconds))
+        }, step: step)
+    }
+    func rows() -> [String] {
+      log.entries(in: .time).map { "\($0.megahertz) \($0.dBm) \(Int($0.shownTime.timeIntervalSince(start)))" }
+    }
+    update((907.75, -65.3, 0), (921, -45, 30))
+    XCTAssertEqual(rows(), ["907.75 −65.3 0", "921.00 −45.0 30"])
+    update((907.6, -13.5, 60), (921, -45, 30))
+    XCTAssertEqual(rows(), ["907.60 −13.5 0", "921.00 −45.0 30"], "a stronger one: the time and the place stay")
+    update()
+    update((907.83, -58.3, 120))
+    XCTAssertEqual(rows(), ["907.60 −13.5 0", "921.00 −45.0 30"], "a weaker one: the row as it was")
+    XCTAssertEqual(log.entries.map(\.held), [true, false], "its marker on it")
   }
 
   // MARK: Rows from the live sweeps
