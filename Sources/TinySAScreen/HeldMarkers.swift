@@ -279,12 +279,14 @@ final class HeldMarkers: @unchecked Sendable {
     let analyzer = session.analyzer
     locked {
       model = RollingHold(window: settings.window)
-      // The markers to hand back belong to the tinySA they're on, and so do those the person moved: another one
-      // connected now starts with none.
+      // The markers to hand back belong to the tinySA they're on, and so do those the person moved or turned off, with
+      // the peaks they were on: another one connected now starts with none.
       let same = markersOn != nil && markersOn == analyzer
       let measurement = placement.measurement  // MEASURE as last told, whether it ran then or not
       placement = MarkerPlacement(
-        handingBack: same ? placement.mayBeOn : [], pinned: same ? placement.pinned : [:])
+        handingBack: same ? placement.mayBeOn : [], pinned: same ? placement.pinned : [:],
+        off: same ? placement.off : [:])
+      if !same { heldPeaks.forget() }
       placement.measuring(measurement)
       trackedSince = Date()
       if !same { markersOn = nil }

@@ -608,6 +608,23 @@ final class MarkerPlacementTests: XCTestCase {
     XCTAssertEqual(round.placement.off, [:])
   }
 
+  /// The app's placing started again on the same tinySA (another program had shown its pictures a moment): the marker
+  /// turned off is off still, and the first placement, which sets every marker, keeps it so.
+  func testAMarkerTurnedOffCarriesOverToTheSameTinySA() {
+    var round = Round(span: span)
+    round.place([50: -20, 150: -30])
+    XCTAssertEqual(round.turnOff(2), [2])
+    round.placement.unknown()
+    round.placement = MarkerPlacement(
+      handingBack: round.placement.mayBeOn, pinned: round.placement.pinned, off: round.placement.off)
+    XCTAssertEqual(round.placement.letGo, ["marker 1 tracking on"])
+    XCTAssertTrue(round.place([50: -20, 150: -30]).contains("marker 2 off"))
+    XCTAssertEqual(round.on, [1: 50])
+    round.place([50: -20])
+    round.place([50: -20, 150: -30])
+    XCTAssertEqual(round.on, [1: 50, 2: 150], "another peak there")
+  }
+
   // MARK: Trace 2's own peaks
 
   /// The markers go on the held trace's own tops, by the Labels' rule: a double peak with a shallow dip is one signal,

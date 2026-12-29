@@ -105,12 +105,16 @@ public struct MarkerPlacement: Equatable, Sendable {
   /// (`measuring`).
   public private(set) var measurement: String?
 
-  /// `pinned`: the markers the person moved, carried over from the placing before on the same tinySA (it stopped a
-  /// moment: the tinySA gone, a feeder's pictures).
-  public init(trace: Int = AnalyzerMarkers.holdTrace, handingBack mayBeOn: Set<Int> = [], pinned: [Int: Int?] = [:]) {
+  /// `pinned`, `off`: the markers the person moved and those they turned off, carried over from the placing before on
+  /// the same tinySA (it stopped a moment: the tinySA gone, a feeder's pictures).
+  public init(
+    trace: Int = AnalyzerMarkers.holdTrace, handingBack mayBeOn: Set<Int> = [], pinned: [Int: Int?] = [:],
+    off: [Int: Int] = [:]
+  ) {
     self.trace = trace
     self.mayBeOn = mayBeOn.subtracting(pinned.keys)
     self.pinned = pinned
+    self.off = off
   }
 
   /// MEASURE on the tinySA (`name`, nil once it's off). A measurement places its own markers (OCCUPIED WIDTH, SNR,
