@@ -140,7 +140,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// in a decibel unit, and the peaks start over in another unit and say it.
   private let unitWatch = UnitWatch()
   /// tinySA Markers holding their peaks on Trace 2: placed by the app, Trace 2's levels let go point by point.
-  private lazy var heldMarkers = HeldMarkers(session: session, activeMarker: setupKeeper.activeMarker)
+  private lazy var heldMarkers = HeldMarkers(
+    session: session, activeMarker: setupKeeper.activeMarker, measureWatch: measureWatch)
+  /// MEASURE started or ended in the tinySA's menus, told before the app acts on the markers it reset.
+  private let measureWatch = MeasureWatch()
   private lazy var listView: NSHostingView<PeakListView> = {
     let host = NSHostingView(rootView: PeakListView(list: peakList))
     if #available(macOS 13.0, *) { host.sizingOptions = [] }
@@ -641,9 +644,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // What covers the analyzer's graph in each picture (its keypad, a menu), for the peak hold not to be drawn over it.
     let keeper: SetupKeeper = setupKeeper  // made above
     let panelWatch = self.panelWatch
+    let measureWatch = self.measureWatch
+    measureWatch.onRead = { [heldMarkers] measurement in
+      heldMarkers.measurementIs(measurement)
+      keeper.measurementRead(measurement)
+    }
     _ = session.onFrame { [weak self] snapshot, time in
       let cover = ScreenState.of(snapshot)
       keeper.activeMarker.seen(cover)
+      measureWatch.picture(snapshot, cover: cover)
       let waterfall = Waterfall.on(snapshot)
       // Trace 1 frozen at the analyzer (TRACE › FREEZE), which its console can't tell: seen from the graph itself.
       if cover == .graph { keeper.traceSeen(snapshot, at: time) }
@@ -1472,6 +1481,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       setupKeeper.forget()
       AnalyzerInput.shared.externalGain = nil
       panelWatch.reset()  // the next analyzer's panel read afresh
+      measureWatch.reset()
       setupReads.forget()
     }
     // After the found set-up has begun (or been put off), so the gate doesn't open between the two.

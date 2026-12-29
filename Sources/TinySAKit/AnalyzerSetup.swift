@@ -904,12 +904,7 @@ public final class PanelWatch: @unchecked Sendable {
 
   /// Whether `screen`'s panel lines changed for good with it.
   public func changed(_ screen: Snapshot) -> Bool {
-    guard screen.width == 480, screen.height == 320 else { return false }
-    var hasher = Hasher()
-    for y in 40..<222 {
-      for x in 0..<30 { hasher.combine(screen.pixels[y * 480 + x]) }
-    }
-    let print = hasher.finalize()
+    guard let print = Self.print(of: screen) else { return false }
     return lock.locked {
       if print == shown {
         candidate = nil
@@ -923,6 +918,16 @@ public final class PanelWatch: @unchecked Sendable {
       candidate = nil
       return true
     }
+  }
+
+  /// The panel's pixels in `screen` as one number, alike for the same panel; nil for another analyzer's screen.
+  static func print(of screen: Snapshot) -> Int? {
+    guard screen.width == 480, screen.height == 320 else { return nil }
+    var hasher = Hasher()
+    for y in 40..<222 {
+      for x in 0..<30 { hasher.combine(screen.pixels[y * 480 + x]) }
+    }
+    return hasher.finalize()
   }
 
   /// Another analyzer, or none: its panel told afresh.

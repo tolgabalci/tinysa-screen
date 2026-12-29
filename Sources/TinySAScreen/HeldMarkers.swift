@@ -146,9 +146,13 @@ final class HeldMarkers: @unchecked Sendable {
   /// The tinySA left with a marker chosen once no marker is on (`ActiveMarker`).
   private let activeMarker: ActiveMarker
 
-  init(session: Session, activeMarker: ActiveMarker) {
+  /// Tells whether a menu may have started a measurement, whose markers are its own.
+  private let measureWatch: MeasureWatch
+
+  init(session: Session, activeMarker: ActiveMarker, measureWatch: MeasureWatch) {
     self.session = session
     self.activeMarker = activeMarker
+    self.measureWatch = measureWatch
     hold.whiteHidesLive = true
   }
 
@@ -619,9 +623,9 @@ final class HeldMarkers: @unchecked Sendable {
   /// The markers `reply` lists, asked for at `asked`: one the app placed that shows elsewhere is pinned there, and one
   /// that isn't listed was turned off at the tinySA (`MarkerPlacement.turnedOff`), once a second list says so too: a
   /// reply can come empty or cut short. Only a list asked once the latest placement went, none on its way, under the
-  /// span it was placed in.
+  /// span it was placed in. Nor one that may show the markers as MEASURE reset them (`MeasureWatch`).
   private func judge(_ reply: String, asked: Date, by how: String) {
-    guard var list = MarkerPlacement.listed(reply) else { return }
+    guard var list = MarkerPlacement.listed(reply), !measureWatch.mayBeMeasure else { return }
     let missing = locked { () -> [Int] in
       listedAt = max(listedAt, asked)
       guard running, !placing, asked > placedAt, let span else { return [] }
@@ -1038,11 +1042,13 @@ final class HeldMarkers: @unchecked Sendable {
       return
     }
     guard Date().timeIntervalSince(locked { placedAt }) >= 1, locked({ placement.mayPlace }) else { return }
-    guard locked({ peaksToPlace() != nil }) else { return }
+    // A menu may have started a measurement, whose markers are its own.
+    guard !measureWatch.waiting, locked({ peaksToPlace() != nil }) else { return }
     // A marker moved at the tinySA since the last list is the person's from now on, before this placement can take it
     // back: with peaks coming and going the markers are placed every second or two, sooner than a list comes
     // (`checkMoved`).
     listBeforePlacing()
+    guard !measureWatch.waiting else { return }
     let plan = locked { () -> (commands: [String], spots: Int, turnedOn: Set<Int>)? in
       guard let (peaks, signature, count, span, settings) = peaksToPlace() else { return nil }
       // Markers the person pinned count in the Number of peaks: the others take the peaks theirs aren't on.

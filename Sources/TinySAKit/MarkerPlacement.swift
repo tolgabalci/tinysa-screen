@@ -121,8 +121,8 @@ public struct MarkerPlacement: Equatable, Sendable {
   /// phase noise and the others), and the app setting, moving or turning off any of them would change the readout under
   /// it: while one runs, `commands` and `letGo` give nothing, the app's placing stands aside. The firmware resets every
   /// marker as a measurement starts and as it ends (`set_measurement`, then `markers_reset`, which leaves marker 1 on and
-  /// tracking), so nothing the app set is on with its tracking off any more, and the next placement after it sets every
-  /// marker. Whether it changed.
+  /// tracking), so nothing the app set is on with its tracking off any more, no marker is where the person moved it, and
+  /// the next placement after it sets every marker. Whether it changed.
   /// Off again, nothing is placed until the held trace's levels are read afresh (`levelsRead`): placed on what was known
   /// before, on a tinySA Ultra+ ZS406 on v1.4-345 some markers went to points at −50 to −73 dBm while peaks at −3 dBm
   /// were up.
@@ -133,7 +133,7 @@ public struct MarkerPlacement: Equatable, Sendable {
     measureChanges += 1
     awaitsLevels = name == nil
     forget()
-    off = [:]  // reset with the rest, or taken for turned off as the measurement began
+    (off, pinned) = ([:], [:])  // reset with the rest, or taken for the person's doing as the measurement began
     emptied = false
     return true
   }

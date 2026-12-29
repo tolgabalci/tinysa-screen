@@ -271,6 +271,17 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
   /// program's pictures. Each one read takes the place of what was known.
   public func panelRead(_ readings: AnalyzerSetup.Readings) { merge(readings, from: "the panel") }
 
+  /// The measurement running (nil for none) as the panel says it once a menu has closed (`MeasureWatch`): a read's own
+  /// picture can be from before the tinySA drew the panel again.
+  public func measurementRead(_ name: String?) {
+    let changed = lock.locked { () -> AnalyzerSetup.State? in
+      guard let panel = current.panel, panel.measurement != name else { return nil }
+      current.panel?.measurement = name
+      return current
+    }
+    if let changed { onChange?(changed) }
+  }
+
   /// How many spans were set when readings are asked for (`merge`): the tests.
   var spansSetSoFar: Int { lock.locked { spansSet } }
 

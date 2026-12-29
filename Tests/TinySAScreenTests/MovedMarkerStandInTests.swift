@@ -11,6 +11,7 @@ import XCTest
 final class MovedMarkerStandInTests: XCTestCase {
   /// `body` with the markers placed by the app on the busy band's peaks, held until cleared.
   @MainActor private func placed(
+    measureWatch: MeasureWatch = MeasureWatch(),
     _ body: (Session, HeldMarkers, (PeakLog.Order) -> HeldMarkers.Settings, (TimeInterval, () -> Bool) -> Bool) throws
       -> Void
   ) throws {
@@ -59,7 +60,8 @@ final class MovedMarkerStandInTests: XCTestCase {
     defer { session.stop() }
     XCTAssertTrue(wait(15) { session.status.controllable }, "live on the stand-in: \(session.status)")
 
-    let markers = HeldMarkers(session: session, activeMarker: ActiveMarker(session: session))
+    let markers = HeldMarkers(
+      session: session, activeMarker: ActiveMarker(session: session), measureWatch: measureWatch)
     markers.mayAct = { session.status.controllable }
     markers.maySend = { true }
     func settings(_ order: PeakLog.Order) -> HeldMarkers.Settings {
@@ -89,6 +91,78 @@ final class MovedMarkerStandInTests: XCTestCase {
         XCTAssertEqual(first?.split(separator: " ").dropFirst(2).first, "\(put)", "round \(round): \(list)")
         markers.release(why: "test")
       }
+    }
+  }
+
+  /// MEASURE chosen in the tinySA's menu turns the app's markers off and its own on: none is taken for turned off by the
+  /// person, and no marker of the app's goes in the measurement, though its panel is told seconds later. Up to 1.9.1's
+  /// first builds another marker was placed 0.1 s after they went (2026-12-28).
+  @MainActor func testNoMarkerIsPlacedAsAMeasurementStarts() throws {
+    final class Panel: @unchecked Sendable {
+      private let lock = NSLock()
+      private var running: String?
+      var measurement: String? {
+        get { lock.withLock { running } }
+        set { lock.withLock { running = newValue } }
+      }
+    }
+    let panel = Panel()
+    let watch = MeasureWatch(readPanel: { _ in
+      Thread.sleep(forTimeInterval: 1.5)
+      return .init(measurement: panel.measurement)
+    })
+    try placed(measureWatch: watch) { session, markers, _, wait in
+      func listed() throws -> [Int: MarkerPlacement.Spot] {
+        let reply = try session.console(["marker"], timeout: 10, reads: true).get().sent.first?.reply ?? ""
+        return try XCTUnwrap(MarkerPlacement.listed(reply), reply)
+      }
+      watch.onRead = { markers.measurementIs($0) }
+      XCTAssertTrue(wait(30) { (markers.placedMarkers?.markers.count ?? 0) == 5 })
+      let screen = try XCTUnwrap(session.recorder.latestSnapshot()?.snapshot)
+      let frames = session.onFrame { screen, _ in watch.picture(screen, cover: .graph) }
+      defer { session.removeFrameHandler(frames) }
+      // Its menu, then the markers as the firmware resets them: 1 to 3 on, on the live trace.
+      watch.picture(screen, cover: .menu)
+      watch.picture(screen, cover: .numberKeypad)
+      panel.measurement = "−3 dB Width"
+      let own: [Int64] = [905_000_000, 904_000_000, 906_000_000]
+      let reset = own.indices.flatMap { ["marker \($0 + 1) trace 1", "marker \($0 + 1) \(own[$0])"] }
+      _ = try session.console((4...8).map { "marker \($0) off" } + reset, timeout: 10).get()
+      // The set-up is read as the menu closes, the markers' list with it.
+      let asked = Date()
+      markers.listed(try session.console(["marker"], timeout: 10, reads: true).get().sent.first?.reply ?? "", asked: asked)
+      for look in 0..<12 {
+        _ = wait(1) { false }
+        XCTAssertEqual(try listed().mapValues(\.frequency), [1: own[0], 2: own[1], 3: own[2]], "look \(look)")
+      }
+      XCTAssertEqual(markers.pinned, [], "none taken for one the person moved")
+      // Off again: marker 1 alone, and the app's are placed, all five, marker 1 among them.
+      watch.picture(screen, cover: .menu)
+      panel.measurement = nil
+      _ = try session.console(["marker 2 off", "marker 3 off"], timeout: 10).get()
+      XCTAssertTrue(wait(30) { (markers.placedMarkers?.markers.count ?? 0) == 5 }, "placed again")
+      XCTAssertNotEqual(try listed()[1]?.frequency, own[0])
+    }
+  }
+
+  /// With the tinySA's menu open no marker is placed, as that makes it the one the menu's DELETE takes. Once it's closed,
+  /// they are.
+  @MainActor func testNoMarkerIsPlacedUnderTheMenu() throws {
+    let watch = MeasureWatch(readPanel: { _ in .init() })
+    try placed(measureWatch: watch) { session, markers, settings, wait in
+      XCTAssertTrue(wait(30) { (markers.placedMarkers?.markers.count ?? 0) == 5 })
+      _ = wait(2) { false }
+      let screen = try XCTUnwrap(session.recorder.latestSnapshot()?.snapshot)
+      watch.picture(screen, cover: .menu)
+      _ = wait(1) { false }
+      let before = markers.placedMarkers?.at
+      for order in [PeakLog.Order.frequency, .level, .frequency] {
+        markers.run(settings(order))  // numbers the markers anew
+        _ = wait(2) { false }
+      }
+      XCTAssertEqual(markers.placedMarkers?.at, before)
+      for _ in 0..<2 { watch.picture(screen, cover: .graph) }
+      XCTAssertTrue(wait(6) { markers.placedMarkers?.at != before }, "placed once it's closed")
     }
   }
 

@@ -73,6 +73,10 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - With tinySA Markers, a marker turned off on the tinySA (MARKER › MODIFY MARKERS › DELETE) stays off while the peak it was
   on is held. It came back as soon as the app moved it or placed the markers afresh. Clear Peaks brings it back, and so
   does turning it on again there.
+- With tinySA Markers, a measurement started on the tinySA (MEASURE) keeps its markers to itself. The app could put its own
+  in it for the first second or two, and −3dB WIDTH read 25.5 MHz.
+- With tinySA Markers, no marker is placed while the tinySA's menu is open. MODIFY MARKERS › DELETE could take the marker
+  just placed instead of the one chosen.
 - With tinySA Markers, the side list starts with the peaks the app puts the markers on. It could start with rows of
   noise, where the tinySA had the markers in the 2 seconds before.
 - tinySA Markers stay on once signals fill the band, as with Peak hold time at Until Cleared. They all went off.
