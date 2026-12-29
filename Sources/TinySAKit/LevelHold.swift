@@ -100,8 +100,8 @@ public struct LevelHold: Sendable {
   /// The screen's rules on levels (`PeakHold.peaks`, there on pixel rows): a top (the first of a flat one, no higher
   /// point beside it) at least the rule's minimum height above the valleys around it (the lowest ground on each side
   /// before higher ground; a side that reaches the edge doesn't hold it down; ground as high on the left counts as
-  /// higher, so of tops of one level with only a small dip between them the first is the peak) and above the median level (the noise,
-  /// the floor), and the rule's relative height of the way up to the strong peaks (`PeakRule`). Once the floor has
+  /// higher, so of tops of one level with only a small dip between them the first is the peak) and above the median
+  /// level (the noise, the floor), and the rule's relative height of the way up to the strong peaks (`PeakRule`). Once the floor has
   /// risen, the median `PeakHold.floorRisen` dB or more over the `live` sweep's, it goes no higher than halfway from
   /// `bottomLevel` (the screen's bottom line) to the highest level, as on the screen: an RFID reader's inventory held
   /// for minutes fills its band, the median was the bursts' own level, and no peak stood over it (1.8.0). The points of

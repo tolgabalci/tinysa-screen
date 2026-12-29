@@ -568,7 +568,8 @@ public struct RollingHold: Equatable, Sendable {
   /// start, to check the latest writes and probe, after a menu over the graph, before a batch, and every `readEvery`.
   public func wantsRead(at time: Date, due: Date? = nil) -> Bool {
     guard started, let readAt else { return true }
-    return writesToCheck || unseen || time.timeIntervalSince(readAt) >= readEvery || batch(at: due ?? time, limit: 1) != nil
+    return writesToCheck || unseen || time.timeIntervalSince(readAt) >= readEvery
+      || batch(at: due ?? time, limit: 1) != nil
   }
 
   /// A batch written at `time`, with the drawing it went with (nil: not known): the model holds the points' new levels,

@@ -81,6 +81,10 @@ final class MovedMarkerStandInTests: XCTestCase {
       let put: Int64 = 905_000_000
       for (round, order) in [PeakLog.Order.frequency, .level, .frequency].enumerated() {
         _ = wait(3) { false }
+        // Just after a placement, so the next is a second away at least: moved in the few hundredths of a second between
+        // the app's list and its placement, the marker is placed over.
+        let last = markers.placedMarkers?.at
+        _ = wait(6) { markers.placedMarkers?.at != last }
         _ = try session.console(["marker 1 \(put)"], timeout: 10).get()
         // Another order numbers the markers anew, so they're placed again at the next picture, marker 1 among them.
         markers.run(settings(order))
