@@ -278,7 +278,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     setupKeeper.onChange = { [weak self] _ in DispatchQueue.main.async { self?.setupChanged() } }
     // A program's commands changed it in a way not followed: read again soon (at most every 3 s).
     setupKeeper.onMayHaveChanged = { [weak self] in DispatchQueue.main.async { self?.readSetupSoon() } }
-    // A span set: AUTO's RBW and the sweep's time it leaves, read between sweeps once it's drawn.
+    // A span set: AUTO's RBW and the sweep's time it leaves, read between sweeps once it's drawn. A sweep's time that
+    // may be the tinySA's estimate too.
     setupKeeper.onReadingsLost = { [weak self] in
       DispatchQueue.main.async {
         self?.panelRereads.spanSet()

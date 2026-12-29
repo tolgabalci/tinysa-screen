@@ -50,6 +50,15 @@ final class PanelRereadsTests: XCTestCase {
     XCTAssertEqual(lost, 3, "each span is read, the second set before the first was read too")
   }
 
+  /// The tinySA says an estimate in the first sweep after a change: 0.249 s for a sweep of 0.538 s (v1.4-345).
+  func testASweepTimeThatMayBeAnEstimateIsReadAgain() {
+    XCTAssertTrue(SetupKeeper.mayBeEstimate(0.249, known: 0.538))
+    XCTAssertTrue(SetupKeeper.mayBeEstimate(0.538, known: 0.249), "and once more as it's right again, no further")
+    XCTAssertFalse(SetupKeeper.mayBeEstimate(0.535, known: 0.538), "a sweep's own few milliseconds")
+    XCTAssertFalse(SetupKeeper.mayBeEstimate(0.538, known: nil), "none known: the panel first seen has it read")
+    XCTAssertFalse(SetupKeeper.mayBeEstimate(nil, known: 0.538))
+  }
+
   func testKeysTypedWhileClicksAreOnTheirWayWaitForTheKeypad() {
     var held = HeldKeys()
     XCTAssertFalse(held.typed(.character("5"), keypadShown: true, clicksOnTheirWay: true), "the keypad shows: typed")

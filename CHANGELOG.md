@@ -107,6 +107,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   the row its own frequency beside the stronger one's level.
 - With tinySA Markers, a burst under another marker's symbol has its marker on its own top. It could have two, one on each side,
   for up to a minute.
+- The sweep time in Settings › Device, `status` and a saved side list is the tinySA's own again after the Peaks menu or a trace is
+  changed. It could stay at an estimate the tinySA gives for one sweep, such as 0.249 s for a sweep of 0.538 s.
 
 ## 1.9.0 (2026-12-24)
 

@@ -39,7 +39,8 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
   public var onChange: ((AnalyzerSetup.State) -> Void)?
   /// Told when commands changed the set-up in a way not followed from them: it's worth reading again.
   public var onMayHaveChanged: (() -> Void)?
-  /// Told of each span set, which leaves the resolution bandwidth and the sweep's time unknown: worth `readReadings`.
+  /// Told of each span set, which leaves the resolution bandwidth and the sweep's time unknown, and of a whole read
+  /// whose sweep time may be the analyzer's estimate (`mayBeEstimate`): worth `readReadings`.
   public var onReadingsLost: (() -> Void)?
   /// Told when a read or a set-up was put off, the analyzer waiting on its screen (`waitingScreen`), on the thread it
   /// was asked on: it's worth reading once the graph is back.
@@ -553,6 +554,7 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
       state.waterfall = Waterfall.on(screen)
     }
     var readAgain = false
+    var estimate = false
     let kept = lock.locked { () -> Bool? in
       // Commands followed while it read: what they left is newer than this read; it's read again before it's relied on.
       guard generation == began.generation else {
@@ -569,6 +571,7 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
         known: (current.span, current.frequencyShift, readAt))
       state.frequencyShift = told.shift
       readAgain = told.again
+      estimate = Self.mayBeEstimate(state.sweepTime, known: current.sweepTime)
       state.referenceHeld = current.referenceHeld  // the app's own hold, not the analyzer's to tell
       state.attenuationHeld = current.attenuationHeld
       state.referenceManaged = managesReference()
@@ -589,6 +592,7 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
     }
     if changed { onChange?(state) }
     if readAgain { onMayHaveChanged?() }
+    if estimate { onReadingsLost?() }
     if let screen = panelFrom {
       Self.log.notice("setup read (\(why, privacy: .public)): the console's part; the panel being read")
       readPanelLater(from: screen, readAt: began.time, for: why)
@@ -596,6 +600,16 @@ public final class SetupKeeper: ExternalGainSource, @unchecked Sendable {
       logFound(state, for: why)
     }
     return (state, false)
+  }
+
+  /// Whether a whole read's sweep time may be the analyzer's estimate, so it's read again once a sweep is over: it's
+  /// another than was known, by more than the eighth the firmware itself lets pass. Any change, a trace's too, has it
+  /// say an estimate for the first sweep after it (sa_core.c `perform`: 0.249 s where the sweep took 0.538 s, a tinySA
+  /// Ultra+ ZS406 on v1.4-345). A whole read in that sweep kept it, and the panel, 538 ms before and after, never told
+  /// of a change.
+  static func mayBeEstimate(_ read: TimeInterval?, known: TimeInterval?) -> Bool {
+    guard let read, let known else { return false }
+    return abs(read - known) > known / 8
   }
 
   /// What a read found differing from the recommended set-up, in the log.
