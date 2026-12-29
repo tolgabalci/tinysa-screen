@@ -101,6 +101,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   longer, each with a marker and a row in the side list.
 - With tinySA Markers and the waterfall on, a strong burst has one marker, on its top. Others went on its sides, for up to a
   minute after it came or a few seconds after its top went, each with a row in the side list.
+- With tinySA Markers, a burst under another marker's symbol has its marker on its own top. It could have two, one on each side,
+  for up to a minute.
 
 ## 1.9.0 (2026-12-24)
 

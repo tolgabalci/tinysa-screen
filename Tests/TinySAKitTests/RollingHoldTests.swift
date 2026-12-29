@@ -362,6 +362,17 @@ final class RollingHoldTests: XCTestCase {
     XCTAssertEqual(Set(hold.due(at: at(33.5)).map(\.point)), [3, 4])
   }
 
+  /// The markers wait for a read where the pictures raised the held trace since the last one, and only there.
+  func testARiseThePicturesShowedIsReadFirst() {
+    var hold = held(until: 1)
+    XCTAssertFalse(hold.rose(near: [3], within: 2))
+    hold.seen(live([3: -20, 7: -88]), at: at(2))
+    XCTAssertTrue(hold.rose(near: [5], within: 2))
+    XCTAssertFalse(hold.rose(near: [6], within: 2), "noise within the tolerance is no rise")
+    hold.exact((0..<10).map { $0 == 3 ? -20 : -90 }, at: at(2.2))
+    XCTAssertFalse(hold.rose(near: [3], within: 2))
+  }
+
   /// A point beside a strong neighbour: its column's top is the line rising to the neighbour, its own level lower. It's
   /// let go by the top (later rather than sooner) but lowered to its own level, never the line's.
   func testLoweredToThePointsOwnLevel() {

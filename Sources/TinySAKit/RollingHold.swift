@@ -552,6 +552,18 @@ public struct RollingHold: Equatable, Sendable {
     return writes.sorted { $0.by > $1.by }.prefix(limit).map(\.write)
   }
 
+  /// Whether pictures have raised the held trace, by more than the tolerance, within `reach` points of one of `points`
+  /// since it was last read. A picture can miss columns of a burst (under a marker's symbol, say), so what stands there
+  /// isn't known to be a top until a read.
+  public func rose(near points: [Int], within reach: Int) -> Bool {
+    guard lastRead.count == held.count else { return false }
+    return points.contains { point in
+      (max(0, point - reach)...max(0, min(held.count - 1, point + reach))).contains {
+        $0 < held.count && held[$0] > lastRead[$0] + Self.tolerance
+      }
+    }
+  }
+
   /// How long point `i`'s level had been held at `time` since the live trace last came back to it (a lowered level's
   /// from when it was written), as far as the pictures and reads tell.
   public func heldFor(_ i: Int, at time: Date) -> TimeInterval? {

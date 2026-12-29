@@ -588,10 +588,14 @@ final class HeldMarkers: @unchecked Sendable {
     let (wantsRead, generation) = locked { () -> (Bool, Int) in
       (model.wantsRead(at: now, due: dueTime(now)) || unitStale || placement.awaitsLevels, self.generation)
     }
+    // Trace 2 read before a marker goes on a peak only the pictures showed. With no answer the marker goes by the
+    // pictures all the same.
+    let risen = !wantsRead && !measureWatch.waiting && locked { risenToRead(at: now) }
     var back: [RollingHold.Write] = []
-    if wantsRead {
-      guard let read = read() else { return }
-      back = read
+    if wantsRead || risen {
+      let read = read()
+      guard read != nil || risen else { return }
+      back = read ?? []
     }
     // What the read says to put back goes with the next batch, in the same drawing: one drawing less a round.
     if locked({ otherMode == nil && unitWritable && !analyzerPaused && graphShown }) {
@@ -1130,6 +1134,29 @@ final class HeldMarkers: @unchecked Sendable {
     if let placed { DispatchQueue.main.async { MainActor.assumeIsolated { placed() } } }
     // The tinySA's list right after: the side list at once, and a press on the graph.
     listAfterPlacing(MarkerPlacement.list(in: run.sent.map(\.reply), placing: plan.commands))
+  }
+
+  /// The picture whose rise was last read for (`risenToRead`).
+  private var riseReadAt: Date?
+
+  /// Whether the markers are about to go on a peak the pictures raised since Trace 2 was last read (under the lock): it's
+  /// read first, once a picture at most. A picture misses the columns of a burst under a marker's own symbol: its top
+  /// hidden there, its two sides had a marker each until the next read, up to a minute (a tinySA Ultra+ ZS406,
+  /// v1.4-345).
+  private func risenToRead(at now: Date) -> Bool {
+    guard running, graphShown, unitWritable, otherMode == nil, let span, let settings, model.started,
+      model.held.count == span.points, let picture = model.lastPictureAt, riseReadAt != picture,
+      now.timeIntervalSince(placedAt) >= 1, placement.mayPlace
+    else { return false }
+    var look = heldPeaks
+    let peaks = look.peaks(
+      in: model.held, live: model.live, bottomLevel: model.bottomLevel, span: span,
+      count: min(max(settings.count, 1), AnalyzerMarkers.count), rule: settings.rule, keeping: placement.watched, at: now)
+    let marked = Set((placement.placed ?? []).compactMap { $0?.point })
+    let new = peaks.map { span.point(nearest: $0.frequency) }.filter { !marked.contains($0) }
+    guard model.rose(near: new, within: span.near) else { return false }
+    riseReadAt = picture
+    return true
   }
 
   /// The peaks to place the markers on, and what they were worked out from (under the lock); nil when the markers are
