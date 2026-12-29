@@ -4195,6 +4195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let markers = heldMarkers
     let reference = referenceHold
     markers.startedOver()  // nothing worked out before it written after it
+    listedMarkers = ListedMarkers()  // where the markers were, and since when, was the cleared peaks'
     sendForMarkers(AnalyzerMarkers.startOver(held)) { result in
       guard case .success = result else { return }
       markers.startedOver()

@@ -195,12 +195,20 @@ final class MovedMarkerStandInTests: XCTestCase {
       _ = wait(2) { false }
       try delete()
       XCTAssertTrue(wait(8) { markers.placedMarkers?.markers.contains { $0.number == 2 } == false }, "off again")
+      let cleared = Date()
       markers.release(why: "Clear Peaks")
       markers.startedOver()
       _ = try session.console(AnalyzerMarkers.startOver(), timeout: 10).get()
       markers.startedOver()
+      // Until they're placed again the tinySA lists them on the peaks cleared, whose rows would come back.
+      XCTAssertTrue(markers.placesSoon)
       XCTAssertTrue(wait(30) { markers.placedMarkers?.markers.contains { $0.number == 2 } ?? false }, "Clear Peaks")
       XCTAssertNotNil(try listed()[2])
+      XCTAssertFalse(markers.placesSoon)
+      XCTAssertFalse(markers.listsPlaced(cleared), "a list from before they were placed")
+      for reading in markers.readings?.markers ?? [] {
+        XCTAssertGreaterThanOrEqual(reading.time ?? .distantPast, cleared, "marker \(reading.number): the time of a peak cleared")
+      }
     }
   }
 }

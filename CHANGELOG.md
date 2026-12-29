@@ -77,6 +77,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   in it for the first second or two, and −3dB WIDTH read 25.5 MHz.
 - Turning MEASURE off on the tinySA no longer leaves its Trace 2 frozen. Max Decay stood still, and tinySA Markers held no
   new peaks, until the traces were set up again.
+- With tinySA Markers, Clear Peaks keeps the side list clear. Rows of the cleared peaks came back for a few seconds, and a
+  new peak near a cleared one had its time.
 - With tinySA Markers, no marker is placed while the tinySA's menu is open. MODIFY MARKERS › DELETE could take the marker
   just placed instead of the one chosen.
 - With tinySA Markers, the side list starts with the peaks the app puts the markers on. It could start with rows of

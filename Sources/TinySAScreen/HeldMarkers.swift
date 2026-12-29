@@ -70,12 +70,16 @@ final class HeldMarkers: @unchecked Sendable {
   private var listedAt = Date.distantPast
   /// When the list that last showed a marker turned off was asked for: one asked before it doesn't show it on again.
   private var offSeenAt = Date.distantPast
-  /// Since when the markers may be where the tinySA put them as the app turned them on, on the highest tops there are,
-  /// the noise's too, until the app places them (nil from then); and when it last placed them after that.
-  private var trackedSince: Date?
+  /// While the markers may be where the tinySA put them as the app turned them on, on the highest tops there are, the
+  /// noise's too, or on peaks just cleared: until the app places them (nil from then), or this time at most. And when it
+  /// last placed them after that.
+  private var placesBy: Date?
   private var placedAfterTracking = Date.distantPast
   /// How long the app's first placement is waited for: no longer where something keeps it from placing any.
   static let firstPlacement: TimeInterval = 10
+  /// The same after Clear Peaks, whose Trace 2 is read afresh first: 8.8 s on a tinySA Ultra+ ZS406 on v1.4-345, at
+  /// 0.9 s a sweep.
+  static let placementAfterClear: TimeInterval = 30
   /// How often the markers are listed while the app places them: a marker moved at the tinySA (touch, its jog lever)
   /// is left where it was put within a few seconds.
   static let listEvery: TimeInterval = 3
@@ -245,12 +249,13 @@ final class HeldMarkers: @unchecked Sendable {
     }
   }
 
-  /// Whether the app is about to place the markers it has just turned on. Until then the tinySA has them on its highest
-  /// tops, noise where no signal stands: the side list got a row for each of eight, twice over (up to 1.9.0).
+  /// Whether the app is about to place the markers it has just turned on, or whose peaks were cleared. Until then the
+  /// tinySA has them on its highest tops, noise where no signal stands: the side list got a row for each of eight, twice
+  /// over (up to 1.9.0). Or on the peaks cleared, whose rows came back.
   var placesSoon: Bool {
     locked {
       running && placement.mayPlace
-        && trackedSince.map { Date().timeIntervalSince($0) < Self.firstPlacement } ?? false
+        && placesBy.map { Date() < $0 } ?? false
     }
   }
 
@@ -292,7 +297,7 @@ final class HeldMarkers: @unchecked Sendable {
         off: same ? placement.off : [:])
       if !same { heldPeaks.forget() }
       placement.measuring(measurement)
-      trackedSince = Date()
+      placesBy = Date().addingTimeInterval(Self.firstPlacement)
       if !same { markersOn = nil }
       graphShown = false
       placedFor = nil
@@ -366,6 +371,11 @@ final class HeldMarkers: @unchecked Sendable {
       model.startOver()
       placement.startedOver()
       placedFor = nil
+      // Its peaks and their times go too: a new one near a cleared one's place had the old one's time. And until the
+      // markers are placed again the tinySA lists them on the peaks cleared.
+      heldPeaks.forget()
+      markerTimes = [:]
+      placesBy = Date().addingTimeInterval(Self.placementAfterClear)
     }
   }
 
@@ -373,7 +383,7 @@ final class HeldMarkers: @unchecked Sendable {
   /// any pinned given back.
   func trackingAgain() {
     let released = locked { () -> [Int] in
-      trackedSince = Date()
+      placesBy = Date().addingTimeInterval(Self.firstPlacement)
       placement.forget()
       placedFor = nil
       return placement.release()
@@ -1112,7 +1122,7 @@ final class HeldMarkers: @unchecked Sendable {
       } else {
         placement.confirmed()
       }
-      if trackedSince != nil { (trackedSince, placedAfterTracking) = (nil, sent) }
+      if placesBy != nil { (placesBy, placedAfterTracking) = (nil, sent) }
     }
     if locked({ placement.noneOn }) { activeMarker.lastOff(quietFor: ActiveMarker.quiet) }
     Self.log.notice("\(plan.spots) markers placed: \(plan.commands.joined(separator: "; "), privacy: .public)")
