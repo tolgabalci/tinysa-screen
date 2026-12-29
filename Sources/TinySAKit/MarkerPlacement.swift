@@ -541,6 +541,8 @@ public struct HeldPeaks: Equatable, Sendable {
     var number: Int
     var point: Int
     var since: Date
+    /// The trace's level there when it was last a top.
+    var level: Double
   }
 
   public init() {}
@@ -560,7 +562,7 @@ public struct HeldPeaks: Equatable, Sendable {
   /// `bottomLevel`: the live sweep's levels and the graph's bottom line's, so a band the held trace has filled keeps its
   /// peaks, as with the Labels (`LevelHold.peaks`).
   /// `keeping`: the numbers of the peaks that stay known while the trace holds them, though others are higher by now: no
-  /// longer among the `count` highest, or lower than the rule's relative height asks.
+  /// longer among the `count` highest, lower than the rule's relative height asks, or lost in a higher one beside them.
   public mutating func peaks(
     in levels: [Double], live: [Double] = [], bottomLevel: Double? = nil, span: MarkerPlacement.Span, count: Int,
     rule: PeakRule, keeping: Set<Int> = [], at time: Date
@@ -599,13 +601,20 @@ public struct HeldPeaks: Equatable, Sendable {
     var now: [Known] = []
     for (i, point) in tops.enumerated() {
       guard let k = peakOf[i], k < known.count, i < points.count || keeping.contains(known[k].number) else { continue }
-      now.append(Known(number: known[k].number, point: point, since: known[k].since))
+      now.append(Known(number: known[k].number, point: point, since: known[k].since, level: levels[point]))
+    }
+    // One to keep that's no top any more, a higher one come close beside it, is held as long as its own level is.
+    for (k, peak) in known.enumerated()
+    where !matched.contains(k) && keeping.contains(peak.number)
+      && levels[peak.point] >= peak.level - RollingHold.tolerance
+    {
+      now.append(peak)
     }
     // A new one never takes the number of a peak just gone that's kept: its marker would go on being off for it.
     for i in points.indices where (peakOf[i] ?? known.count) >= known.count {
       let taken = Set(now.map(\.number)).union(keeping)
       let number = (1...).first { !taken.contains($0) }!
-      now.append(Known(number: number, point: points[i], since: time))
+      now.append(Known(number: number, point: points[i], since: time, level: levels[points[i]]))
     }
     known = now
     others = ranked.filter { point in !now.contains { $0.point == point } }

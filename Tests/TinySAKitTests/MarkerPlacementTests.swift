@@ -484,6 +484,21 @@ final class MarkerPlacementTests: XCTestCase {
     }
   }
 
+  /// The peak of a marker turned off lost in a higher one that comes close beside it, no top any more: held as long as
+  /// the trace holds its level, as with Peak hold time at Until Cleared.
+  func testAPeakLostInAHigherOneIsHeldStill() {
+    var round = Round(span: span)
+    round.place([50: -20, 150: -30, 153: -31])
+    XCTAssertEqual(round.on, [1: 50, 2: 150, 3: 153])
+    XCTAssertEqual(round.turnOff(2), [2])
+    let merged = [50: -20.0, 150: -30, 151: -29, 152: -24, 153: -31]
+    round.place(merged)
+    XCTAssertEqual(round.placement.off.keys.sorted(), [2])
+    XCTAssertEqual(round.on, [1: 50, 3: 152])
+    round.place([50: -20, 153: -31])
+    XCTAssertEqual(round.placement.off, [:], "let go")
+  }
+
   /// Marker 1 turned off: the others stay on their signals, none moves to the highest in its place. On again at the
   /// tinySA: the app's own, on the peak it was on.
   func testMarkerOneTurnedOffAndOnAgain() {
