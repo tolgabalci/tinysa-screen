@@ -642,7 +642,7 @@ final class HeldMarkers: @unchecked Sendable {
       defer { listSaid = true }
       var (off, left, back): ([Int], [Int], [Int]) = ([], [], [])
       if confirmed {
-        left = placement.turnedOff(missing.filter { list[$0] == nil }, span: span, peaks: heldPeaks)
+        left = placement.turnedOff(missing.filter { list[$0] == nil }, span: span, peaks: &heldPeaks)
         off = placement.unpinOff(in: list)
         offSeenAt = askedAgain
       }

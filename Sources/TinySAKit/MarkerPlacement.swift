@@ -210,7 +210,7 @@ public struct MarkerPlacement: Equatable, Sendable {
   /// The `missing` markers turned off by the person: left off while the peak each was on is held, as `peaks` has it. A
   /// pinned one is on the held peak it's nearest to, if any is as near as a peak's own marker would be; on none, it's
   /// left to `unpinOff`. One whose peak is gone already is off as the app would have it. The markers left off.
-  public mutating func turnedOff(_ missing: [Int], span: Span, peaks: HeldPeaks) -> [Int] {
+  public mutating func turnedOff(_ missing: [Int], span: Span, peaks: inout HeldPeaks) -> [Int] {
     guard placed != nil, span == placedSpan else { return [] }
     var left: [Int] = []
     for n in missing {
@@ -547,8 +547,8 @@ public struct MarkerPlacement: Equatable, Sendable {
 /// trace shows, and nothing it holds goes unmarked while a marker is free.
 public struct HeldPeaks: Equatable, Sendable {
   private var known: [Known] = []
-  /// The points of the other peaks at the latest look, by the same rule, past the highest ones numbered.
-  private var others: [Int] = []
+  /// The other peaks at the latest look, by the same rule, past the highest ones numbered: with no number (0).
+  private var others: [Known] = []
 
   private struct Known: Equatable, Sendable {
     var number: Int
@@ -566,10 +566,21 @@ public struct HeldPeaks: Equatable, Sendable {
   /// The point peak `number` was last at, nil once it isn't held.
   public func point(of number: Int) -> Int? { known.first { $0.number == number }?.point }
 
-  /// The number of the peak nearest to `point`, no more than `reach` points away.
-  public func number(near point: Int, within reach: Int) -> Int? {
-    known.filter { abs($0.point - point) <= reach }.min { abs($0.point - point) < abs($1.point - point) }?.number
+  /// The number of the peak nearest to `point`, no more than `reach` points away. One past the highest ones gets its
+  /// number now, kept while it's asked to be (`keeping`).
+  public mutating func number(near point: Int, within reach: Int) -> Int? {
+    let nearest = (known + others).filter { abs($0.point - point) <= reach }
+      .min { abs($0.point - point) < abs($1.point - point) }
+    guard var peak = nearest else { return nil }
+    if peak.number == 0 {
+      others.removeAll { $0.point == peak.point }
+      peak.number = Self.free(besides: Set(known.map(\.number)))
+      known.append(peak)
+    }
+    return peak.number
   }
+
+  private static func free(besides taken: Set<Int>) -> Int { (1...).first { !taken.contains($0) }! }
 
   /// The `count` highest peaks of `levels` (a point each of `span`) by `rule`, seen at `time`. `live` and
   /// `bottomLevel`: the live sweep's levels and the graph's bottom line's, so a band the held trace has filled keeps its
@@ -597,11 +608,11 @@ public struct HeldPeaks: Equatable, Sendable {
     // takes the number of the one that's still there, nor does a peak that goes pass its number to one beside it that
     // was there before (`others`, after the numbered ones): on a busy band a marker turned off stayed off for the next
     // peak, and the one after it.
-    let before = known.map(\.point) + others
+    let before = known + others
     var pairs: [(top: Int, known: Int, away: Int)] = []
     for (i, point) in tops.enumerated() {
-      for (k, was) in before.enumerated() where abs(was - point) <= span.near {
-        pairs.append((i, k, abs(was - point)))
+      for (k, was) in before.enumerated() where abs(was.point - point) <= span.near {
+        pairs.append((i, k, abs(was.point - point)))
       }
     }
     var peakOf = [Int?](repeating: nil, count: tops.count)
@@ -625,12 +636,12 @@ public struct HeldPeaks: Equatable, Sendable {
     }
     // A new one never takes the number of a peak just gone that's kept: its marker would go on being off for it.
     for i in points.indices where (peakOf[i] ?? known.count) >= known.count {
-      let taken = Set(now.map(\.number)).union(keeping)
-      let number = (1...).first { !taken.contains($0) }!
+      let number = Self.free(besides: Set(now.map(\.number)).union(keeping))
       now.append(Known(number: number, point: points[i], since: time, level: levels[points[i]]))
     }
     known = now
     others = ranked.filter { point in !now.contains { $0.point == point } }
+      .map { Known(number: 0, point: $0, since: time, level: levels[$0]) }
     return points.compactMap { point in
       now.first { $0.point == point }.map {
         MarkerPlacement.Peak(number: $0.number, frequency: span.frequency(of: point), time: $0.since)

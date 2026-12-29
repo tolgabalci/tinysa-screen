@@ -409,7 +409,7 @@ final class MarkerPlacementTests: XCTestCase {
     /// The tinySA's list with `gone` turned off at it, judged. The markers left off.
     mutating func turnOff(_ gone: Int...) -> [Int] {
       let list = self.list(without: gone)
-      return placement.turnedOff(placement.missing(in: list, span: span), span: span, peaks: peaks)
+      return placement.turnedOff(placement.missing(in: list, span: span), span: span, peaks: &peaks)
     }
 
     func list(without gone: [Int] = [], and more: [Int: Int] = [:]) -> [Int: MarkerPlacement.Spot] {
@@ -590,6 +590,22 @@ final class MarkerPlacementTests: XCTestCase {
     round.place(tops)
     XCTAssertEqual(round.on, [1: 50, 4: 250])
     XCTAssertEqual(round.placement.off.keys.sorted(), [3])
+  }
+
+  /// The marker moved onto a held peak past the Number of peaks, then turned off: left off while that one is held.
+  func testAPinnedMarkerTurnedOffOnAPeakPastTheNumberOfPeaks() {
+    var round = Round(count: 2, span: span)
+    let tops = [50: -20.0, 150: -30, 250: -40, 350: -45]
+    round.place(tops)
+    round.placement.pin(2, at: 251)
+    round.place(tops)
+    XCTAssertEqual(round.turnOff(2), [2])
+    round.place(tops)
+    round.place(tops)
+    XCTAssertEqual(round.placement.off.keys.sorted(), [2])
+    XCTAssertEqual(round.on, [1: 50, 3: 150])
+    round.place(tops.filter { $0.key != 250 })
+    XCTAssertEqual(round.placement.off, [:])
   }
 
   // MARK: Trace 2's own peaks
