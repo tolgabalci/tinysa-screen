@@ -484,6 +484,7 @@ final class HeldMarkers: @unchecked Sendable {
     }
     locked { tally.pictures += 1 }
     let state = ScreenState.of(screen)
+    if state != .graph { locked { model.covered() } }
     // The copy of the screen may be stale (`Snapshot.levelsMayBeStale`): its levels aren't read.
     let graphFound = state == .graph ? Graph.find(on: screen) : nil
     let known = graphFound != nil ? hold.knownScale(for: screen) : nil

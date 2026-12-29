@@ -79,6 +79,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
   new peaks, until the traces were set up again.
 - With tinySA Markers, Clear Peaks keeps the side list clear. Rows of the cleared peaks came back for a few seconds, and a
   new peak near a cleared one had its time.
+- With tinySA Markers, a burst that comes while the tinySA's menu is open has its marker as soon as the menu closes. With
+  Peak hold time at Until Cleared it could take a minute.
 - With tinySA Markers, no marker is placed while the tinySA's menu is open. MODIFY MARKERS › DELETE could take the marker
   just placed instead of the one chosen.
 - With tinySA Markers, the side list starts with the peaks the app puts the markers on. It could start with rows of

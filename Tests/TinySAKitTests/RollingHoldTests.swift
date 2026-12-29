@@ -274,6 +274,12 @@ final class RollingHoldTests: XCTestCase {
     hold.exact(Array(repeating: -90, count: 10), at: at(30))
     XCTAssertFalse(hold.wantsRead(at: at(31)))
     XCTAssertEqual(RollingHold(window: 10).readEvery, 15)
+    // A menu over the graph: a burst meanwhile is only on the held trace, read as soon as the graph is back.
+    hold.covered()
+    hold.comeBack(at: at(31))
+    XCTAssertTrue(hold.wantsRead(at: at(32)))
+    hold.exact(Array(repeating: -90, count: 10), at: at(32))
+    XCTAssertFalse(hold.wantsRead(at: at(33)))
   }
 
   /// With many points due, the most out of date go first, `mostWrites` with a drawing.

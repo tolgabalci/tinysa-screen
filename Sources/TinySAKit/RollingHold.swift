@@ -118,6 +118,8 @@ public struct RollingHold: Equatable, Sendable {
   public private(set) var held: [Double] = []
   /// When the held trace was last read exactly, and its levels then, with the app's writes since.
   public private(set) var readAt: Date?
+  /// A picture since then showed a menu, a keypad or another screen over the graph (`covered`).
+  private var unseen = false
   private var lastRead: [Double] = []
   /// Whether the held trace follows the live trace (`Following`).
   public private(set) var following = Following.unknown
@@ -212,6 +214,7 @@ public struct RollingHold: Equatable, Sendable {
     buckets = []
     lastWrites = []
     readAt = nil
+    unseen = false
     lastPicture = nil
     gaps = []
     following = .unknown
@@ -349,6 +352,10 @@ public struct RollingHold: Equatable, Sendable {
     seenAt = Array(repeating: time, count: held.count)
   }
 
+  /// A menu, a keypad or another screen covers the graph: what comes meanwhile is only on the held trace, so it's read
+  /// once the graph is back (`wantsRead`).
+  public mutating func covered() { unseen = true }
+
   /// The longest gap between pictures that leaves no sweep unseen: one and a half sweeps' time as the latest pictures
   /// came (3 s until three gaps are known; 0.3 s at least).
   var longestGap: TimeInterval {
@@ -406,6 +413,7 @@ public struct RollingHold: Equatable, Sendable {
       }
       add(held, own: Array(repeating: -.infinity, count: levels.count), at: time)
       readAt = time
+      unseen = false
       return back
     }
     var restoredTo: (point: Int, level: Double)?
@@ -475,6 +483,7 @@ public struct RollingHold: Equatable, Sendable {
     sinceRead = Array(repeating: -.infinity, count: levels.count)
     if anyMissed { add(missedLevels, own: Array(repeating: -.infinity, count: levels.count), at: time) }
     readAt = time
+    unseen = false
     guard following != .no else {
       lastWrites = []
       raceBack = []
@@ -556,10 +565,10 @@ public struct RollingHold: Equatable, Sendable {
   public var readEvery: TimeInterval { max(15, window ?? 60) }
 
   /// Whether the held trace should be read exactly at `time`, a batch judged as of `due` (the latest picture's time): to
-  /// start, to check the latest writes and probe, before a batch, and every `readEvery`.
+  /// start, to check the latest writes and probe, after a menu over the graph, before a batch, and every `readEvery`.
   public func wantsRead(at time: Date, due: Date? = nil) -> Bool {
     guard started, let readAt else { return true }
-    return writesToCheck || time.timeIntervalSince(readAt) >= readEvery || batch(at: due ?? time, limit: 1) != nil
+    return writesToCheck || unseen || time.timeIntervalSince(readAt) >= readEvery || batch(at: due ?? time, limit: 1) != nil
   }
 
   /// A batch written at `time`, with the drawing it went with (nil: not known): the model holds the points' new levels,
