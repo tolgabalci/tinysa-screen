@@ -95,6 +95,8 @@ All notable changes are listed here, newest first. Versions follow [Semantic Ver
 - MEASURE on the tinySA itself leaves the Peaks menu as it is. In Labels, a measurement changed it to tinySA Markers as it started
   or a minute after it ended, as the tinySA's own markers were taken for ones turned on there. The marker the tinySA
   leaves on as a measurement ends now goes off, and the labels carry on.
+- With tinySA Markers, a weak peak beside a strong one has its marker on its own top. It could go on the strong one's slope,
+  beside the marker already there.
 
 ## 1.9.0 (2026-12-24)
 

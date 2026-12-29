@@ -54,7 +54,7 @@ final class MarkerPlacementTests: XCTestCase {
     XCTAssertEqual(place(449), "marker 3 449")
   }
 
-  /// Three peaks on the held trace, each a little off where the picture shows it.
+  /// Three peaks on the held trace.
   private func threePeaks() -> (peaks: [MarkerPlacement.Peak], levels: [Double]) {
     var levels = Array(repeating: -90.0, count: 450)
     for (point, level) in [(50, -20.0), (200, -10.0), (300, -30.0)] {
@@ -63,15 +63,14 @@ final class MarkerPlacementTests: XCTestCase {
       levels[point + 1] = level - 6
     }
     let peaks = [
-      MarkerPlacement.Peak(number: 1, frequency: span.frequency(of: 202), time: start.addingTimeInterval(5)),
-      MarkerPlacement.Peak(number: 2, frequency: span.frequency(of: 48), time: start.addingTimeInterval(10)),
+      MarkerPlacement.Peak(number: 1, frequency: span.frequency(of: 200), time: start.addingTimeInterval(5)),
+      MarkerPlacement.Peak(number: 2, frequency: span.frequency(of: 50), time: start.addingTimeInterval(10)),
       MarkerPlacement.Peak(number: 3, frequency: span.frequency(of: 300), time: start.addingTimeInterval(1)),
     ]
     return (peaks, levels)
   }
 
-  /// Marker 1 on the highest, then the List's order: by time the oldest first, by level the strongest; each on the
-  /// held trace's highest point near where the picture has it.
+  /// Marker 1 on the highest, then the List's order: by time the oldest first, by level the strongest.
   func testMarkerOneOnTheHighestThenTheListsOrder() {
     let (peaks, levels) = threePeaks()
     let byTime = MarkerPlacement.spots(for: peaks, count: 5, order: .time, levels: levels, span: span)
@@ -90,7 +89,21 @@ final class MarkerPlacementTests: XCTestCase {
       MarkerPlacement.spots(for: peaks, count: 5, order: .time, levels: [], span: span), [], "levels of another span")
   }
 
-  /// Two peaks whose highest point nearby is the same one (a signal's two tips at once): the second on its own point.
+  /// A low peak beside a strong one has its marker on its own top, not on the strong one's slope: Trace 2 of a tinySA
+  /// Ultra+ ZS406 on v1.4-345 with RFID traffic, where 909.35 MHz had three markers.
+  func testALowPeakBesideAStrongOneKeepsItsMarker() {
+    var levels = Array(repeating: -74.0, count: 450)
+    levels.replaceSubrange(110..<136, with: [
+      -69.0, -60.5, -57.0, -65.0, -68.0, -67.8, -63.5, -57.5, -59.8, -66.3, -67.5, -43.8, -35.3,
+      -29.3, -18.8, -17.8, -14.3, -14.0, -14.3, -15.8, -16.3, -23.3, -31.3, -40.3, -46.3, -58.8,
+    ])
+    var held = HeldPeaks()
+    let peaks = held.peaks(in: levels, span: span, count: 5, rule: .standard, at: start)
+    let spots = MarkerPlacement.spots(for: peaks, count: 5, order: .frequency, levels: levels, span: span)
+    XCTAssertEqual(spots.map(\.point), [127, 112, 117])
+  }
+
+  /// Two peaks a few points apart: each on its own point.
   func testTwoPeaksNeverShareAPoint() {
     var levels = Array(repeating: -90.0, count: 450)
     levels[100] = -10

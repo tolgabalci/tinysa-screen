@@ -323,10 +323,8 @@ public struct MarkerPlacement: Equatable, Sendable {
   public mutating func rearm(_ markers: Set<Int>) { mayBeOn.formUnion(markers) }
 
   /// The spots for `peaks` (marker 1 on the highest, the rest in `order`, the List's), `count` at most (eight at most,
-  /// one at least): each on the highest point of the held trace's `levels` within a few points of where the picture
-  /// shows it (2 % of the points, 3 at least: where the window's hold still takes it for the same peak), refined as the
-  /// firmware refines its own markers. A peak whose highest point another's spot has already taken goes on its own
-  /// nearest point, or none.
+  /// one at least): each on its peak's own point of the held trace's `levels`, refined as the firmware refines its own
+  /// markers. One whose point another's spot has already taken goes on none.
   public static func spots(
     for peaks: [Peak], count: Int, order: PeakLog.Order, levels: [Double], span: Span
   ) -> [Spot] {
@@ -347,14 +345,10 @@ public struct MarkerPlacement: Equatable, Sendable {
     var found: [(peak: Peak, spot: Spot)] = []
     var taken = Set(leaving)
     for peak in peaks {
-      let nearest = span.point(nearest: peak.frequency)
-      guard !avoiding.contains(where: { abs($0 - nearest) <= near }) else { continue }
-      let from = max(0, nearest - near)
-      let to = min(span.points - 1, nearest + near)
-      var top = nearest
-      for i in from...to where levels[i] > levels[top] { top = i }
-      if taken.contains(top) { top = nearest }
-      guard !taken.contains(top) else { continue }
+      // Its own top, as `HeldPeaks` found it in the same levels: the highest point within reach of it can be a stronger
+      // neighbour's slope, a second marker on that signal.
+      let top = span.point(nearest: peak.frequency)
+      guard !avoiding.contains(where: { abs($0 - top) <= near }), !taken.contains(top) else { continue }
       taken.insert(top)
       found.append((peak, Spot(point: top, frequency: refined(top, levels: levels, span: span))))
     }
