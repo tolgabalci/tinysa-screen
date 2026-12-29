@@ -512,6 +512,8 @@ final class MarkerPlacementTests: XCTestCase {
     XCTAssertEqual(round.placement.turnedOn(in: round.list(and: [1: 50])), [], "a program's, maybe")
     XCTAssertTrue(round.place(tops).contains("marker 1 off"))
     XCTAssertEqual(round.placement.turnedOn(in: round.list()), [])
+    XCTAssertEqual(round.placement.turnedOn(in: round.list(and: [1: 50]), graphShown: false), [], "its menu open still")
+    XCTAssertEqual(round.place(tops), [], "and nothing sent under it")
     XCTAssertEqual(round.placement.turnedOn(in: round.list(and: [1: 50])), [1])
     XCTAssertTrue(round.place(tops).contains("marker 1 trace 2"))
     XCTAssertEqual(round.on, [1: 50, 2: 150, 3: 250])

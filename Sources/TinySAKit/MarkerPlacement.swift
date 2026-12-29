@@ -237,8 +237,10 @@ public struct MarkerPlacement: Equatable, Sendable {
 
   /// The markers the person turned off that `list` shows on again: the app's own again, each on the peak it was on,
   /// every marker set at the next placement. Not while what's on the tinySA isn't known: a program may have turned them on.
-  public mutating func turnedOn(in list: [Int: Spot]) -> [Int] {
-    guard placed != nil else { return [] }
+  /// Nor while its menu is open (`graphShown` false): that's where a marker is turned on, and the menu's next button
+  /// acts on the marker chosen, which a placement makes another one (DELETE then took the last one placed).
+  public mutating func turnedOn(in list: [Int: Spot], graphShown: Bool = true) -> [Int] {
+    guard placed != nil, graphShown else { return [] }
     let back = off.keys.filter { list[$0] != nil }.sorted()
     for n in back { peakOf[n - 1] = off.removeValue(forKey: n) }
     if !back.isEmpty {

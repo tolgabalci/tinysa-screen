@@ -646,7 +646,9 @@ final class HeldMarkers: @unchecked Sendable {
         off = placement.unpinOff(in: list)
         offSeenAt = askedAgain
       }
-      if mayTell, asked > offSeenAt { back = placement.turnedOn(in: mending ? list.filter { $0.key != 1 } : list) }
+      if mayTell, asked > offSeenAt {
+        back = placement.turnedOn(in: mending ? list.filter { $0.key != 1 } : list, graphShown: graphShown)
+      }
       if !off.isEmpty || !left.isEmpty || !back.isEmpty { placedFor = nil }
       return (
         placement.moved(in: list, span: span).compactMap { n in list[n].map { (n, $0.point) } }, !listSaid, off, left, back
