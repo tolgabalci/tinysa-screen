@@ -6,10 +6,14 @@ import XCTest
 /// A marker moved at the tinySA just before the app places the markers again stays where the person put it, on the
 /// stand-in analyzer (scripts/standin-analyzer.py) with a busy band. The app looked for a moved marker only a second or
 /// more after a placement, so on a band where peaks come and go, placed every second or two, it put the marker back on a
-/// peak (1.9.0 and before, found 2026-12-25). Half a minute in real time, so in the on-demand suite:
-/// `scripts/scenarios.sh markers`.
+/// peak (1.9.0 and before, found 2026-12-25). And one turned off there stays off. Half a minute each in real time, so in
+/// the on-demand suite: `scripts/scenarios.sh markers`.
 final class MovedMarkerStandInTests: XCTestCase {
-  @MainActor func testAMarkerMovedJustBeforeAPlacementStays() throws {
+  /// `body` with the markers placed by the app on the busy band's peaks, held until cleared.
+  @MainActor private func placed(
+    _ body: (Session, HeldMarkers, (PeakLog.Order) -> HeldMarkers.Settings, (TimeInterval, () -> Bool) -> Bool) throws
+      -> Void
+  ) throws {
     try XCTSkipUnless(ProcessInfo.processInfo.environment["TINYSA_SCREEN_SCENARIOS"] != nil, "scripts/scenarios.sh markers")
     let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent()
@@ -67,19 +71,62 @@ final class MovedMarkerStandInTests: XCTestCase {
     defer { markers.stop() }
     // The graph's labels are read first: Vision's first read by a new program compiles for a minute or so.
     XCTAssertTrue(wait(240) { (markers.placedMarkers?.markers.count ?? 0) >= 2 }, "placed on the peaks")
+    try body(session, markers, settings) { wait($0, until: $1) }
+  }
 
-    let put: Int64 = 905_000_000
-    for (round, order) in [PeakLog.Order.frequency, .level, .frequency].enumerated() {
-      _ = wait(3) { false }
-      _ = try session.console(["marker 1 \(put)"], timeout: 10).get()
-      // Another order numbers the markers anew, so they're placed again at the next picture, marker 1 among them.
-      markers.run(settings(order))
-      XCTAssertTrue(wait(6) { markers.pinned.contains(1) }, "round \(round): taken for the person's")
+  @MainActor func testAMarkerMovedJustBeforeAPlacementStays() throws {
+    try placed { session, markers, settings, wait in
+      let put: Int64 = 905_000_000
+      for (round, order) in [PeakLog.Order.frequency, .level, .frequency].enumerated() {
+        _ = wait(3) { false }
+        _ = try session.console(["marker 1 \(put)"], timeout: 10).get()
+        // Another order numbers the markers anew, so they're placed again at the next picture, marker 1 among them.
+        markers.run(settings(order))
+        XCTAssertTrue(wait(6) { markers.pinned.contains(1) }, "round \(round): taken for the person's")
+        _ = wait(2) { false }
+        let list = try session.console(["marker"], timeout: 10, reads: true).get().sent.first?.reply ?? ""
+        let first = list.split(whereSeparator: \.isNewline).first { $0.hasPrefix("1 ") }
+        XCTAssertEqual(first?.split(separator: " ").dropFirst(2).first, "\(put)", "round \(round): \(list)")
+        markers.release(why: "test")
+      }
+    }
+  }
+
+  /// A marker deleted at the tinySA (MODIFY MARKERS › DELETE) stays off as the peaks come and the markers are placed
+  /// again, none of them on its peak. Turned on there it's the app's again, and Clear Peaks brings it back too.
+  @MainActor func testAMarkerTurnedOffStaysOff() throws {
+    try placed { session, markers, settings, wait in
+      func listed() throws -> [Int: MarkerPlacement.Spot] {
+        let reply = try session.console(["marker"], timeout: 10, reads: true).get().sent.first?.reply ?? ""
+        return try XCTUnwrap(MarkerPlacement.listed(reply), reply)
+      }
+      func delete() throws { _ = try session.console(["marker 2 on", "menu 7 1 8", "menu"], timeout: 10).get() }
+      XCTAssertTrue(wait(30) { (markers.placedMarkers?.markers.count ?? 0) == 5 })
+      let was = try XCTUnwrap(listed()[2])
+      try delete()
+      var placements = Set<Date>()
+      for (i, order) in [PeakLog.Order.frequency, .level, .frequency, .level, .frequency].enumerated() {
+        _ = wait(3) { false }
+        markers.run(settings(order))
+        _ = wait(1.5) { false }
+        let list = try listed()
+        XCTAssertNil(list[2], "look \(i)")
+        XCTAssertGreaterThanOrEqual(list.count, 3, "look \(i)")
+        XCTAssertFalse(list.values.contains { abs($0.point - was.point) <= 2 }, "look \(i): \(list), marker 2 was at \(was)")
+        if let at = markers.placedMarkers?.at { placements.insert(at) }
+      }
+      XCTAssertGreaterThan(placements.count, 2, "placed again meanwhile")
+      _ = try session.console(["marker 2 on"], timeout: 10).get()
+      XCTAssertTrue(wait(8) { markers.placedMarkers?.markers.contains { $0.number == 2 } ?? false }, "the app's again")
       _ = wait(2) { false }
-      let list = try session.console(["marker"], timeout: 10, reads: true).get().sent.first?.reply ?? ""
-      let first = list.split(whereSeparator: \.isNewline).first { $0.hasPrefix("1 ") }
-      XCTAssertEqual(first?.split(separator: " ").dropFirst(2).first, "\(put)", "round \(round): \(list)")
-      markers.release(why: "test")
+      try delete()
+      XCTAssertTrue(wait(8) { markers.placedMarkers?.markers.contains { $0.number == 2 } == false }, "off again")
+      markers.release(why: "Clear Peaks")
+      markers.startedOver()
+      _ = try session.console(AnalyzerMarkers.startOver(), timeout: 10).get()
+      markers.startedOver()
+      XCTAssertTrue(wait(30) { markers.placedMarkers?.markers.contains { $0.number == 2 } ?? false }, "Clear Peaks")
+      XCTAssertNotNil(try listed()[2])
     }
   }
 }

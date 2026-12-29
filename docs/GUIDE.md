@@ -306,7 +306,11 @@ and Side List ⌘B. They're in View › Peaks too.
   while it's held, so the readouts at the top stay put. A marker you move, by dragging it on the tinySA's screen or in
   the window, or with the tinySA's jog lever, stays where you put it, and the others go on the remaining peaks, until
   Clear Peaks, another span or another Peaks choice gives it back. It counts in Number of peaks, and tinySA Screen leaves it there as
-  it quits. tinySA Screen reads and writes Trace 2 as a sweep's drawing begins, so no sweep is cut, and not while
+  it quits. A marker you turn off on the tinySA (MARKER › MODIFY MARKERS › DELETE) stays off while the green trace holds
+  the peak it was on, and no other marker goes on that peak. Once the peak is gone the marker is free for the next one.
+  Clear Peaks, another span or another Peaks choice brings it back sooner, and so does turning it on again on the tinySA
+  (MODIFY MARKERS, the marker, then its number).
+  tinySA Screen reads and writes Trace 2 as a sweep's drawing begins, so no sweep is cut, and not while
   a program has a session open, so a program reading every sweep misses none. Meanwhile, and once tinySA Screen quits
   or lends the tinySA, the markers follow the peaks themselves, as the tinySA's own tracking does, and Trace 2 keeps
   every level until tinySA Screen is back. Max Decay's decay time can be set only on the tinySA, so this trace uses

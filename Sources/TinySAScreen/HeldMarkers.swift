@@ -68,6 +68,8 @@ final class HeldMarkers: @unchecked Sendable {
   /// placement went, or while one was on its way, doesn't tell a marker moved at the tinySA.
   private var placing = false
   private var listedAt = Date.distantPast
+  /// When the list that last showed a marker turned off was asked for: one asked before it doesn't show it on again.
+  private var offSeenAt = Date.distantPast
   /// Since when the markers may be where the tinySA put them as the app turned them on, on the highest tops there are,
   /// the noise's too, until the app places them (nil from then); and when it last placed them after that.
   private var trackedSince: Date?
@@ -188,8 +190,9 @@ final class HeldMarkers: @unchecked Sendable {
   var isRunning: Bool { locked { running } }
 
   /// Whether pictures with no marker are expected: the app has placed the markers with none on (no peak to mark), or
-  /// hasn't placed them yet (as it starts, a relaunch after it quit with none on).
-  var noneOn: Bool { locked { running && (placement.placed == nil || placement.noneOn) } }
+  /// hasn't placed them yet (as it starts, a relaunch after it quit with none on). Not when the person turned the last
+  /// one off: Peaks goes back to what it was then.
+  var noneOn: Bool { locked { running && (placement.placed == nil || placement.noneOn && !placement.emptied) } }
 
   /// The markers the app last placed, and those the person pinned where the tinySA last listed them, by number and
   /// point, when the placement went and over what span (`KnownMarkers`, for a press on the graph): nil while it hasn't
@@ -355,6 +358,7 @@ final class HeldMarkers: @unchecked Sendable {
     locked {
       generation += 1
       model.startOver()
+      placement.startedOver()
       placedFor = nil
     }
   }
@@ -610,22 +614,52 @@ final class HeldMarkers: @unchecked Sendable {
     queue.async { [weak self] in self?.judge(reply, asked: asked, by: "with the reference level hold's") }
   }
 
-  /// The markers `reply` lists, asked for at `asked`: one the app placed that shows elsewhere is pinned there. Only a
-  /// list asked once the latest placement went, none on its way, under the span it was placed in.
+  /// The markers `reply` lists, asked for at `asked`: one the app placed that shows elsewhere is pinned there, and one
+  /// that isn't listed was turned off at the tinySA (`MarkerPlacement.turnedOff`), once a second list says so too: a
+  /// reply can come empty or cut short. Only a list asked once the latest placement went, none on its way, under the
+  /// span it was placed in.
   private func judge(_ reply: String, asked: Date, by how: String) {
-    guard let list = MarkerPlacement.listed(reply) else { return }
-    let (moved, first, off) = locked { () -> ([(n: Int, point: Int)], Bool, [Int]) in
+    guard var list = MarkerPlacement.listed(reply) else { return }
+    let missing = locked { () -> [Int] in
       listedAt = max(listedAt, asked)
-      guard running, !placing, asked > placedAt, let span else { return ([], false, []) }
+      guard running, !placing, asked > placedAt, let span else { return [] }
+      return placement.missing(in: list, span: span)
+    }
+    // Not just after a program's session either: it may have changed them, and they're all set again next.
+    let mayTell = maySend() && mayAct() && !waits() && !locked { away }
+    let askedAgain = Date()
+    var confirmed = false
+    if !missing.isEmpty, mayTell, case .success(let run) = session.console(["marker"], timeout: 5, reads: true, borrows: false),
+      run.stopped == nil, let again = run.sent.first.flatMap({ MarkerPlacement.listed($0.reply) })
+    {
+      list.merge(again) { $1 }  // on in either: on
+      confirmed = true
+    }
+    // The app leaving marker 1 chosen has it on for a moment (`ActiveMarker`): not the person's doing.
+    let mending = activeMarker.owed
+    let (moved, first, off, left, back) = locked { () -> ([(n: Int, point: Int)], Bool, [Int], [Int], [Int]) in
+      guard running, !placing, asked > placedAt, let span else { return ([], false, [], [], []) }
       defer { listSaid = true }
-      let off = placement.unpinOff(in: list)
-      if !off.isEmpty { placedFor = nil }
+      var (off, left, back): ([Int], [Int], [Int]) = ([], [], [])
+      if confirmed {
+        left = placement.turnedOff(missing.filter { list[$0] == nil }, span: span, peaks: heldPeaks)
+        off = placement.unpinOff(in: list)
+        offSeenAt = askedAgain
+      }
+      if mayTell, asked > offSeenAt { back = placement.turnedOn(in: mending ? list.filter { $0.key != 1 } : list) }
+      if !off.isEmpty || !left.isEmpty || !back.isEmpty { placedFor = nil }
       return (
-        placement.moved(in: list, span: span).compactMap { n in list[n].map { (n, $0.point) } }, !listSaid, off
+        placement.moved(in: list, span: span).compactMap { n in list[n].map { (n, $0.point) } }, !listSaid, off, left, back
       )
     }
     if !off.isEmpty {
       Self.log.notice("\(Self.markers(off), privacy: .public) given back to the app: off on the tinySA")
+    }
+    if !left.isEmpty {
+      Self.log.notice("\(Self.markers(left), privacy: .public) turned off at the tinySA: left off while the peak is held")
+    }
+    if !back.isEmpty {
+      Self.log.notice("\(Self.markers(back), privacy: .public) turned on again at the tinySA: placed by the app again")
     }
     if first {
       Self.log.notice(
@@ -1013,7 +1047,8 @@ final class HeldMarkers: @unchecked Sendable {
         others > 0
         ? MarkerPlacement.targets(
           for: peaks, count: others, order: settings.order, reversed: settings.reversed, levels: model.held,
-          span: span, avoiding: placement.pinnedPoints) : []
+          span: span, avoiding: placement.pinnedPoints,
+          leaving: placement.off.values.compactMap(heldPeaks.point(of:))) : []
       placedFor = (signature, count, settings.order, settings.reversed)
       let slots = placement.assign(targets)
       let turnedOn = Set(slots.indices.filter { slots[$0] != nil }.map { $0 + 1 })
@@ -1087,9 +1122,16 @@ final class HeldMarkers: @unchecked Sendable {
     let count = min(max(settings.count, 1), AnalyzerMarkers.count)
     // Trace 2's own peaks, from its levels as read (and raised by the pictures since): a marker always on a peak the
     // green trace shows, never on a flank, and nothing it holds unmarked while a marker is free.
-    let peaks = heldPeaks.peaks(
+    let held = heldPeaks.peaks(
       in: model.held, live: model.live, bottomLevel: model.bottomLevel, span: span, count: count, rule: settings.rule,
-      at: Date())
+      keeping: placement.watched, at: Date())
+    // A marker turned off at the tinySA is free once its peak is gone. Until then no marker goes on that peak.
+    let free = placement.free(peaks: heldPeaks)
+    if !free.isEmpty {
+      placedFor = nil
+      Self.log.notice("\(Self.markers(free), privacy: .public) free again: the peak it was turned off on isn't held any more")
+    }
+    let peaks = held.filter { !placement.off.values.contains($0.number) }
     // The last marker isn't turned off under the tinySA's menu: with none chosen, its MODIFY MARKERS locks it up.
     if peaks.isEmpty, placement.pinned.isEmpty, !graphShown { return nil }
     let signature = peaks.map { span.point(nearest: $0.frequency) } + peaks.map(\.number)

@@ -70,6 +70,10 @@ public struct MarkerPlacement: Equatable, Sendable {
       let at = Double(frequency - start) / Double(stop - start) * Double(points - 1)
       return min(max(Int(at.rounded()), 0), points - 1)
     }
+
+    /// How many points either side of where it was a peak is still taken for the same one: a fiftieth of them, 3 at
+    /// least.
+    public var near: Int { max(3, points / 50) }
   }
 
   /// The trace the markers are on: Trace 2 (`AnalyzerMarkers.holdTrace`).
@@ -87,6 +91,12 @@ public struct MarkerPlacement: Equatable, Sendable {
   /// until Clear Peaks or another Peaks choice gives them back (`release`). The app never moves, turns off or hands
   /// back a marker pinned, and places the others on the remaining peaks. The point each was last listed at, if known.
   public private(set) var pinned: [Int: Int?] = [:]
+  /// The markers the person turned off at the tinySA (MODIFY MARKERS › DELETE), each with the number of the held peak it
+  /// was on (`HeldPeaks`): left off, and no other marker put on that peak, while it's held (`free`), until they're
+  /// turned on again there (`turnedOn`) or the held trace starts over.
+  public private(set) var off: [Int: Int] = [:]
+  /// Whether the person turned the last marker off, not the app for want of a peak.
+  public private(set) var emptied = false
   /// The span the app last placed the markers in.
   private var placedSpan: Span?
   /// The measurement running on the tinySA (MEASURE, by its name), nil while none is: the markers are its own then
@@ -117,6 +127,8 @@ public struct MarkerPlacement: Equatable, Sendable {
     measureChanges += 1
     awaitsLevels = name == nil
     forget()
+    off = [:]  // reset with the rest, or taken for turned off as the measurement began
+    emptied = false
     return true
   }
 
@@ -158,21 +170,95 @@ public struct MarkerPlacement: Equatable, Sendable {
     guard (1...AnalyzerMarkers.count).contains(n) else { return false }
     let new = pinned[n] == nil
     pinned[n] = .some(point ?? pinned[n] ?? nil)
+    off[n] = nil
     mayBeOn.remove(n)
     peakOf[n - 1] = nil
     if placed != nil { placed?[n - 1] = nil }
     return new
   }
 
-  /// The markers pinned given back to the app (Clear Peaks, another Peaks choice): placed again with the rest, every
-  /// marker set at the next placement. The markers that were pinned.
+  /// The markers pinned and those the person turned off given back to the app (Clear Peaks, another Peaks choice):
+  /// placed again with the rest, every marker set at the next placement. The markers given back.
   @discardableResult
   public mutating func release() -> [Int] {
-    let was = pinned.keys.sorted()
+    let was = Set(pinned.keys).union(off.keys).sorted()
     pinned = [:]
+    off = [:]
+    emptied = false
     if !was.isEmpty { placed = nil }
     return was
   }
+
+  /// The held trace started over: no peak is held any more, so the markers turned off on one are the app's again. Every
+  /// marker is set at the next placement, one turned off a moment ago and not listed since among them.
+  public mutating func startedOver() {
+    off = [:]
+    emptied = false
+    if !on.isEmpty { placed = nil }
+  }
+
+  // MARK: Markers the person turned off
+
+  /// The markers `list` (the tinySA's own, which shows only the markers on) should show and doesn't: those the app has
+  /// on, under the span it placed them in, and those pinned.
+  public func missing(in list: [Int: Spot], span: Span) -> [Int] {
+    ((span == placedSpan ? on : []) + pinned.keys).filter { list[$0] == nil }.sorted()
+  }
+
+  /// The `missing` markers turned off by the person: left off while the peak each was on is held, as `peaks` has it. A
+  /// pinned one is on the held peak it's nearest to, if any is as near as a peak's own marker would be; on none, it's
+  /// left to `unpinOff`. One whose peak is gone already is off as the app would have it. The markers left off.
+  public mutating func turnedOff(_ missing: [Int], span: Span, peaks: HeldPeaks) -> [Int] {
+    guard placed != nil, span == placedSpan else { return [] }
+    var left: [Int] = []
+    for n in missing {
+      if let pin = pinned[n] {
+        guard let point = pin, let peak = peaks.number(near: point, within: span.near), !peakOf.contains(peak),
+          !off.values.contains(peak)
+        else { continue }
+        pinned[n] = nil
+        off[n] = peak
+        left.append(n)
+      } else if let spot = placed?[n - 1] {
+        if let peak = peakOf[n - 1], let point = peaks.point(of: peak), abs(point - spot.point) <= span.near {
+          off[n] = peak
+          left.append(n)
+        }
+        placed?[n - 1] = nil
+        peakOf[n - 1] = nil
+        mayBeOn.remove(n)
+      }
+    }
+    if !left.isEmpty { emptied = on.isEmpty && pinned.isEmpty }
+    return left
+  }
+
+  /// The markers the person turned off that `list` shows on again: the app's own again, each on the peak it was on,
+  /// every marker set at the next placement. Not while what's on the tinySA isn't known: a program may have turned them on.
+  public mutating func turnedOn(in list: [Int: Spot]) -> [Int] {
+    guard placed != nil else { return [] }
+    let back = off.keys.filter { list[$0] != nil }.sorted()
+    for n in back { peakOf[n - 1] = off.removeValue(forKey: n) }
+    if !back.isEmpty {
+      mayBeOn.formUnion(back)
+      placed = nil
+      emptied = false
+    }
+    return back
+  }
+
+  /// The markers the person turned off whose peak isn't held any more, by `peaks`: free for any peak from now on.
+  public mutating func free(peaks: HeldPeaks) -> [Int] {
+    let free = off.filter { peaks.point(of: $0.value) == nil }.keys.sorted()
+    for n in free { off[n] = nil }
+    if !free.isEmpty { emptied = false }
+    return free
+  }
+
+  /// The numbers of the peaks to go on telling apart while they're held, whether or not they're to be marked
+  /// (`HeldPeaks.peaks`, `keeping`): those of the markers turned off, and those with a marker on, which may have been
+  /// turned off since the tinySA last listed it.
+  public var watched: Set<Int> { Set(off.values).union(peakOf.compactMap { $0 }) }
 
   /// The markers pinned that `list` (the tinySA's own, which shows only the markers on) shows off: no longer the
   /// person's (the tinySA turned off and on, the marker turned off at it), given back, every marker set at the next
@@ -240,16 +326,17 @@ public struct MarkerPlacement: Equatable, Sendable {
 
   /// The same, each with its peak's number.
   /// `avoiding`: the points of markers the person pinned, whose peaks the others leave to them.
+  /// `leaving`: the points of the peaks no marker goes on (`off`), nor one from a peak beside them.
   /// `reversed`: the List's order the other way round, the markers after marker 1 following it.
   public static func targets(
     for peaks: [Peak], count: Int, order: PeakLog.Order, reversed: Bool = false, levels: [Double], span: Span,
-    avoiding: [Int] = []
+    avoiding: [Int] = [], leaving: [Int] = []
   ) -> [(peak: Int, spot: Spot)] {
     let most = min(max(count, 1), AnalyzerMarkers.count)
     guard levels.count == span.points, span.points > 1 else { return [] }
-    let near = max(3, span.points / 50)
+    let near = span.near
     var found: [(peak: Peak, spot: Spot)] = []
-    var taken = Set<Int>()
+    var taken = Set(leaving)
     for peak in peaks {
       let nearest = span.point(nearest: peak.frequency)
       guard !avoiding.contains(where: { abs($0 - nearest) <= near }) else { continue }
@@ -289,23 +376,32 @@ public struct MarkerPlacement: Equatable, Sendable {
   /// the lowest marker free, in the List's order. The markers, marker 1 first: a spot, or none.
   /// The markers pinned take no target: the highest goes on the lowest marker not pinned, and the targets number as
   /// many as the markers not pinned at most.
+  /// The markers the person turned off take none either. With marker 1 off, the others stay on their signals: none of
+  /// them moves to the highest in its place.
   public mutating func assign(_ targets: [(peak: Int, spot: Spot)]) -> [Spot?] {
     var slots = [Spot?](repeating: nil, count: AnalyzerMarkers.count)
     var peaks = [Int?](repeating: nil, count: AnalyzerMarkers.count)
-    let free = (0..<AnalyzerMarkers.count).filter { pinned[$0 + 1] == nil }
+    let own = (0..<AnalyzerMarkers.count).filter { pinned[$0 + 1] == nil }
+    let free = own.filter { off[$0 + 1] == nil }
     let targets = Array(targets.prefix(free.count))
-    guard let first = targets.first, let top = free.first else {
+    guard let first = targets.first, let top = own.first else {
       peakOf = peaks
       return slots
     }
     var before = peakOf
+    var rest = targets[...]
     // The highest on the first marker free (marker 1 unless pinned): its old marker, if any, takes what that one had.
-    if let was = before.firstIndex(where: { $0 == first.peak }), was != top, free.contains(was) { before.swapAt(top, was) }
-    slots[top] = first.spot
-    peaks[top] = first.peak
+    if free.contains(top) {
+      if let was = before.firstIndex(where: { $0 == first.peak }), was != top, free.contains(was) {
+        before.swapAt(top, was)
+      }
+      slots[top] = first.spot
+      peaks[top] = first.peak
+      rest = rest.dropFirst()
+    }
     var waiting: [(peak: Int, spot: Spot)] = []
-    for target in targets.dropFirst() {
-      if let k = before.firstIndex(where: { $0 == target.peak }), k != top, free.contains(k), peaks[k] == nil {
+    for target in rest {
+      if let k = before.firstIndex(where: { $0 == target.peak }), free.contains(k), peaks[k] == nil {
         slots[k] = target.spot
         peaks[k] = target.peak
       } else {
@@ -394,6 +490,7 @@ public struct MarkerPlacement: Equatable, Sendable {
       commands.append("marker \(stays) on")
     }
     commands += off
+    if now.contains(where: { $0 != nil }) { emptied = false }
     placed = now
     placedSpan = span
     return commands
@@ -449,37 +546,61 @@ public struct HeldPeaks: Equatable, Sendable {
   /// Forgotten: the next look numbers its peaks afresh (another span, the held trace started over).
   public mutating func forget() { known = [] }
 
+  /// The point peak `number` was last at, nil once it isn't held.
+  public func point(of number: Int) -> Int? { known.first { $0.number == number }?.point }
+
+  /// The number of the peak nearest to `point`, no more than `reach` points away.
+  public func number(near point: Int, within reach: Int) -> Int? {
+    known.filter { abs($0.point - point) <= reach }.min { abs($0.point - point) < abs($1.point - point) }?.number
+  }
+
   /// The `count` highest peaks of `levels` (a point each of `span`) by `rule`, seen at `time`. `live` and
   /// `bottomLevel`: the live sweep's levels and the graph's bottom line's, so a band the held trace has filled keeps its
   /// peaks, as with the Labels (`LevelHold.peaks`).
+  /// `keeping`: the numbers of the peaks that stay known while the trace holds them, though others are higher by now: no
+  /// longer among the `count` highest, or lower than the rule's relative height asks.
   public mutating func peaks(
     in levels: [Double], live: [Double] = [], bottomLevel: Double? = nil, span: MarkerPlacement.Span, count: Int,
-    rule: PeakRule, at time: Date
+    rule: PeakRule, keeping: Set<Int> = [], at time: Date
   ) -> [MarkerPlacement.Peak] {
     guard levels.count == span.points, span.points > 1 else {
       known = []
       return []
     }
-    let near = max(3, span.points / 50)
     let points = LevelHold.peaks(in: levels, count: count, rule: rule, live: live, bottomLevel: bottomLevel)
-    var before = known
-    var now: [Known] = []
-    var fresh: [Int] = []
-    for point in points {
-      // The nearest one known, within reach and not taken yet.
-      let match = before.indices.filter { abs(before[$0].point - point) <= near }
-        .min { abs(before[$0].point - point) < abs(before[$1].point - point) }
-      if let match {
-        now.append(Known(number: before[match].number, point: point, since: before[match].since))
-        before.remove(at: match)
-      } else {
-        fresh.append(point)
+    // Then the lower tops, for the peaks to keep.
+    var tops = points
+    if !keeping.isEmpty {
+      let anyHeight = PeakRule(minimumHeight: max(rule.minimum, PeakRule.allTops.minimum), relativeHeight: 0)
+      for rule in [rule, anyHeight] {
+        let more = LevelHold.peaks(in: levels, count: levels.count, rule: rule, live: live, bottomLevel: bottomLevel)
+        tops += more.filter { [tops] in !tops.contains($0) }
       }
     }
-    for point in fresh {
+    // Each top is the peak known nearest to it, within reach, the nearest pairs first: a new top beside a peak never
+    // takes the number of the one that's still there.
+    var pairs: [(top: Int, known: Int, away: Int)] = []
+    for (i, point) in tops.enumerated() {
+      for (k, peak) in known.enumerated() where abs(peak.point - point) <= span.near {
+        pairs.append((i, k, abs(peak.point - point)))
+      }
+    }
+    var peakOf = [Int?](repeating: nil, count: tops.count)
+    var matched = Set<Int>()
+    for pair in pairs.sorted(by: { ($0.away, $0.top, $0.known) < ($1.away, $1.top, $1.known) })
+    where peakOf[pair.top] == nil && !matched.contains(pair.known) {
+      peakOf[pair.top] = pair.known
+      matched.insert(pair.known)
+    }
+    var now: [Known] = []
+    for (i, point) in tops.enumerated() {
+      guard let k = peakOf[i], i < points.count || keeping.contains(known[k].number) else { continue }
+      now.append(Known(number: known[k].number, point: point, since: known[k].since))
+    }
+    for i in points.indices where peakOf[i] == nil {
       let taken = Set(now.map(\.number))
       let number = (1...).first { !taken.contains($0) }!
-      now.append(Known(number: number, point: point, since: time))
+      now.append(Known(number: number, point: points[i], since: time))
     }
     known = now
     return points.compactMap { point in

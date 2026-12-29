@@ -369,6 +369,167 @@ final class MarkerPlacementTests: XCTestCase {
     XCTAssertEqual(MarkerPlacement.listed("")?.isEmpty, true)
   }
 
+  // MARK: Markers the person turned off
+
+  /// The app's own round over a held trace, as `HeldMarkers` goes: the peaks, those free again, the markers placed.
+  private struct Round {
+    var placement = MarkerPlacement()
+    var peaks = HeldPeaks()
+    var count = 5
+    let span: MarkerPlacement.Span
+
+    static func levels(_ tops: [Int: Double]) -> [Double] {
+      var levels = Array(repeating: -90.0, count: 450)
+      for (point, level) in tops {
+        for (i, down) in [(-2, 40.0), (-1, 6), (0, 0), (1, 6), (2, 40)] { levels[point + i] = max(levels[point + i], level - down) }
+      }
+      return levels
+    }
+
+    /// The commands sent for a held trace with `tops`, by point.
+    @discardableResult
+    mutating func place(_ tops: [Int: Double]) -> [String] {
+      let levels = Self.levels(tops)
+      let held = peaks.peaks(
+        in: levels, span: span, count: count, rule: .standard, keeping: placement.watched, at: Date())
+      _ = placement.free(peaks: peaks)
+      let targets = MarkerPlacement.targets(
+        for: held.filter { !placement.off.values.contains($0.number) }, count: count, order: .level, levels: levels,
+        span: span, avoiding: placement.pinnedPoints, leaving: placement.off.values.compactMap(peaks.point(of:)))
+      let commands = placement.commands(slots: placement.assign(targets), span: span)
+      placement.confirmed()
+      return commands
+    }
+
+    /// Where the app has each marker on.
+    var on: [Int: Int] {
+      Dictionary(uniqueKeysWithValues: placement.on.map { ($0, placement.placed![$0 - 1]!.point) })
+    }
+
+    /// The tinySA's list with `gone` turned off at it, judged. The markers left off.
+    mutating func turnOff(_ gone: Int...) -> [Int] {
+      let list = self.list(without: gone)
+      return placement.turnedOff(placement.missing(in: list, span: span), span: span, peaks: peaks)
+    }
+
+    func list(without gone: [Int] = [], and more: [Int: Int] = [:]) -> [Int: MarkerPlacement.Spot] {
+      let points = on.merging(placement.pinned.compactMapValues { $0 }) { $1 }.merging(more) { $1 }
+      return points.filter { !gone.contains($0.key) }.mapValues { .init(point: $0, frequency: span.frequency(of: $0)) }
+    }
+  }
+
+  /// A marker turned off at the tinySA stays off while its peak is held, whatever the other peaks do, and no other
+  /// marker takes that peak. Once the peak is gone the marker is free, and a new peak at the same place gets one.
+  func testAMarkerTurnedOffStaysOffWhileItsPeakIsHeld() {
+    var round = Round(span: span)
+    round.place([50: -20, 150: -30, 250: -40])
+    XCTAssertEqual(round.on, [1: 50, 2: 150, 3: 250])
+    XCTAssertEqual(round.turnOff(2), [2])
+    XCTAssertEqual(round.placement.letGo, ["marker 1 tracking on", "marker 3 tracking on"])
+    XCTAssertEqual(round.place([50: -20, 150: -30, 250: -40]), [], "nothing to send")
+    // Its peak a point on and higher, another peak come and one beside it: marker 2 is left alone.
+    let commands = round.place([50: -20, 151: -28, 157: -35, 250: -40, 350: -25])
+    XCTAssertFalse(commands.contains { $0.hasPrefix("marker 2 ") }, "\(commands)")
+    XCTAssertEqual(round.on, [1: 50, 3: 250, 4: 350, 5: 157])
+    // Its peak gone: free for the next one.
+    round.place([50: -20, 250: -40, 350: -25])
+    XCTAssertEqual(round.placement.off, [:])
+    XCTAssertEqual(round.on, [1: 50, 3: 250, 4: 350])
+    round.place([50: -20, 151: -28, 250: -40, 350: -25])
+    XCTAssertEqual(round.on, [1: 50, 2: 151, 3: 250, 4: 350])
+  }
+
+  /// Its peak passed by higher ones, more than Number of peaks, or by one that raises the bar over it: held all the same.
+  func testAMarkerTurnedOffStaysOffWhenItsPeakIsPassedByOthers() {
+    var round = Round(count: 2, span: span)
+    round.place([50: -50, 150: -60])
+    // Passed before the tinySA's list told of it.
+    _ = round.peaks.peaks(
+      in: Round.levels([50: -50, 150: -60, 250: -40]), span: span, count: 2, rule: .standard,
+      keeping: round.placement.watched, at: Date())
+    XCTAssertEqual(round.turnOff(2), [2])
+    round.place([50: -50, 150: -60, 250: -40, 350: -45])
+    XCTAssertEqual(Set(round.on.values), [250, 350])
+    round.place([50: 0, 150: -75])
+    XCTAssertEqual(round.on, [1: 50])
+    round.place([50: -50, 150: -60])
+    XCTAssertEqual(round.on, [1: 50], "still off")
+  }
+
+  /// Marker 1 turned off: the others stay on their signals, none moves to the highest in its place. On again at the
+  /// tinySA: the app's own, on the peak it was on.
+  func testMarkerOneTurnedOffAndOnAgain() {
+    var round = Round(span: span)
+    let tops = [50: -20.0, 150: -30, 250: -40]
+    round.place(tops)
+    XCTAssertEqual(round.turnOff(1), [1])
+    XCTAssertEqual(round.place(tops), [])
+    XCTAssertEqual(round.on, [2: 150, 3: 250])
+    round.placement.unknown()  // a program's session
+    XCTAssertEqual(round.placement.turnedOn(in: round.list(and: [1: 50])), [], "a program's, maybe")
+    XCTAssertTrue(round.place(tops).contains("marker 1 off"))
+    XCTAssertEqual(round.placement.turnedOn(in: round.list()), [])
+    XCTAssertEqual(round.placement.turnedOn(in: round.list(and: [1: 50])), [1])
+    XCTAssertTrue(round.place(tops).contains("marker 1 trace 2"))
+    XCTAssertEqual(round.on, [1: 50, 2: 150, 3: 250])
+  }
+
+  /// Clear Peaks and another Peaks choice (`release`), the held trace started over and MEASURE each give it back. A list
+  /// under another span than the markers were placed in tells nothing.
+  func testWhatGivesAMarkerTurnedOffBack() {
+    let tops = [50: -20.0, 150: -30]
+    for (what, back) in [
+      ("release", { XCTAssertEqual($0.release(), [2]) }), ("startedOver", { $0.startedOver() }),
+      ("measuring", {
+        $0.measuring("SNR")
+        $0.measuring(nil)
+        $0.levelsRead(since: $0.measureChanges)
+      }),
+    ] as [(String, (inout MarkerPlacement) -> Void)] {
+      var round = Round(span: span)
+      round.place(tops)
+      XCTAssertEqual(round.turnOff(2), [2])
+      back(&round.placement)
+      round.place(tops)
+      XCTAssertEqual(round.on, [1: 50, 2: 150], what)
+    }
+    var round = Round(span: span)
+    round.place(tops)
+    XCTAssertEqual(round.placement.missing(in: [:], span: span), [1, 2])
+    XCTAssertEqual(round.placement.missing(in: [:], span: .init(start: 1, stop: 900, points: 450)), [])
+  }
+
+  /// The person turned off the last marker on: Peaks goes back. Not when the app did, their marker off before it.
+  func testWhoTurnedTheLastMarkerOff() {
+    var round = Round(span: span)
+    round.place([50: -20, 150: -30])
+    XCTAssertEqual(round.turnOff(2), [2])
+    round.place([150: -30])
+    XCTAssertTrue(round.placement.noneOn)
+    XCTAssertFalse(round.placement.emptied, "the app's doing")
+    round.place([50: -20, 150: -30])
+    XCTAssertEqual(round.turnOff(1), [1])
+    XCTAssertTrue(round.placement.noneOn)
+    XCTAssertTrue(round.placement.emptied)
+    XCTAssertEqual(round.place([50: -20, 150: -30]), [], "and the app sends nothing")
+  }
+
+  /// A marker the person moved, then turned off: left off as the others where it was on a held peak, else given back.
+  func testAPinnedMarkerTurnedOff() {
+    var round = Round(span: span)
+    let tops = [50: -20.0, 150: -30, 250: -40]
+    round.place(tops)
+    round.placement.pin(3, at: 152)  // on marker 2's peak, which goes to it
+    round.placement.pin(1, at: 400)
+    round.place(tops)
+    XCTAssertEqual(round.on, [2: 50, 4: 250])
+    XCTAssertEqual(round.turnOff(1, 3), [3])
+    XCTAssertEqual(round.placement.unpinOff(in: round.list(without: [1])), [1])
+    round.place(tops)
+    XCTAssertEqual(round.on, [1: 50, 4: 250])
+    XCTAssertEqual(round.placement.off.keys.sorted(), [3])
+  }
+
   // MARK: Trace 2's own peaks
 
   /// The markers go on the held trace's own tops, by the Labels' rule: a double peak with a shallow dip is one signal,
@@ -400,6 +561,12 @@ final class MarkerPlacementTests: XCTestCase {
     levels[400] = -25
     let third = peaks.peaks(in: levels, span: span, count: 8, rule: .standard, at: start.addingTimeInterval(2))
     XCTAssertEqual(Dictionary(uniqueKeysWithValues: third.map { (span.point(nearest: $0.frequency), $0.number) }), [100: 2, 300: 3, 400: 1])
+    // A higher one within reach of the one at point 300, which is still there and keeps its number.
+    levels[305] = -20
+    let fourth = peaks.peaks(in: levels, span: span, count: 8, rule: .standard, at: start.addingTimeInterval(3))
+    XCTAssertEqual(
+      Dictionary(uniqueKeysWithValues: fourth.map { (span.point(nearest: $0.frequency), $0.number) }),
+      [100: 2, 300: 3, 305: 4, 400: 1])
   }
 
   /// Trace 2 filled by signals across the span, as with Peak hold time at Until cleared on a busy band: its middle is

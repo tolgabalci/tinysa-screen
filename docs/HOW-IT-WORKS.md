@@ -760,7 +760,10 @@ their peaks are the screen's, and `unread` says how many sweeps weren't read.
   read. The markers then go where Trace 2's own peaks changed (`HeldPeaks`: `LevelHold.peaks` on the model's levels,
   exact from `data 1` and raised by the pictures since, by the Labels' rule, a peak keeping its number while its top
   stays within 2 % of the points), once a second at most: marker 1 on the highest, the others each kept on its signal
-  while that's held (so the readouts stay put), a new peak taking the lowest marker free in the Side List's order. Not the
+  while that's held (so the readouts stay put), a new peak taking the lowest marker free in the Side List's order. A marker
+  the app has on that two `marker` lists in a row don't show was turned off at the tinySA: it's left off, and its peak
+  without a marker, while Trace 2 holds that peak (`MarkerPlacement.off`), even when higher peaks take its place among
+  the Number of peaks. Not the
   Labels' peaks from the pictures: with Max Decay on Trace 3 its magenta over the green draws white, which the
   pictures' live trace takes in, and markers landed on flanks while a peak the green held went unmarked; and a new hold
   time started the pictures' hold over, every marker off. Each sits on its peak's highest point, refined as the
